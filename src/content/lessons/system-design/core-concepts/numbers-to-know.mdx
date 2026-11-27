@@ -1,0 +1,199 @@
+---
+id: "system-design/core-concepts/numbers-to-know"
+subtitle: "Mental latency ladders, throughput ceilings, and back-of-the-envelope capacity math that actually drive architectural decisions."
+readingMinutes: 12
+layout: "editorial"
+tier: 1
+sections:
+  - id: "why-numbers-matter"
+    title: "Why Latency & Scale Numbers Drive Architecture"
+    eyebrow: "01 · Design Justification"
+  - id: "latency-hierarchy"
+    title: "The Modern Latency Ladder (CPU to Cross-Ocean)"
+    eyebrow: "02 · Hardware Orders of Magnitude"
+    checkpoint:
+      prompt: "Your API endpoint needs to assemble a user's home feed by running 25 sequential RPCs to an internal microservice in a neighboring Availability Zone (same region, 1.5 ms RTT per hop), plus a Postgres lookup. What dominates p50 latency?"
+      options:
+        - "L1 cache misses on the application server CPU (~4 ns each)"
+        - "25 sequential cross-AZ network round trips (~37.5 ms of pure wire wait)"
+        - "NVMe SSD random reads for the index page (~100 us)"
+        - "JSON serialization of a 4 KB response (~20 us)"
+      correctIndex: 1
+      explanation: "A single cross-AZ hop takes ~1-2 ms, which is 10x slower than an NVMe read and 10,000x slower than RAM. Chaining 25 sequential RPCs creates a 37.5 ms network floor before any business logic runs. Fanning them out in parallel or batching them into one call cuts that floor to ~1.5 ms."
+  - id: "throughput-ceilings"
+    title: "Single-Node Throughput Ceilings"
+    eyebrow: "03 · When to Shard or Cache"
+  - id: "capacity-math"
+    title: "Fast Back-of-the-Envelope Estimation"
+    eyebrow: "04 · QPS, Storage, Bandwidth & RAM"
+    checkpoint:
+      prompt: "A service handles 50 million daily active users (DAU), and each user triggers an average of 20 read requests per day with a 3x peak-to-average traffic spike. What is the approximate peak read QPS?"
+      options:
+        - "~1,150 QPS"
+        - "~11,500 QPS"
+        - "~35,000 QPS"
+        - "~350,000 QPS"
+      correctIndex: 2
+      explanation: "50M x 20 = 1B requests/day. Dividing by 86,400 (~10^5 for fast math: 10^9 / 10^5 = 10,000, or more precisely 10^9 / 86,400 = 11,574 avg QPS). Multiplying by the 3x peak factor yields ~34,700 QPS (~35K peak QPS)."
+  - id: "estimation-traps"
+    title: "Common Estimation Traps in Interviews"
+    eyebrow: "05 · Synthesis & Follow-Ups"
+levelExpectations:
+  mid:
+    - "Convert daily active users and actions per user into average and peak QPS using 86,400 (~10^5) seconds/day."
+    - "Know the order-of-magnitude gap between RAM (~100 ns), NVMe SSD (~100 us), same-AZ network (~0.5 ms), and cross-region RTT (~40-80 ms)."
+    - "Calculate multi-year storage footprint from record size and daily write volume."
+  senior:
+    - "Tie every number directly to an architectural boundary (e.g., 35K peak QPS exceeds one Postgres node's comfortable write budget, justifying Redis caching or read replicas)."
+    - "Distinguish average throughput from bursty peak multipliers (3x-5x diurnal vs 10x-50x flash-sale spikes) and tail latency amplification under fan-out."
+    - "Size cache RAM using the 80/20 hot working set rule and spot egress bandwidth bottlenecks early enough to offload media to CDN/S3."
+  staff:
+    - "Factor in serialization overhead, connection-pool limits, lock contention, and replication lag rather than quoting raw hardware peak IOPS."
+    - "Apply Little's Law (L = lambda * W) and queueing utilization (rho < 0.8) to prove why systems collapse long before 100% nominal capacity."
+    - "Skip irrelevant math proactively and isolate the single constraining resource (IOPS, memory bandwidth, network NIC, or lock throughput)."
+---
+
+<Section id="why-numbers-matter" title="Why Latency & Scale Numbers Drive Architecture" eyebrow="01 · Design Justification">
+
+In a system design interview, reciting numbers from memory is never the goal. Every number only earns its keep when it forces or rules out an architectural decision. If a service receives 120 writes per second, a single managed PostgreSQL instance handles that workload effortlessly with years of headroom—proposing a multi-region sharded Cassandra cluster for 120 QPS signals over-engineering rather than seniority. Conversely, if a fan-out service emits 40,000 reads per second against a 200-byte hot profile object, proving in thirty seconds that the hot set fits in 8 GB of Redis RAM explains *why* a cache tier eliminates nine database replicas.
+
+Treat back-of-the-envelope math as a **constraint-finding lens**. You are hunting for whichever resource breaks first: network round trips, single-node CPU or connection slots, random disk seeks, RAM footprint, or egress NIC bandwidth. Once you identify the bottleneck, the rest of the architecture practically designs itself.
+
+<Callout tone="interview" title="Time-box capacity math to under three minutes">
+Never spend ten minutes calculating exact byte counts for every column in an interview. State your assumptions out loud, round aggressively (`86,400` seconds/day becomes `10^5` for mental division, `~10^5` adjusted by ~15% only if borderline), and immediately state what the number implies for storage, caching, or sharding.
+</Callout>
+
+</Section>
+
+<Section id="latency-hierarchy" title="The Modern Latency Ladder (CPU to Cross-Ocean)" eyebrow="02 · Hardware Orders of Magnitude">
+
+Modern cloud hardware has shifted dramatically from the classic 2010 "Numbers Every Programmer Should Know" table. Spinning magnetic disks (`~10 ms` seek) are largely confined to cold archival tiers, replaced by NVMe SSDs on the hot path, while cross-datacenter and cross-region network hops dominate distributed application latency.
+
+To build intuition, scale each operation up so `1 ns` equals one human second. At that scale, an L1 cache hit is one second, main RAM is roughly one and a half minutes, an NVMe SSD random read is over a day, a same-datacenter network round trip is nearly six days, and a cross-continent packet from California to New York takes more than two years.
+
+<TradeoffTable
+  headers={["Operation", "Typical Latency", "Relative to RAM", "Architectural Implication"]}
+  rows={[
+    ["L1 / L2 CPU Cache Hit", "1 ns / 4 ns", "0.01x–0.04x", "Hot tight loops and small pointer-free structs stay inside CPU caches."],
+    ["Main Memory (RAM) Access", "~100 ns", "1x", "Hash lookups and in-memory structures execute orders of magnitude faster than I/O."],
+    ["Redis / Memcached (Same-AZ)", "~0.5 ms", "5,000x", "Network framing—not memory speed—dominates in-memory cache latency."],
+    ["NVMe SSD Random Read (4 KB)", "~100 us (0.1 ms)", "1,000x", "B-tree index lookups and WAL fsyncs are fast, yet still 1,000x slower than RAM."],
+    ["Same-Region Cross-AZ RTT", "~1–2 ms", "10,000x–20,000x", "Chaining synchronous RPCs or distributed locks across AZs destroys p99 budgets."],
+    ["Cross-Region US RTT (CA to NY)", "~40–80 ms", "400,000x+", "Speed of light in fiber enforces CDNs, edge caches, and async multi-region replication."],
+    ["Trans-Pacific / Global RTT", "~150–250 ms", "1,500,000x+", "TLS + HTTP handshake adds 2–3 RTTs (~500 ms) unless terminated at regional edge PoPs."]
+  ]}
+/>
+
+Notice the decisive jump between **RAM/NVMe inside one machine** and **even a single network hop**. Calling Redis over the network takes `~0.5 ms`, whereas reading an in-process LRU cache takes `~100 ns`. That 5,000x ratio explains why ultra-hot configuration flags or salted celebrity keys often live in an in-process L1 cache with a 5-second TTL in front of Redis, and why batching (`MGET`, pipelining, GraphQL DataLoader) outperforms N+1 loops by orders of magnitude.
+
+It also explains **tail latency amplification**. If a single request fans out in parallel to 50 backend shards and each shard has a `p99` of `20 ms` (meaning a 1% chance of taking longer than 20 ms), the probability that *all 50* return within 20 ms is `0.99^50 = 60.5%`. Nearly 40% of your top-level user requests will hit tail latency. At scale, fan-out architectures rely on hedged requests, aggressive per-shard timeouts, and partial degradation rather than waiting blindly on the slowest shard.
+
+</Section>
+
+<Section id="throughput-ceilings" title="Single-Node Throughput Ceilings" eyebrow="03 · When to Shard or Cache">
+
+Knowing latency gets you halfway; knowing *when a single box saturates* tells you when horizontal scaling becomes mandatory. Hardware spec sheets quote laboratory maximums—sequential `1M` ops/sec on Redis or `100K` IOPS on NVMe—that evaporate under production conditions like TLS termination, large JSON payloads, secondary index maintenance, and lock contention.
+
+Use conservative **production engineering ceilings** when sizing systems:
+
+- **Stateless Web / API Server (8–16 vCPU):** Handles roughly `5,000–15,000 QPS` for lightweight JSON/protobuf routing, dropping to `500–2,000 QPS` if running heavy bcrypt hashing, image transcoding, or complex HTML rendering. Horizontal scaling behind an L7 load balancer is trivial.
+- **Single PostgreSQL Primary Node:** Comfortably sustains `~5,000–10,000` simple writes/sec and `~30,000–50,000` indexed point reads/sec. Beyond that—or when multi-row transactions and secondary indexes stack up—disk WAL flush contention and connection pool overhead trigger sharp p99 spikes. Offload reads to replicas or Redis first; shard only when writes or dataset size (`> 2–4 TB` per node for operational manageability) force your hand.
+- **Single Redis Node:** Because Redis executes commands on a single main event-loop thread, a single shard tops out around `~80,000–120,000` simple `GET`/`SET` ops/sec (`< 1 KB` payloads). Running `KEYS *`, large `ZRANGE` scans, or 1 MB value serializations stalls the entire thread and spikes tail latency for every client.
+- **Kafka Partition:** One partition sustains `~10–50 MB/s` of sequential append throughput (`~10K–100K` small events/sec). Because one consumer in a consumer group can read a partition at a time, your partition count sets the upper bound on parallel consumer workers.
+- **Network Interface (NIC):** Standard cloud instances offer `10 Gbps` (`~1.25 GB/s`) to `25–100 Gbps` (`~3–12.5 GB/s`) NICs. Media-heavy APIs saturate network bandwidth long before they saturate CPU cores.
+
+<Callout tone="warn" title="Never size a node to 100% nominal capacity">
+Queueing theory (M/M/1 and M/M/c models) guarantees that as utilization `rho` approaches `1.0`, queue wait time grows hyperbolically. Always target steady-state peak utilization at **50%–70%** (and never above 80% for latency-sensitive databases) so sudden micro-bursts or a single failed AZ node do not trigger cascading timeouts.
+</Callout>
+
+</Section>
+
+<Section id="capacity-math" title="Fast Back-of-the-Envelope Estimation" eyebrow="04 · QPS, Storage, Bandwidth & RAM">
+
+Speed and clarity come from memorizing four compact conversion shortcuts and chaining them cleanly.
+
+1. **Seconds per day:** `86,400 s` rounds cleanly to `10^5 s` for quick division. Remembering `1M events/day ≈ 12 QPS` gives you an instant mental anchor (`100M/day ≈ 1,200 QPS`; `1B/day ≈ 11,500 QPS`).
+2. **Peak multiplier:** Daily traffic follows human waking hours across time zones, creating a **3x–5x** peak-to-average ratio for normal consumer apps. Flash sales, sporting events, and midnight drops spike **10x–50x** above baseline.
+3. **Power-of-two / decimal bytes:** Treat `1 KB = 10^3 B`, `1 MB = 10^6 B`, `1 GB = 10^9 B`, `1 TB = 10^12 B`, `1 PB = 10^15 B`. Keep standard item sizes handy: an ASCII/UTF-8 character is `1–2 B`, a 64-bit integer or timestamp is `8 B`, a UUID is `16 B` binary (`36 B` string), a short social post or URL metadata row is `~500 B–1 KB`, a compressed thumbnail is `~50–100 KB`, and a 1080p video minute is `~50–100 MB`.
+4. **80/20 cache sizing:** In read-heavy feeds and catalogs, caching the hottest **20%** of daily read items captures ~80%+ of traffic.
+
+Let us walk through a concrete example: sizing a **URL Shortener** serving `100M` new links created per month with a `100:1` read-to-write ratio over a 5-year retention window.
+
+<BackOfEnvelope
+  title="Worked Example: Global URL Shortener (100M New Links / Month)"
+  items={[
+    {
+      label: "Write QPS (Avg / Peak)",
+      formula: "100M / (30 * 86,400s) ≈ 100M / 2.6M s",
+      result: "~38 avg / ~120 peak QPS",
+      note: "Trivial write volume: fits easily on a single primary relational or DynamoDB table without write sharding."
+    },
+    {
+      label: "Read QPS (100:1 ratio)",
+      formula: "38 * 100 = 3,800 avg; * 3x peak",
+      result: "~3.8K avg / ~12K peak QPS",
+      note: "Exceeds comfortable uncached DB read budget during spikes, justifying a thin Redis read-through cache."
+    },
+    {
+      label: "5-Year Record Storage",
+      formula: "100M/mo * 12 mo * 5 yr * 500 B/row",
+      result: "6B rows = ~3 TB",
+      note: "Fits on a single SSD-backed DB or 2-4 modest shards; no multi-petabyte object tier needed."
+    },
+    {
+      label: "Hot Cache RAM (20% daily reads)",
+      formula: "3,800 * 86,400 ≈ 330M reads/day * 20% * 500 B",
+      result: "~33 GB RAM",
+      note: "A single 64 GB Redis node (plus 1 replica for HA) caches the entire hot working set in memory."
+    },
+    {
+      label: "Peak Read Egress Bandwidth",
+      formula: "12,000 QPS * 500 B * 8 bits",
+      result: "~48 Mbps",
+      note: "Negligible bandwidth—HTTP 301/302 redirect headers are tiny compared to media payloads."
+    }
+  ]}
+/>
+
+Look at how quickly those five lines settle every major architecture question: you do *not* need multi-shard write partitioning, you *do* want a 64 GB Redis tier for the `12K` peak read QPS, and bandwidth is a non-issue.
+
+Now contrast that with a **Video Upload & Streaming Platform** handling 500 hours of video uploaded per minute and 100M DAU watching 30 minutes/day at 5 Mbps average bitrate. A quick calculation reveals `100M * 1,800 s / 86,400 s ≈ 2.08M` concurrent viewers during peak (`~6M` peak concurrent streams), generating `6M * 5 Mbps = 30 Tbps` of egress bandwidth! That single number immediately dictates regional ISP-embedded CDN caches (Open Connect style), adaptive HLS/DASH bitrate chunking (`4–10 s` segments), and asynchronous distributed transcoding queues—without touching a single schema column first.
+
+### Using Little's Law to Size Connection Pools and Queues
+
+One formula bridges QPS, latency, and concurrency cleanly: **Little's Law (`L = lambda * W`)**, where `L` is average concurrent in-flight requests, `lambda` is arrival QPS, and `W` is average response time in seconds.
+
+Suppose your checkout API serves `lambda = 2,000 QPS` and each request holds a Postgres connection for `W = 25 ms (0.025 s)`. Average concurrent active DB connections are `2,000 * 0.025 = 50` connections—easily inside a standard pool. Now suppose a missing index or lock stall slows queries to `W = 500 ms (0.5 s)`: concurrency jumps 20x to `1,000` active connections, exhausting a 200-connection pool instantaneously and queuing the rest until timeout.
+
+</Section>
+
+<Section id="estimation-traps" title="Common Estimation Traps in Interviews" eyebrow="05 · Synthesis & Follow-Ups">
+
+Even strong engineers lose credibility on small arithmetic slips. Watch for four recurring traps:
+
+- **Bytes vs. Bits (`B` vs. `b`):** Storage is quoted in gigabytes (`GB`), while network interfaces and internet links are quoted in gigabits per second (`Gbps`). Forgetting the `x 8` multiplier underestimates NIC saturation by an order of magnitude.
+- **Confusing Total Storage with Hot Working Set:** Having `200 TB` of historical records does not require `200 TB` of Redis RAM. Cache only the hot window (e.g., today's active feeds or top 20% of objects), and leave the long tail on NVMe or S3.
+- **Ignoring Replication & Index Overhead:** A raw row size of `500 B` often occupies `1.5–2 KB` on disk once you account for B-tree page slack, secondary indexes, WAL retention, and a `3x` replication factor. Multiply raw storage by `~2x–3x` before picking disk sizes.
+- **Treating Uniform Traffic as Reality:** Averaging `10K QPS` across 10 shards (`1K QPS` each) breaks immediately if one viral user or event draws `60%` of traffic onto a single shard. Always ask: *"Is the load uniform or power-law skewed?"*
+
+<FollowUps
+  items={[
+    {
+      question: "Your back-of-the-envelope math says you need 18 TB of storage over 5 years. How does that change your database choice?",
+      signal: "Explains that 18 TB plus indexes/WAL (~35 TB raw) is awkward for a single Postgres instance (backup/restore times, vacuuming, failover), motivating range or hash sharding across 8–16 shards or using DynamoDB/Cassandra.",
+      redFlag: "Claims 18 TB requires Hadoop/HDFS immediately or assumes a single unsharded DB scales to arbitrary terabytes with zero operational pain."
+    },
+    {
+      question: "How do you estimate memory for a Redis cache when keys are small (16 bytes) compared to values?",
+      signal: "Accounts for Redis per-key overhead (~70–90 bytes for dictEntry, robj, SDS metadata, and allocator fragmentation) on top of payload bytes—critical when caching billions of tiny boolean or counter keys.",
+      redFlag: "Multiplies key count by raw value size (e.g., 1B keys * 8 bytes = 8 GB) when metadata overhead alone exceeds 80 GB."
+    },
+    {
+      question: "If a single query fans out across 20 shards and each shard has p99 = 30 ms, what happens to end-user p99?",
+      signal: "Identifies tail latency amplification (1 - 0.99^20 ≈ 18% of requests hit a slow shard) and proposes hedged requests, per-shard deadlines, or scatter-gather caching.",
+      redFlag: "Assumes end-to-end p99 stays 30 ms because the calls run in parallel."
+    }
+  ]}
+/>
+
+</Section>

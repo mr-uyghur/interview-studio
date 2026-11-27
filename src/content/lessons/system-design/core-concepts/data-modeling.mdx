@@ -1,0 +1,162 @@
+---
+id: "system-design/core-concepts/data-modeling"
+subtitle: "Choosing between SQL, document, wide-column, and blob stores by access pattern—plus normalization, denormalization, and outbox safety."
+readingMinutes: 13
+layout: "editorial"
+tier: 1
+sections:
+  - id: "access-patterns-first"
+    title: "Access Patterns First, Engines Second"
+    eyebrow: "01 · Database Selection"
+  - id: "sql-vs-nosql"
+    title: "Relational vs. Document vs. Wide-Column vs. Time-Series"
+    eyebrow: "02 · The Storage Landscape"
+    checkpoint:
+      prompt: "You are designing an e-commerce checkout and inventory ledger where a single order decrements 3 SKU quantities, inserts an order record, and appends a payment ledger entry—all of which must succeed or roll back together. Which storage model is the strongest default?"
+      options:
+        - "MongoDB with unindexed multi-document client-side compensations"
+        - "Relational SQL (PostgreSQL) using single-database ACID transactions and foreign-key constraints"
+        - "Elasticsearch as the primary source of truth"
+        - "Amazon S3 JSON files with optimistic ETags"
+      correctIndex: 1
+      explanation: "Multi-entity atomic invariants (order + inventory + ledger) are the textbook strength of ACID relational databases. PostgreSQL handles strong consistency, constraints, and multi-row transactions cleanly without distributed two-phase commit complexity."
+  - id: "normalization-denormalization"
+    title: "Normalization vs. Denormalization & Counter Tables"
+    eyebrow: "03 · Schema Evolution & Write Contention"
+  - id: "specialized-models"
+    title: "Graphs, Vectors, Blobs, and the Outbox Pattern"
+    eyebrow: "04 · Polyglot Persistence"
+    checkpoint:
+      prompt: "When a user updates their display name in PostgreSQL, you also need to update their name inside an Elasticsearch search index and push an event to Kafka. Writing to Postgres and then calling Kafka directly in application code can leave them out of sync if the app crashes in between. What solves this cleanly?"
+      options:
+        - "Use HTTP retries inside the client browser"
+        - "Write the domain change and an outbox event row in the same Postgres ACID transaction, then relay via CDC (Debezium) or a polling publisher to Kafka/Elasticsearch"
+        - "Store all data exclusively in Kafka and delete Postgres"
+        - "Run a full table sync cron job every 5 minutes"
+      correctIndex: 1
+      explanation: "The Transactional Outbox pattern avoids dual-write split-brain by committing both the entity update and the event record inside one local ACID transaction. A CDC reader (like Debezium reading Postgres WAL) or outbox worker publishes reliably with at-least-once guarantees."
+  - id: "schema-anti-patterns"
+    title: "Schema Anti-Patterns & Interview Tradeoffs"
+    eyebrow: "05 · Synthesis & Follow-Ups"
+levelExpectations:
+  mid:
+    - "Identify core entities, primary keys, foreign keys, and many-to-many join tables cleanly."
+    - "Explain when to pick relational SQL (ACID, joins, ad-hoc queries) vs NoSQL key-value/wide-column (massive write throughput, fixed partition-key lookups)."
+    - "Keep large binaries (images, videos, PDFs) in S3/object storage and store only object URLs/keys in the database."
+  senior:
+    - "Model DynamoDB/Cassandra partition keys and sort keys directly from known query patterns (preventing hot partitions and scatter-gather scans)."
+    - "Apply selective denormalization (precomputed counters, snapshot prices on order line items) while stating how staleness or drift is bounded."
+    - "Solve dual-write consistency across DB + Search/Kafka using the Transactional Outbox or CDC pattern."
+  staff:
+    - "Mitigate hot-row update contention (e.g., viral tweet like counters or celebrity balance rows) via sharded counters, write-behind batching, or append-only ledgers."
+    - "Reason about online zero-downtime schema migrations (expand-and-contract) and multi-tenant data isolation (shared table vs schema vs shard)."
+    - "Evaluate specialized engines (ClickHouse/OLAP, pgvector/HNSW, Neo4j vs adjacency lists) without introducing gratuitous operational sprawl."
+---
+
+<Section id="access-patterns-first" title="Access Patterns First, Engines Second" eyebrow="01 · Database Selection">
+
+Junior candidates pick a database by buzzword ("NoSQL scales better"); Staff engineers reverse the order. They list **every read and write query** the system must serve, quantify the write QPS, read-to-write ratio, dataset size, and consistency invariant, and then pick the simplest engine whose data model matches those queries.
+
+PostgreSQL is the pragmatic default for most transactional systems unless a specific constraint forces you off it:
+- **Needs multi-row ACID transactions, constraints, or evolving relational queries?** Stay on Postgres.
+- **Sustains 50K–500K+ predictable key-value or time-ordered writes/sec with simple access paths?** Move to wide-column / partitioned NoSQL (DynamoDB, Cassandra).
+- **Requires full-text fuzzy matching, geo-radius, or faceted filtering?** Sync a read replica into Elasticsearch—never make it your source of truth.
+- **Stores megabyte-to-gigabyte media blobs?** Put the bytes in S3/GCS and store only the metadata and object key in your database.
+
+</Section>
+
+<Section id="sql-vs-nosql" title="Relational vs. Document vs. Wide-Column vs. Time-Series" eyebrow="02 · The Storage Landscape">
+
+Each database family optimizes a different physical storage layout on disk—and therefore forces a distinct modeling discipline.
+
+<TradeoffTable
+  headers={["Engine Family", "Physical Strength", "Schema & Query Style", "Failure Mode if Misused"]}
+  rows={[
+    ["Relational (Postgres, MySQL)", "B-tree clustered/secondary indexes, MVCC, multi-row ACID.", "Normalized tables (3NF), foreign keys, expressive joins & aggregations.", "Hot single-node write lock contention or multi-TB vacuum/failover pain without sharding."],
+    ["Document (MongoDB, Firestore)", "Self-contained JSON/BSON documents stored contiguously.", "Embed bounded 1-to-few sub-objects; avoid unbounded array growth (16 MB doc cap).", "Using documents for heavily linked many-to-many graphs forces slow application-side joins."],
+    ["Wide-Column (DynamoDB, Cassandra)", "LSM-tree append-only writes + hash-partitioned sorted range keys.", "Design table *per query*: `(PK, SK)` dictates every access path.", "Scanning without a Partition Key triggers full-cluster scatter-gather; uneven PK creates hot shards."],
+    ["Time-Series / OLAP (Timescale, ClickHouse)", "Columnar compression + time-bucketed partitions.", "Append-only metrics, logs, analytics rollups over time windows.", "High-frequency random row `UPDATE`/`DELETE` kills columnar compaction throughput."]
+  ]}
+/>
+
+### Designing a Wide-Column Key Correctly
+
+When choosing Cassandra or DynamoDB for massive write scale (e.g., chat messages, IoT telemetry, or activity feeds), your **Partition Key (PK)** controls which physical shard owns the data, and your **Clustering / Sort Key (SK)** controls on-disk sort order within that partition.
+
+For a chat system, setting `PK = channel_id` and `SK = message_id DESC` (using a time-sortable Snowflake/ULID) stores a channel's messages contiguously on one partition in newest-first order—making "fetch last 50 messages" a single sequential disk read. Setting `PK = sender_id` instead would scatter a channel's history across thousands of shards. Conversely, if a single Discord mega-channel receives 50,000 messages/sec, `PK = channel_id` creates a hot partition, which you fix via **composite bucketing**: `PK = (channel_id, day_bucket)` or `(channel_id, hash % 10)`.
+
+### Modeling Many-to-Many Relationships & Polymorphic Links
+
+In relational schemas, model many-to-many edges (`users <-> channels`, `orders <-> products`) using an explicit **junction table** with a composite primary key `(left_id, right_id)` plus a reverse index `(right_id, left_id)` so queries traverse efficiently in both directions. When modeling polymorphic attachments (e.g., comments belonging to either a `post` or a `video`), prefer explicit nullable foreign keys with a `CHECK` constraint (`(post_id IS NOT NULL) <> (video_id IS NOT NULL)`) over untyped `(target_type, target_id)` pairs—preserving real database foreign-key integrity and cascade safety.
+
+</Section>
+
+<Section id="normalization-denormalization" title="Normalization vs. Denormalization & Counter Tables" eyebrow="03 · Schema Evolution & Write Contention">
+
+**Normalization** stores each fact once (`users`, `orders`, `products`), eliminating update anomalies and guaranteeing consistency. Three scenarios legitimately justify **denormalization**:
+
+1. **Historical Snapshots (Immutable Facts):** An `order_items` row *must* copy `unit_price_cents` and `product_title` at checkout time rather than joining `products.price_cents` later—otherwise updating a product's price alters historical receipts.
+2. **Read-Heavy Precomputation & Counter Caches:** Running `SELECT COUNT(*) FROM likes WHERE post_id = ?` on every timeline render melts Postgres under load. Storing `like_count` directly on `posts` (or in Redis) reduces reads to `O(1)`.
+3. **Avoid Cross-Service Joins:** In microservice architectures, the Orders service stores `customer_display_name` or `shipping_address_snapshot` locally rather than making a synchronous RPC to the Users service on every order list render—keeping checkout reads fast and resilient even if the Users service restarts.
+
+<Callout tone="warn" title="Beware single-row update contention on hot counters">
+Updating `UPDATE posts SET like_count = like_count + 1 WHERE id = 42` serializes every concurrent write on a single row lock in Postgres. For viral posts hitting thousands of likes/sec, shard the counter across `K` sub-rows `(post_id, bucket_0..K-1)` and sum the `K` buckets on read, or buffer increments in Redis/Kafka and flush batched `+= N` deltas every second.
+</Callout>
+
+<BackOfEnvelope
+  title="Document Embedding vs. Separate Table Sizing"
+  items={[
+    {
+      label: "Bounded Embedding (Order -> 5 Items)",
+      formula: "5 items * 120 B = 600 B inline JSONB/BSON",
+      result: "Embed safely",
+      note: "Always read together, bounded cardinality, zero join overhead."
+    },
+    {
+      label: "Unbounded Reference (Celebrity -> 50M Followers)",
+      formula: "50M * 8 B ID = 400 MB array",
+      result: "Separate join/edge table",
+      note: "Exceeds 16 MB document limits and rewrites hundreds of MB on every new follow."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="specialized-models" title="Graphs, Vectors, Blobs, and the Outbox Pattern" eyebrow="04 · Polyglot Persistence">
+
+Real architectures often pair a transactional database with one or two specialized stores:
+
+- **Blob / Object Storage (S3, GCS):** Store images, audio, videos, and exports directly via **presigned upload URLs** so multi-megabyte streams never pass through your API servers. Keep only `object_key`, `content_type`, `byte_size`, and `checksum` in SQL.
+- **Graph Data (Social Follow / Fraud Rings):** Shallow 1-hop or 2-hop lookups ("friends of user X") scale cleanly in indexed SQL adjacency tables (`(follower_id, followee_id)` + reverse index `(followee_id, follower_id)`). Dedicated graph DBs (Neo4j) or in-memory adjacency partitions earn their keep only on deep 3–6 hop traversals and shortest-path queries.
+- **Vector Indexes (pgvector, Pinecone, Qdrant):** Use HNSW or IVF indexes for semantic embedding similarity (`cosine` / `L2`). Keep pgvector inside Postgres when corpus size is modest (`< 10M` vectors) and metadata filtering + transactional sync matter more than raw QPS; split to a dedicated vector store at hundreds of millions of vectors.
+
+Whenever a single business write must update **both** your source-of-truth DB and an external index/stream (Elasticsearch, Redis, Kafka), avoid dual writes in application code. Commit the business mutation and an `outbox` row inside **one ACID transaction**, and stream the `outbox` table asynchronously via **Debezium CDC** (reading the Postgres WAL) or a reliable relay worker.
+
+</Section>
+
+<Section id="schema-anti-patterns" title="Schema Anti-Patterns & Interview Tradeoffs" eyebrow="05 · Synthesis & Follow-Ups">
+
+Avoid these recurring modeling mistakes during interviews:
+
+- **Entity-Attribute-Value (EAV) tables** (`entity_id, attr_name, attr_value`) for semi-structured fields where **JSONB + GIN index** in Postgres gives far cleaner queries and type safety.
+- **Using `AUTO_INCREMENT` integers carelessly across distributed shards** without step offsets or switching to **UUIDv7 / Snowflake 64-bit IDs** (which remain globally unique *and* monotonically time-sorted for healthy B-tree page append locality, unlike random UUIDv4!).
+- **Soft-Delete (`deleted_at`) Pollution on Unique Indexes:** Marking deleted rows with `deleted_at IS NOT NULL` breaks naive `UNIQUE (email)` constraints when a user deletes their account and re-registers. Fix this cleanly with a Postgres **partial unique index** (`CREATE UNIQUE INDEX uq_users_active_email ON users (email) WHERE deleted_at IS NULL`) or move deleted accounts to a separate archive table.
+- **Zero-downtime migrations ignored:** Running `ALTER TABLE ADD COLUMN ... NOT NULL DEFAULT ...` on legacy engines or renaming a live column breaks rolling deploys. Production teams use **Expand-and-Contract** (add nullable column -> dual-write -> backfill -> switch reads -> drop old column).
+
+<FollowUps
+  items={[
+    {
+      question: "Why does random UUIDv4 hurt B-tree insert performance compared to UUIDv7 or Snowflake IDs?",
+      signal: "Explains that random 128-bit UUIDv4 keys insert into arbitrary leaf pages across the entire B-tree index, causing frequent page splits, dirty cache eviction, and random SSD I/O, whereas time-ordered UUIDv7/Snowflake IDs append cleanly to the rightmost leaf pages.",
+      redFlag: "Claims UUIDv4 is just slower because strings are 36 characters long."
+    },
+    {
+      question: "How do you store 10-billion-row audit logs in Postgres without vacuum and query latency degrading over time?",
+      signal: "Partitions the table by time range (e.g., monthly or weekly partitions), keeps only recent hot partitions in fast NVMe/RAM, detaches/archives old partitions to S3 Parquet, and drops expired partitions instantaneously via DROP TABLE instead of costly DELETE.",
+      redFlag: "Suggests running a nightly DELETE FROM logs WHERE created_at < ... across a single monolithic table."
+    }
+  ]}
+/>
+
+</Section>

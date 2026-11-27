@@ -1,0 +1,55 @@
+{
+  "name": "interview-studio",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "setup:pyodide": "node scripts/copy-pyodide.mjs",
+    "generate:curriculum": "node scripts/generate-curriculum.mjs"
+  },
+  "dependencies": {
+    "@mdx-js/mdx": "^3.1.1",
+    "@monaco-editor/react": "^4.7.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@xyflow/react": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
+    "cmdk": "^1.1.1",
+    "drizzle-orm": "^0.45.4",
+    "framer-motion": "^14.14.0",
+    "gray-matter": "^4.0.3",
+    "lucide-react": "^1.81.0",
+    "next": "^16.4.6",
+    "pyodide": "0.27.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remark-gfm": "^4.0.1",
+    "server-only": "^0.0.1",
+    "sucrase": "^3.35.1",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild",
+      "sharp"
+    ]
+  }
+}

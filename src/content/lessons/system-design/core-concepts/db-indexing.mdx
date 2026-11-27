@@ -1,0 +1,161 @@
+---
+id: "system-design/core-concepts/db-indexing"
+subtitle: "How B-Trees, LSM-Trees, composite index column order, covering indexes, and inverted/GIN structures trade read speed for write amplification."
+readingMinutes: 14
+layout: "editorial"
+tier: 1
+sections:
+  - id: "why-indexes-matter"
+    title: "The Core Bargain: Faster Reads vs. Write Amplification"
+    eyebrow: "01 · Cost Model"
+  - id: "btree-vs-lsm"
+    title: "B-Trees vs. LSM-Trees Under the Hood"
+    eyebrow: "02 · Storage Engines"
+    checkpoint:
+      prompt: "You run an IoT telemetry ingestion pipeline writing 250,000 time-ordered sensor events per second into disk-backed storage, with occasional lookups by (device_id, timestamp). Why do LSM-tree engines (RocksDB, Cassandra, Pebble) typically sustain much higher write throughput than B-tree engines on this workload?"
+      options:
+        - "LSM-trees never persist data to disk and store everything only in CPU L1 cache"
+        - "LSM-trees buffer writes in RAM (MemTable) and flush sequential immutable SSTables to disk, avoiding random in-place B-tree leaf page rewrites"
+        - "B-trees cannot index timestamps"
+        - "LSM-trees skip the Write-Ahead Log (WAL) completely"
+      correctIndex: 1
+      explanation: "B-trees modify fixed 4 KB–16 KB pages in place, generating random disk writes and page splits under high concurrency. LSM-trees append to a sequential WAL + in-memory MemTable and periodically flush sorted SSTables sequentially, trading background compaction CPU/I/O for massive write ingestion."
+  - id: "composite-covering"
+    title: "Composite Indexes, Leftmost Prefix, and Covering Scans"
+    eyebrow: "03 · B-Tree Query Planning"
+    checkpoint:
+      prompt: "You create a composite B-tree index `INDEX (tenant_id, status, created_at)` on an `orders` table (50M rows). Which query CANNOT use this index effectively for an index seek?"
+      options:
+        - "WHERE tenant_id = 42 AND status = 'PAID' ORDER BY created_at DESC"
+        - "WHERE tenant_id = 42 AND created_at > '2026-11-01'"
+        - "WHERE status = 'PAID' AND created_at > '2026-11-01'"
+        - "WHERE tenant_id = 42"
+      correctIndex: 2
+      explanation: "A composite B-tree sorts primarily by tenant_id, then status, then created_at. Skipping the leftmost column (tenant_id) leaves matching status values scattered across every tenant subtree, preventing a contiguous range seek."
+  - id: "specialized-indexes"
+    title: "Full-Text (GIN), Spatial (R-Tree/Geohash), and Vector Indexes"
+    eyebrow: "04 · Beyond Scalar Lookups"
+  - id: "index-traps"
+    title: "Production Indexing Traps & Follow-Ups"
+    eyebrow: "05 · Operational Hygiene"
+levelExpectations:
+  mid:
+    - "Explain why full table scans collapse latency and how a B-tree reduces lookup complexity from O(N) to O(log N) disk page reads."
+    - "Apply the leftmost-prefix rule to design composite indexes for equality + range + sort queries."
+    - "Recognize that every additional secondary index slows down INSERT/UPDATE/DELETE writes."
+  senior:
+    - "Compare B-tree read predictability against LSM-tree sequential write throughput, Bloom filters, and compaction overhead."
+    - "Use covering indexes (`INCLUDE`), partial indexes (`WHERE status = 'ACTIVE'`), and clustered index locality to eliminate random heap fetches."
+    - "Choose GIN / inverted indexes for text/JSONB and Geohash / PostGIS R-trees for location queries instead of leading-wildcard LIKE scans."
+  staff:
+    - "Quantify write amplification, read amplification, and space amplification across B-tree and LSM engines (leveled vs size-tiered compaction)."
+    - "Diagnose lock/MVCC bloat, index bloat from random UUIDv4 inserts, and non-blocking `CREATE INDEX CONCURRENTLY` rollout risks."
+    - "Design dual-index architectures (OLTP Postgres + CDC to Elasticsearch/ClickHouse) when analytical filters would over-index the primary."
+---
+
+<Section id="why-indexes-matter" title="The Core Bargain: Faster Reads vs. Write Amplification" eyebrow="01 · Cost Model">
+
+Every database index is an auxiliary sorted or hashed data structure maintained alongside the primary table heap so queries can locate rows without reading every block on disk. Without an index, finding one user in a 100-million-row table requires a **sequential scan** across gigabytes of pages. With a B-tree index, the engine traverses three to four tree levels (`log_500(100,000,000) ≈ 3–4` page hops) and finds the exact tuple in under a millisecond.
+
+That speedup is never free. Every secondary index you add forces the database to update one more structure on every `INSERT`, `DELETE`, or indexed `UPDATE`—consuming CPU, memory buffer pool space, WAL bytes, and lock duration. Over-indexing a write-heavy table can cut write throughput by 3x–10x while inflating disk usage past the original table size.
+
+<Callout tone="info" title="Rule of thumb: Index selectivity matters">
+An index on a low-cardinality column like `boolean is_active` (50% true, 50% false) almost never helps the query planner—reading half the table via random index heap lookups is slower than one sequential scan. Use a **partial index** (`CREATE INDEX ... ON jobs (created_at) WHERE status = 'PENDING'`) when you only query the rare 1% minority slice.
+</Callout>
+
+</Section>
+
+<Section id="btree-vs-lsm" title="B-Trees vs. LSM-Trees Under the Hood" eyebrow="02 · Storage Engines">
+
+Virtually every production disk-backed database relies on one of two foundational index architectures: **B-Trees** (PostgreSQL, MySQL InnoDB, SQLite) or **Log-Structured Merge-Trees (LSM-Trees)** (RocksDB, Cassandra, ScyllaDB, Pebble).
+
+- **B-Tree (Read-Optimized, In-Place Update):** Organizes data into fixed-size pages (typically `8 KB` in Postgres, `16 KB` in InnoDB) with high branching factor (`~500` keys per internal page). Point lookups and range scans walk top-down in `3–4` hops; top internal pages stay pinned in the RAM buffer pool, so most lookups touch at most 1 SSD leaf page. The cost is **random write amplification**: updating a single 100-byte row dirties an entire `8 KB` page on disk, and random primary keys (like UUIDv4) fragment pages and trigger expensive splits.
+- **LSM-Tree (Write-Optimized, Append-Only):** Appends every mutation sequentially to a Write-Ahead Log (WAL) for crash durability and inserts into an in-memory sorted structure (**MemTable**, typically a skip list or red-black tree). Once full, the MemTable flushes sequentially as an immutable sorted **SSTable** file on disk. Reads check the MemTable and then scan recent SSTables newest-to-oldest, using per-SSTable **Bloom filters** in RAM to skip files guaranteed not to contain the key and **sparse block index fences** to binary-search within a file. Background **compaction** merges SSTables to purge overwritten values and delete tombstones—choosing between **Size-Tiered Compaction** (lower write amplification, up to 2x temporary disk space during merges, great for write-heavy logs) and **Leveled Compaction** (tighter read latency and predictable `1.1x` space amplification, higher background compaction I/O).
+
+<Callout tone="interview" title="Frame storage engines by the RUM Conjecture">
+Database engineers evaluate every index using the **RUM Conjecture**: you can optimize at most two of **Read Overhead**, **Update/Write Overhead**, and **Memory/Space Overhead**. B-Trees minimize Read Overhead with predictable `O(log N)` lookups at the cost of random write amplification; LSM-Trees minimize Update Overhead with sequential SSTable flushes at the cost of background compaction CPU and multi-file read checks.
+</Callout>
+
+<TradeoffTable
+  headers={["Metric", "B-Tree (Postgres / InnoDB)", "LSM-Tree (RocksDB / Cassandra)"]}
+  rows={[
+    ["Write Path", "Modify leaf page in-place (+ WAL); random I/O under large datasets.", "Sequential WAL + RAM MemTable; sequential immutable SSTable flushes."],
+    ["Read Latency", "Predictable O(log N) lookup; 1 target leaf page.", "Potentially checks multiple SSTable levels (mitigated by Bloom filters + compaction)."],
+    ["Space & Write Amp", "Higher space overhead from ~30% B-tree page slack; writes full 8–16 KB pages.", "Higher compression ratio; background compaction rewrites bytes multiple times."],
+    ["Best Fit", "OLTP apps with mixed reads/writes, transactions, and predictable p99 reads.", "Write-heavy ingestion: telemetry, logs, messaging, time-series, high-churn KV."]
+  ]}
+/>
+
+</Section>
+
+<Section id="composite-covering" title="Composite Indexes, Leftmost Prefix, and Covering Scans" eyebrow="03 · B-Tree Query Planning">
+
+Real queries filter on multiple columns at once (`WHERE tenant_id = ? AND status = ? AND created_at > ? ORDER BY created_at DESC`). Creating three separate single-column indexes rarely performs as well as one well-ordered **composite index**.
+
+### The Equality-Sort-Range (ESR) Rule
+
+Because a composite B-tree `(A, B, C)` sorts tuples lexicographically—first by `A`, then ties broken by `B`, then ties broken by `C`—follow the **ESR ordering rule**:
+1. **Equality (`=`) columns first:** Place `tenant_id` and `status` first so all matching rows sit in one narrow contiguous range.
+2. **Sort (`ORDER BY`) columns next** (if no range filter precedes them) so results stream out pre-sorted without an in-memory `filesort`.
+3. **Range (`>`, `<`, `BETWEEN`) columns last:** Once the planner hits a range condition on column `B`, column `C` is no longer globally sorted across that slice.
+
+### Clustered vs. Secondary & Covering Indexes
+
+In **MySQL InnoDB**, the primary key *is* the **clustered index**: table row data lives directly inside the primary B-tree's leaf pages. Secondary indexes store `(indexed_col, primary_key)` and require a second B-tree lookup per row if columns outside the index are requested. In **PostgreSQL**, all indexes are secondary pointers (`ctid` tuple IDs) pointing into an unordered heap.
+
+In both engines, if every column in your `SELECT` list already lives inside the index—either as key columns or via Postgres `INCLUDE (email, total_cents)`—the database executes an **Index-Only Scan** (covering index), completely skipping random heap page reads.
+
+<BackOfEnvelope
+  title="B-Tree Height & Covering Index Impact (100M Rows)"
+  items={[
+    {
+      label: "B-Tree Depth (8 KB pages, ~400 keys/page)",
+      formula: "400^3 = 64M | 400^4 = 25.6B",
+      result: "3–4 hops",
+      note: "Root + 2 internal levels (~50 MB) sit permanently in RAM; point lookups cost 1 SSD read (~100 us)."
+    },
+    {
+      label: "Non-Covering vs. Covering Range Scan (500 rows)",
+      formula: "500 random heap fetches (~100 us) vs 2 sequential index leaf reads",
+      result: "~50 ms -> ~0.5 ms",
+      note: "Adding `INCLUDE` payload columns turns 500 scattered heap hops into one sequential leaf scan."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="specialized-indexes" title="Full-Text (GIN), Spatial (R-Tree/Geohash), and Vector Indexes" eyebrow="04 · Beyond Scalar Lookups">
+
+B-trees answer `<`, `=`, `>`, and prefix `LIKE 'abc%'` queries cleanly because strings and numbers form a 1D total order. Three common workloads break 1D ordering and demand specialized indexes:
+
+- **Full-Text & JSONB Queries (`GIN` Inverted Index):** Leading-wildcard searches (`LIKE '%taylor%'`) or JSON array containment (`tags @> '["rock"]'`) cannot use a B-tree prefix seek and collapse into full table scans. A **GIN (Generalized Inverted Index)** maps each normalized token or trigram (`pg_trgm`) directly to a sorted posting list of matching row IDs. For fuzzy typo-tolerant ranking across millions of documents, offload via CDC to **Elasticsearch**.
+- **Geospatial Proximity (Geohash / R-Tree / S2 / H3):** Indexing `(lat, lon)` in a standard composite B-tree only restricts latitude efficiently while scanning huge longitude bands. Encode 2D coordinates into a 1D space-filling curve (**Geohash**, Google **S2**, Uber **H3** hexagons) or use a spatial **R-Tree / GiST** index (`PostGIS`) to prune bounding boxes in logarithmic time.
+- **Semantic Vector Search (`HNSW` / `IVF`):** High-dimensional embeddings (768–1536 floats) suffer the curse of dimensionality in trees. **HNSW (Hierarchical Navigable Small World)** builds multi-layer proximity graphs for sub-10ms approximate nearest neighbor (ANN) recall.
+
+</Section>
+
+<Section id="index-traps" title="Production Indexing Traps & Follow-Ups" eyebrow="05 · Operational Hygiene">
+
+Watch out for three classic production pitfalls that interviewers probe at Senior/Staff level:
+
+1. **Functions on Indexed Columns:** Writing `WHERE LOWER(email) = 'a@b.com'` or `WHERE DATE(created_at) = '2026-11-26'` bypasses an index on `email` or `created_at` unless you explicitly create an expression index (`ON users (LOWER(email))`) or rewrite as a half-open range (`created_at >= '2026-11-26' AND created_at < '2026-11-27'`).
+2. **Blocking Table Locks on Index Creation:** Running bare `CREATE INDEX` on a busy 500 GB table blocks all `INSERT`/`UPDATE`/`DELETE` writes for minutes or hours. Always specify **`CREATE INDEX CONCURRENTLY`** in Postgres (or online DDL in MySQL) so traffic keeps flowing.
+3. **Hidden Implicit Type Casts:** Querying a `VARCHAR` column with an integer parameter (`WHERE phone_str = 4155551234`) silently disables the index in many query planners.
+
+<FollowUps
+  items={[
+    {
+      question: "A query with an existing index on (user_id, created_at) suddenly switched from 2 ms to 4 seconds after a bulk import. Why?",
+      signal: "Points to stale planner statistics (needs ANALYZE / auto-analyze), parameter sniffing on skewed tenants, or massive table/index bloat after dead tuples (MVCC), causing the planner to pick a sequential scan or wrong join order.",
+      redFlag: "Suggests dropping and recreating the database or adding random extra single-column indexes."
+    },
+    {
+      question: "How do you prevent stale tombstones from slowing down range scans in an LSM-tree like Cassandra?",
+      signal: "Explains that deletes write tombstones that range queries must read past until compaction + gc_grace_seconds expire them; avoids queue/anti-pattern designs in Cassandra (high delete churn) or tunes TTLs and compaction strategy (TWCS for time-series).",
+      redFlag: "Assumes DELETE immediately frees disk space and removes keys in Cassandra like an in-memory map."
+    }
+  ]}
+/>
+
+</Section>

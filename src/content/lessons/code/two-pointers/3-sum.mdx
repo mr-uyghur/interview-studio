@@ -1,0 +1,139 @@
+---
+id: "code/two-pointers/3-sum"
+subtitle: "Sort once, fix an anchor element, and reduce the remaining 2-element search to converging Two Sum while skipping duplicates cleanly in O(1) space."
+readingMinutes: 19
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/3-sum"
+sections:
+  - id: "reduction"
+    eyebrow: "01 · Problem Reduction"
+    title: "Problem Breakdown & Reduction to Two Sum"
+    simPresetId: "classic"
+  - id: "sorting-anchor"
+    eyebrow: "02 · Anchor Selection"
+    title: "Sorting & Anchor Pointer Selection"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "Why is sorting O(N log N) upfront a net win for 3-Sum even though it is not free?"
+      options:
+        - "Sorting reduces overall time complexity to O(N log N)."
+        - "Sorting is dominated by the O(N²) two-pointer sweep, eliminates O(N) hash-set deduplication overhead, and unlocks O(1) duplicate skipping."
+        - "Sorting guarantees the output triplets are ordered by absolute value."
+        - "Without sorting, two pointers would require O(N²) auxiliary space."
+      correctIndex: 1
+      explanation: "O(N log N) + O(N²) = O(N²) overall. Crucially, sorting groups identical numbers contiguously, letting you deduplicate triplets with simple neighbor comparisons instead of tuple hashing."
+  - id: "duplicate-skipping"
+    eyebrow: "03 · Deduplication"
+    title: "Avoiding Duplicate Triplets (Anchor & Inner Skip)"
+    simPresetId: "dups"
+    checkpoint:
+      prompt: "When skipping duplicate anchor values (`i > 0`), why do we check `nums[i] === nums[i - 1]` instead of `nums[i] === nums[i + 1]`?"
+      options:
+        - "Checking nums[i] === nums[i + 1] would cause an out-of-bounds error."
+        - "Checking nums[i] === nums[i + 1] would skip valid triplets that reuse the same value twice, like [-1, -1, 2] or [0, 0, 0]."
+        - "Both checks produce the exact same result."
+        - "nums[i - 1] is guaranteed to be negative."
+      correctIndex: 1
+      explanation: "If we skipped when nums[i] == nums[i + 1], we would skip the FIRST occurrence of -1 in [-1, -1, 2] and miss [-1, -1, 2] entirely! Comparing against i - 1 lets the first occurrence run (and use the second -1 as L) before skipping subsequent duplicates."
+  - id: "early-termination"
+    eyebrow: "04 · Pruning & Proof"
+    title: "Early Termination, Tradeoffs & Edge Cases"
+    simPresetId: "zeros"
+levelExpectations:
+  mid:
+    - "Reduces 3-Sum to sorted anchor + converging Two Sum in O(N²) time and O(1) auxiliary space (excluding sort/output)."
+    - "Handles duplicate skipping for both the outer anchor `i` and inner pointers `L` and `R`."
+  senior:
+    - "Explains why `nums[i] === nums[i - 1]` (not `i + 1`) preserves valid repeated-value triplets like `[-1, -1, 2]`."
+    - "Adds early termination (`if (nums[i] > 0) break`) and contrasts two-pointer deduplication vs hash-set approaches."
+  staff:
+    - "Generalizes cleanly to k-Sum recursion (`k >= 2`) with identical pruning bounds and duplicate-skipping invariants."
+---
+
+<Section id="reduction" eyebrow="01 · Problem Reduction" title="Problem Breakdown & Reduction to Two Sum">
+
+3-Sum asks for all **unique value-triplets** `[a, b, c]` in an integer array `nums` such that `a + b + c === 0`, using three distinct indices (`i != j != k`) and emitting zero duplicate triplets in the returned list.
+
+The brute-force triple loop inspects all `N(N - 1)(N - 2) / 6` index combinations in **O(N³) time**, and still has to sort each triplet and insert it into a hash set to filter duplicates. At `N = 3,000`, `N³ / 6` exceeds 4.5 billion operations.
+
+The core technique is **dimensional reduction**: fix one element `nums[i]` as an anchor. Once `nums[i]` is fixed, finding `nums[L] + nums[R]` in the remaining elements such that `nums[i] + nums[L] + nums[R] === 0` is identical to solving:
+
+```text
+nums[L] + nums[R] === -nums[i]   (with L, R > i)
+```
+
+That inner subproblem is **Two Sum on Sorted Arrays**! Running an O(N) converging two-pointer sweep for each of the `N` anchors drops the total runtime from **O(N³)** down to **O(N²)**—an improvement that is impossible to beat in general because an input can legitimately contain `Θ(N²)` unique zero-sum triplets.
+
+</Section>
+
+<Section id="sorting-anchor" eyebrow="02 · Anchor Selection" title="Sorting & Anchor Pointer Selection">
+
+Sorting `nums` ascending upfront costs **O(N log N)**—which is strictly dominated by the **O(N²)** outer-plus-inner sweep—and unlocks three advantages at once:
+
+1. **Monotonic inner search**: For each anchor `i` (`0 <= i < N - 2`), placing `L = i + 1` and `R = N - 1` lets us find all pairs summing to `-nums[i]` in O(N) time and O(1) space. Notice we never look backward (`< i`), because any triplet containing an earlier element was already tested when that earlier element was the anchor!
+2. **Canonical triplet ordering**: Because `i < L < R` and `nums` is sorted ascending, every discovered triplet automatically obeys `nums[i] <= nums[L] <= nums[R]`. Permutations like `[-1, 0, 1]` and `[1, -1, 0]` can never appear as separate candidates.
+3. **Contiguous duplicates**: Identical values sit adjacent to each other, allowing **O(1) neighbor-comparison deduplication** instead of allocating a hash set of serialized tuples.
+
+<Callout tone="warn" title="JavaScript / TypeScript .sort() footgun">
+In JS/TS, calling `nums.sort()` with no comparator sorts numbers **lexicographically as strings** (`-1` sorts before `-4`, and `10` sorts before `2`). Always write `nums.sort((a, b) => a - b)`!
+</Callout>
+
+</Section>
+
+<Section id="duplicate-skipping" eyebrow="03 · Deduplication" title="Avoiding Duplicate Triplets (Anchor & Inner Skip)">
+
+Even in canonical sorted order, repeated values in `nums` (like `[-1, -1, 0, 1, 2]` or `[-2, 0, 0, 2, 2]`) will emit duplicate triplets unless you guard **two distinct places**:
+
+1. **Outer anchor skip**:
+   Before starting the inner sweep for `i`, check `if (i > 0 && nums[i] === nums[i - 1]) continue`. Because anchor `i - 1` already searched the entire suffix `[i .. N - 1]`, any valid triplet starting with `nums[i]` is already in `res`.
+   *Critical detail*: compare `i` against `i - 1`, **never** `i + 1`! If you wrote `nums[i] === nums[i + 1]`, you would skip the **first** `-1` in `[-1, -1, 2]` and lose `[-1, -1, 2]` completely. Comparing against `i - 1` lets the first `-1` serve as anchor (pairing with the second `-1` at `L = i + 1`) before skipping subsequent `-1`s.
+2. **Inner `L`/`R` skip after a match**:
+   When `nums[i] + nums[L] + nums[R] === 0`, append `[nums[i], nums[L], nums[R]]`, then skip identical adjacent values from both pointers:
+   - `while (L < R && nums[L] === nums[L + 1]) L++`
+   - `while (L < R && nums[R] === nums[R - 1]) R--`
+   - Finally, advance **both** `L++` and `R--` to move onto fresh values.
+
+Trace `[-2, 0, 0, 2, 2]` at anchor `i = 0 (-2)`:
+- `L = 1 (0), R = 4 (2)` -> `-2 + 0 + 2 = 0` -> push `[-2, 0, 2]`.
+- Inner `L` loop skips index `1 -> 2` (`nums[1] == nums[2] == 0`); inner `R` loop skips index `4 -> 3` (`nums[4] == nums[3] == 2`).
+- Stepping `L++` and `R--` crosses `L` and `R`, ending the sweep with **no duplicate `[-2, 0, 2]`**.
+
+</Section>
+
+<Section id="early-termination" eyebrow="04 · Pruning & Proof" title="Early Termination, Tradeoffs & Edge Cases">
+
+Because `nums` is sorted ascending, whenever `nums[i] > 0`, every remaining element satisfies `nums[R] >= nums[L] >= nums[i] > 0`. Their sum is strictly positive, so no further zero-sum triplet can exist and you can `break` out of the outer loop immediately.
+
+Verify these edge cases before running tests:
+
+- **Fewer than 3 elements (`[1, -1]`, `[]`)**: `range(n - 2)` is empty and returns `[]` with zero out-of-bounds reads.
+- **All zeros (`[0, 0, 0]` and `[0, 0, 0, 0]`)**: Must emit `[[0, 0, 0]]` once—never twice. Notice `nums[i] > 0` does not break on `0`, allowing `[0, 0, 0]` while the anchor skip prevents a second `[0, 0, 0]` at `i = 1`.
+- **No valid triplet (`[0, 1, 1]`)**: Returns `[]`.
+- **Dense duplicate clusters (`[-4, -2, -2, -2, 0, 1, 2, 2, 2, 3, 3, 4, 4, 6, 6]`)**: Exercises outer skip, inner `L` skip, inner `R` skip, and `[-4, 2, 2]` / `[-2, -2, 4]` repeated-value hits simultaneously.
+
+<TradeoffTable
+  headers={["Approach", "Time Complexity", "Auxiliary Space", "Deduplication Mechanism"]}
+  rows={[
+    ["Brute Force + Hash Set", "O(N³)", "O(N) – O(N²) set", "Sort each triplet and insert into hash set."],
+    ["Hash Map Inner Loop (no sort)", "O(N²)", "O(N)", "Requires outer `seen` map + sorted triplet hash set; high allocation overhead."],
+    ["Sort + Anchor + Two Pointers", "O(N²)", "O(1) extra (O(log N)–O(N) sort)", "Neighbor comparison `nums[i] === nums[i-1]` and inner `L`/`R` skips."]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "How would you generalize this to 4-Sum or arbitrary k-Sum?",
+      signal: "Sort once at the top level, recursively fix anchors while pruning impossible min/max bounds (`nums[i] * k > target` or `nums[i] + (k-1)*nums[n-1] < target`), and fall back to the O(N) converging two-pointer base case at k === 2—yielding O(N^(k-1)) total time.",
+      redFlag: "Re-sorting inside every recursive call or failing to deduplicate anchors at each recursion depth."
+    },
+    {
+      question: "What if you are NOT allowed to modify or sort the input array?",
+      signal: "If O(N) extra space is allowed, copy and sort `sorted = [...nums].sort((a, b) => a - b)` first, preserving caller immutability cleanly. Without sorting or O(N) space, deduplicating triplets in O(1) space is not practically achievable.",
+      redFlag: "Mutating the caller's input in-place silently after being told it must remain unmodified."
+    }
+  ]}
+/>
+
+</Section>

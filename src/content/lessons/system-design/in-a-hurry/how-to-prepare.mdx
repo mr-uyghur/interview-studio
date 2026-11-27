@@ -1,0 +1,139 @@
+---
+id: "system-design/in-a-hurry/how-to-prepare"
+subtitle: "A high-leverage study protocol for engineers on a deadline: build composable distributed primitives, match your company's loop format, and drill under a real 45-minute clock."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+sections:
+  - id: "the-80-20-curriculum"
+    title: "The 80/20 Study Trap and How to Beat It"
+    eyebrow: "01 · Leverage"
+  - id: "time-boxed-study-plans"
+    title: "Sprint Plans: 7 Days, 14 Days, and 30 Days"
+    eyebrow: "02 · Schedules"
+    checkpoint:
+      prompt: "You have 10 days before a Senior SWE loop and limited evening study hours. Which allocation produces the highest interview ROI?"
+      options:
+        - "Read 25 full problem breakdowns cover-to-cover so you recognize every possible prompt."
+        - "Master core concepts, 5 technology buckets, and 6–7 scaling patterns, then run 4–6 timed blank-canvas drills across distinct archetypes."
+        - "Spend all 10 days memorizing exact AWS and GCP service names and Terraform configurations."
+        - "Focus exclusively on multi-region active-active consensus protocols like Paxos and Raft."
+      correctIndex: 1
+      explanation: "Memorizing 25 diagrams breaks down the moment an interviewer twists a constraint. Composable patterns plus timed blank-canvas practice across diverse archetypes transfer directly to unseen prompts."
+  - id: "product-vs-infra-loops"
+    title: "Product Design vs. Infrastructure vs. AI-Era Loops"
+    eyebrow: "03 · Calibration"
+  - id: "deliberate-practice-loop"
+    title: "The 3-Pass Solo and Mock Practice Protocol"
+    eyebrow: "04 · Execution"
+  - id: "pre-interview-readiness"
+    title: "48-Hour Readiness Checklist"
+    eyebrow: "05 · Readiness"
+    checkpoint:
+      prompt: "When practicing a system design prompt solo under a 45-minute timer, which step matters most immediately after finishing?"
+      options:
+        - "Compare your diagram box-for-box against a reference architecture and copy any missing boxes."
+        - "Audit where you burned minutes, which assumptions went unstated, and whether your deep dives fixed real failure modes rather than adding buzzwords."
+        - "Rewrite your notes neatly without re-testing the weak sections."
+        - "Move immediately to a harder prompt without reviewing the current one."
+      correctIndex: 1
+      explanation: "Box-matching trains passive mimicry. Auditing your pacing, unstated assumptions, and failure-mode rigor exposes the exact habits that lose points in live loops."
+levelExpectations:
+  mid:
+    - "Completes foundational concepts (caching, indexing, queues, REST/WS) and practices 3–4 core problem archetypes."
+    - "Rehearses concise 4-minute scoping and clean end-to-end request walkthroughs."
+  senior:
+    - "Internalizes the 5-bucket technology matrix and all 7 scaling patterns well enough to compose them on the fly."
+    - "Calibrates prep to the target company loop (e.g., Product vs. Infra vs. OOD/LLD) and runs at least 2–3 timed mocks."
+  staff:
+    - "Prepares concrete war stories and architecture-evolution tradeoffs from owned production systems."
+    - "Drills cross-cutting failure modes: backpressure, multi-step consistency, operational migrations, and cost envelopes."
+---
+
+<Section id="the-80-20-curriculum" title="The 80/20 Study Trap and How to Beat It" eyebrow="01 · Leverage">
+
+Most engineers prepare for system design interviews backward. They open a list of 30 famous prompts—URL shortener, Instagram, Uber, WhatsApp, Ticketmaster—and read reference solutions top to bottom until everything feels familiar. Then they sit down in a live interview, get asked to design an enterprise webhook delivery engine or a collaborative code sandbox, and freeze because they memorized **solutions** instead of **building blocks**.
+
+In practice, 90% of system design interviews remix a remarkably small toolkit:
+
+- **Six core mechanical concepts:** Latency hierarchies, consistency models, partitioning/consistent hashing, leader/quorum replication, B-Tree vs. LSM indexing, and L4/L7 transport protocols.
+- **Five technology buckets:** Primary databases (Postgres vs. DynamoDB/Cassandra), in-memory caches & coordination (Redis, etcd/ZooKeeper), async logs & queues (Kafka, SQS), specialized query indexes (Elasticsearch, time-series, vector DBs), and blob/edge layers (S3 + CDN + API Gateway).
+- **Seven recurring scaling patterns:** Scaling reads, scaling writes, dealing with contention, realtime updates, large blobs, long-running jobs, and multi-step durable workflows.
+
+Once those primitives become automatic, an unfamiliar prompt stops feeling like a guessing game. You inspect the read/write ratio, state contention, payload size, and latency SLA, then snap the right building blocks together in front of the interviewer.
+
+<Callout tone="tip" title="Active Recall Over Passive Reading">
+Reading a polished architecture feels productive because recognition is effortless. True readiness only shows up when you stare at a blank page with a 45-minute timer and force yourself to derive the API, schema, HLD, and bottleneck fixes from scratch.
+</Callout>
+
+</Section>
+
+<Section id="time-boxed-study-plans" title="Sprint Plans: 7 Days, 14 Days, and 30 Days" eyebrow="02 · Schedules">
+
+Time pressure changes what you should study, not the order you study it in. Always build fundamentals before problem breakdowns, and never spend your final days passively reading new material instead of running timed drills.
+
+<TradeoffTable
+  headers={["Timeline", "Phase 1: Foundations", "Phase 2: Patterns & Tech", "Phase 3: Timed Drills & Mocks"]}
+  rows={[
+    ["7-Day Emergency Sprint", "Days 1–2: Delivery cadence, latency numbers, CAP/sharding, 5 tech buckets.", "Days 3–4: Read/write scaling, contention locks, realtime push, outbox/queues.", "Days 5–7: 4 blank-canvas drills (1 per archetype) + rapid failure-mode review."],
+    ["14-Day Focused Loop", "Days 1–4: Delivery script + all Core Concepts + deep dive on Postgres, Redis, Kafka, S3.", "Days 5–8: All 7 scaling patterns + back-of-envelope math drills under 3 min.", "Days 9–14: 6–8 timed breakdowns + 2 live/AI mocks + company-loop calibration."],
+    ["30-Day Deep Mastery", "Days 1–9: Core Concepts + storage/queue internals (DDIA-level depth).", "Days 10–18: Key Technologies + all 7 Patterns + In-the-Wild case studies.", "Days 19–30: 12+ problem breakdowns across all 6 archetypes + 4+ timed mocks + story bank alignment."]
+  ]}
+/>
+
+If you have less than two weeks, pick **one representative problem per archetype** rather than drilling three clones of the same category. Solving *Ticketmaster*, *Instagram*, *WhatsApp*, *Uber*, *Ad Click Aggregator*, and *Web Crawler* covers almost every bottleneck pattern you can encounter.
+
+</Section>
+
+<Section id="product-vs-infra-loops" title="Product Design vs. Infrastructure vs. AI-Era Loops" eyebrow="03 · Calibration">
+
+Not every "System Design" round tests the same mental muscles. Walking into a Product Architecture interview with an infrastructure-heavy storage-engine monologue—or walking into an Infra round with shallow API endpoints—causes avoidable down-leveling.
+
+- **Product Architecture (e.g., Meta Product Architecture, consumer SaaS):** Starts close to the user experience. Interviewers want clean REST/GraphQL/WebSocket APIs, thoughtful entity schemas, pagination, permissions, client sync, and targeted scaling fixes (feeds, search, notifications) rather than Paxos proofs.
+- **Distributed Infrastructure (e.g., Meta Infra, Google L5+ SD/RRK, Storage/Platform teams):** Probes deeper into data placement, tail-latency amplification, quorum mechanics, backpressure, hot-shard mitigation, multi-region failover, and capacity math.
+- **Practical / Document-Style & AI-Era Loops (e.g., Anthropic, OpenAI):** Often replaces traditional box-drawing with collaborative technical design docs or AI-native bottlenecks—GPU/KV-cache inference routing, token streaming via SSE, eval pipelines, agent tool isolation, and throughput vs. TTFT (time-to-first-token) tradeoffs.
+- **Object-Oriented / Low-Level Design Crossover (e.g., Amazon L4/L5):** Probes clean domain classes, concurrency primitives (locks, semaphores, thread safety), and extensibility alongside distributed boundaries.
+
+<Callout tone="info" title="Match the Level Bar Early">
+At Mid-level (e.g., Google L4), many loops omit full distributed system design entirely or keep it scoped to single-service architecture; at Senior (L5/E5), system design becomes a primary hiring gate; at Staff (L6/E6), you often face two distinct design rounds plus a past-project architecture deep dive.
+</Callout>
+
+</Section>
+
+<Section id="deliberate-practice-loop" title="The 3-Pass Solo and Mock Practice Protocol" eyebrow="04 · Execution">
+
+Passive reading creates an illusion of competence. Replace it with a strict **3-Pass Protocol** on every problem you practice:
+
+1. **Pass 1 — Cold 45-Minute Simulation:** Set a hard timer. Open a blank diagramming canvas (Excalidraw or paper). Speak aloud as if an interviewer is sitting across from you: 4 minutes requirements, 7 minutes entities/API, 10 minutes HLD, 18 minutes deep dives, 5 minutes failure modes. Do not peek at notes.
+2. **Pass 2 — Ruthless Gap Audit (15 Minutes):** Review your output against a rubric. Did you justify every datastore from access patterns? Did your back-of-envelope numbers change a design decision? Which deep dive stayed at the "Good" tier instead of reaching "Great" (e.g., noticing a race condition but skipping fencing tokens or TTL expiry)?
+3. **Pass 3 — Targeted Rebuild (15 Minutes):** Re-draw *only* the weakest deep dive from scratch and write a 3-sentence "Bad → Good → Great" script for it. Log the gap into spaced repetition so you re-test that pattern 3–5 days later.
+
+<FollowUps
+  title="Company Calibration Drills to Run During Prep"
+  items={[
+    {
+      question: "For a Product-focused round, can you trace a user action from UI state to database row and back without hand-waving auth or pagination?",
+      signal: "Defines cursor pagination, idempotency headers, optimistic UI considerations, and clean entity boundaries quickly.",
+      redFlag: "Jumps straight to Kafka and Cassandra before naming a single endpoint or table."
+    },
+    {
+      question: "For an Infra-focused round, can you explain what happens when a shard hits 95% CPU or a downstream dependency stalls at 5 seconds?",
+      signal: "Discusses hedged requests, adaptive load shedding, circuit breakers, key salting, and bounded queues.",
+      redFlag: "Says 'auto-scaling will spin up more pods' for a stateful database hot key."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="pre-interview-readiness" title="48-Hour Readiness Checklist" eyebrow="05 · Readiness">
+
+Two days before an interview, stop cramming unfamiliar topics. Switch entirely to calibration and execution sharpness:
+
+- **Re-verify your 10 anchor numbers:** RAM, NVMe, same-AZ RTT, cross-region RTT, Postgres single-node QPS, Redis single-node QPS, Kafka partition throughput, and `86,400 ≈ 10^5` seconds/day.
+- **Rehearse your 60-second opening script:** How you clarify scope, propose 3–4 functional requirements, lock 3 non-functional constraints, and check in with the interviewer.
+- **Prepare 3 probing pivots:** Phrases like *"Given our 100:1 read-to-write ratio, the real bottleneck here is read amplification on hot keys—shall I dive into caching and coalescing next?"*
+- **Test your drawing tool:** Know keyboard shortcuts for boxes, arrows, and text in Excalidraw/Whimsical so tool friction never steals thinking bandwidth.
+- **Protect sleep:** System design evaluates working memory, clarity under pressure, and adaptive listening—all of which degrade sharply on four hours of sleep.
+
+</Section>

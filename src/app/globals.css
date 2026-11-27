@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Editorial design system — Refined Slate-Ink Dark (default) & Warm Paper Light.
+ * Two elevation levels only: canvas (page) and surface (cards), separated by
+ * hairlines, not nested borders. 3D/WebGL figures live inside a fixed dark
+ * "Slate Observatory" frame (stage-*).
+ */
+:root {
+  color-scheme: light;
+
+  --surface-canvas: #FAF8F5;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #F3EFE8;
+  --border-hairline: #E5E0D6;
+  --border-strong: #CFC8BC;
+
+  --ink-primary: #1C1917;
+  --ink-secondary: #44403C;
+  --ink-muted: #6B655E;
+
+  --accent-primary: #0F766E;
+  --accent-soft: #E6F4F1;
+  --lens-primary: #B45309;
+  --lens-soft: #FEF3C7;
+
+  --status-ok: #15803D;
+  --status-warn: #B45309;
+  --status-bad: #BE123C;
+
+  --stage-bg: #141923;
+  --stage-border: #252E3D;
+  --stage-ink: #E6EDF3;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --surface-canvas: #12151C;
+  --surface-card: #181C25;
+  --surface-subtle: #1F2430;
+  --border-hairline: #2A3140;
+  --border-strong: #3A4356;
+
+  --ink-primary: #E7E5E0;
+  --ink-secondary: #B8BCC6;
+  --ink-muted: #8C93A3;
+
+  --accent-primary: #2DD4BF;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --lens-primary: #F59E0B;
+  --lens-soft: rgba(245, 158, 11, 0.15);
+
+  --status-ok: #4ADE80;
+  --status-warn: #FBBF24;
+  --status-bad: #FB7185;
+
+  --stage-bg: #0E121A;
+  --stage-border: #252E3D;
+  --stage-ink: #E6EDF3;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-surface: var(--surface-card);
+  --color-subtle: var(--surface-subtle);
+  --color-hairline: var(--border-hairline);
+  --color-strong: var(--border-strong);
+
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-soft: var(--accent-soft);
+  --color-lens: var(--lens-primary);
+  --color-lens-soft: var(--lens-soft);
+
+  --color-ok: var(--status-ok);
+  --color-warn: var(--status-warn);
+  --color-bad: var(--status-bad);
+
+  --color-stage-bg: var(--stage-bg);
+  --color-stage-border: var(--stage-border);
+  --color-stage-ink: var(--stage-ink);
+
+  /* next/font injects --font-inter / --font-newsreader / --font-jetbrains-mono on <html>. */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Reading measure (65–72ch). Usable as `max-w-measure`. */
+  --container-measure: 68ch;
+}
+
+html {
+  scrollbar-color: var(--border-strong) var(--surface-canvas);
+}
+
+html,
+body {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--ink-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--surface-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 2px solid var(--surface-canvas);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+/* Theme-aware React Flow controls */
+.react-flow__controls {
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+
+.react-flow__controls-button {
+  background-color: var(--surface-card) !important;
+  border-bottom: 1px solid var(--border-hairline) !important;
+  color: var(--ink-secondary) !important;
+  fill: var(--ink-secondary) !important;
+}
+
+.react-flow__controls-button:hover {
+  background-color: var(--surface-subtle) !important;
+  color: var(--ink-primary) !important;
+  fill: var(--ink-primary) !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

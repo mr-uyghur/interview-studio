@@ -1,0 +1,127 @@
+---
+id: "code/two-pointers/sort-colors"
+subtitle: "Partition 0s, 1s, and 2s in a single O(N) pass and O(1) space using Dijkstra's Dutch National Flag three-pointer invariant."
+readingMinutes: 17
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/sort-colors"
+sections:
+  - id: "dutch-flag-invariant"
+    eyebrow: "01 · 3-Way Partition"
+    title: "Dutch National Flag Three-Pointer Invariant"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "In the Dutch National Flag algorithm (`low`, `mid`, `high`), what invariant defines the four regions of `nums` before inspecting `nums[mid]`?"
+      options:
+        - "[0..low-1] are 0s, [low..mid-1] are 1s, [mid..high] are unknown, [high+1..N-1] are 2s."
+        - "[0..low] are 0s, [low+1..mid] are 1s, [mid+1..high] are 2s."
+        - "[0..mid-1] are sorted 0/1/2 and [mid..N-1] are unknown."
+        - "[0..low-1] are 0s, [low..high] are 1s, [high+1..N-1] are 2s."
+      correctIndex: 0
+      explanation: "low is the insertion boundary for 0s, mid is the scanner walking through the unknown middle [mid .. high], and high is the downward boundary for 2s. Everything left of low is 0, [low .. mid-1] is 1, and right of high is 2."
+  - id: "mid-pointer-trap"
+    eyebrow: "02 · Subtle Bug"
+    title: "Why `mid` Advances After Swapping `0`, But NOT After Swapping `2`"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "When `nums[mid] === 2`, we swap `nums[mid]` with `nums[high]` and decrement `high--`. Why MUST we NOT increment `mid++` in that branch?"
+      options:
+        - "Because `nums[high]` might also be 2, or 0, or 1—it came from the uninspected region and has not been classified yet."
+        - "Because `mid` only ever moves when `nums[mid] === 1`."
+        - "Because incrementing `mid` would skip `nums[low]`."
+        - "Because `high` moves right instead of left."
+      correctIndex: 0
+      explanation: "When swapping with low, the element coming from nums[low] is guaranteed to be 1 (or mid itself when low === mid), because [low .. mid-1] only holds 1s! By contrast, nums[high] sits inside the unexamined [mid .. high] zone—it could be 0 or 2, so mid must stay put to inspect it next."
+  - id: "edge-cases"
+    eyebrow: "03 · Verification & Follow-Ups"
+    title: "Loop Guard `mid <= high`, Tradeoffs & k-Colors"
+    simPresetId: "all-twos"
+levelExpectations:
+  mid:
+    - "Implements Dijkstra's 3-way partition in a single O(N) pass and O(1) space without calling `.sort()`."
+    - "Uses `while (mid <= high)` and does not increment `mid` after swapping with `high`."
+  senior:
+    - "Proves both half-invariants explicitly: why `nums[low]` swapped into `mid` is always `1` (or `low === mid`), whereas `nums[high]` is unexamined."
+    - "Compares 1-pass Dutch Flag vs 2-pass counting sort (including satellite object payloads and branch/write tradeoffs)."
+  staff:
+    - "Generalizes to k-way partitioning (counting vs recursive 3-way rainbow sort) and explains how 3-way partitioning eliminates O(N²) quicksort degradation on duplicate-heavy inputs."
+---
+
+<Section id="dutch-flag-invariant" eyebrow="01 · 3-Way Partition" title="Dutch National Flag Three-Pointer Invariant">
+
+Sort Colors asks you to sort an array containing only three distinct values—`0` (red), `1` (white), and `2` (blue)—**in-place** without invoking a general-purpose library sort.
+
+Two simpler baselines exist before reaching for three pointers:
+- **Comparison sort**: **O(N log N)** time; ignores the 3-value cardinality bound.
+- **Two-pass counting sort**: Pass 1 counts `(c0, c1, c2)` in three integer counters; Pass 2 overwrites `nums` with `c0` zeroes, `c1` ones, and `c2` twos. This takes **O(N) time and O(1) space**, yet requires two full passes and only works when elements are raw integers with no attached payload.
+
+Interviewers explicitly ask for a **single-pass O(N) time, O(1) space** algorithm: **Edsger Dijkstra's Dutch National Flag** 3-way partition. Maintain three indices—`low = 0`, `mid = 0`, `high = N - 1`—that enforce a strict four-region invariant at the start of every iteration:
+
+- **`[0 .. low - 1]`**: strictly `0`s (settled)
+- **`[low .. mid - 1]`**: strictly `1`s (settled)
+- **`[mid .. high]`**: **unknown / unexamined elements**
+- **`[high + 1 .. N - 1]`**: strictly `2`s (settled)
+
+Notice that `low` and `mid` both start at `0`, so the settled `0` and `1` regions begin empty, while `[mid .. high] = [0 .. N - 1]` holds the entire unexamined array. The algorithm terminates the exact moment `[mid .. high]` becomes empty—when `mid > high`.
+
+</Section>
+
+<Section id="mid-pointer-trap" eyebrow="02 · Subtle Bug" title="Why `mid` Advances After Swapping `0`, But NOT After Swapping `2`">
+
+At every step while `mid <= high`, inspect `nums[mid]`:
+
+1. **`nums[mid] === 0`**:
+   Swap `nums[low]` and `nums[mid]`, then advance **both** `low++` and `mid++`.
+   *Why is advancing `mid++` guaranteed safe here?* Either `low === mid` (swapping `0` with itself), OR `low < mid`, which means `nums[low]` lies inside `[low .. mid - 1]`—a region our invariant guarantees contains **only `1`s**! That displaced `1` lands at `mid`, which immediately becomes the new rightmost `1` once `low++` and `mid++` both shift right.
+2. **`nums[mid] === 1`**:
+   `1` already belongs at the end of `[low .. mid - 1]`. Simply increment `mid++`.
+3. **`nums[mid] === 2`**:
+   Swap `nums[mid]` and `nums[high]`, then decrement `high--`—and **leave `mid` unchanged**!
+   *Why?* Because `nums[high]` came from the tail of the **unexamined** `[mid .. high]` region. It could be `0`, `1`, or another `2`. Keeping `mid` stationary forces the next iteration to classify whatever just arrived from `high`.
+
+<Callout tone="warn" title="The #1 off-by-one bug: `mid < high` vs `mid <= high`">
+Writing `while (mid < high)` fails on `[2, 0, 1]` and `[1, 2, 0]`! Trace `[2, 0, 1]`:
+1. `mid=0 (2)` -> swap `(0, 2)` -> `[1, 0, 2]`, `high=1`, `mid=0`.
+2. `mid=0 (1)` -> `mid=1`.
+3. Now `mid=1, high=1`, `nums[1] = 0`! If your loop stops at `mid < high`, index `1` (`0`) is never swapped with `low=0`, returning `[1, 0, 2]` instead of `[0, 1, 2]`! Always write `while (mid <= high)`.
+</Callout>
+
+Termination is guaranteed in at most `N` iterations because `(high - mid + 1)`—the size of the unknown region—strictly decreases by `1` on every step (`mid++` in cases `0`/`1`, `high--` in case `2`).
+
+</Section>
+
+<Section id="edge-cases" eyebrow="03 · Verification & Follow-Ups" title="Loop Guard `mid <= high`, Tradeoffs & k-Colors">
+
+Verify these boundary inputs before running tests:
+
+- **Empty or single element (`[]`, `[0]`, `[1]`, `[2]`)**: Loop runs 0 or 1 times cleanly with no out-of-bounds swaps.
+- **Classic 3-element traps (`[2, 0, 1]`, `[1, 2, 0]`)**: Immediately verify `mid <= high` and the non-advancing `mid` branch.
+- **Already sorted (`[0, 0, 1, 1, 2, 2]`)**: `low` and `mid` advance together through `0`s; `mid` advances through `1`s; `high` walks down through `2`s.
+- **Reverse sorted (`[2, 2, 1, 1, 0, 0]`)**: Exercises repeated `mid`/`high` swaps bringing `0`s from the back to the front.
+- **Missing colors (`[2, 2, 2]`, `[2, 0, 2, 0]`)**: Works seamlessly—`[low .. mid - 1]` simply remains empty when no `1`s appear.
+
+<TradeoffTable
+  headers={["Approach", "Passes", "Time", "Space", "Notes"]}
+  rows={[
+    ["Comparison Sort", "O(log N)", "O(N log N)", "O(1) – O(N)", "Misses O(N) linear bound."],
+    ["2-Pass Counting Sort", "2 passes", "O(N)", "O(1) (3 ints)", "Overwrites values; breaks if elements carry object payloads."],
+    ["Dutch National Flag (3-Pointer)", "1 pass", "O(N)", "O(1)", "Optimal 1-pass in-place swap; preserves satellite payloads on objects."]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Why does Dutch National Flag beat 2-pass counting sort when sorting objects like `{ color, itemId }`?",
+      signal: "Counting sort overwrites array slots with bare color integers, losing `itemId` unless you allocate O(N) buckets. Dutch National Flag swaps object references in-place in O(1) extra space while preserving every field on each object.",
+      redFlag: "Claiming counting sort works in O(1) space on arbitrary objects with satellite fields."
+    },
+    {
+      question: "How would you sort an array with k distinct colors (Sort k Colors) in-place?",
+      signal: "If O(k) extra space is fine, counting sort runs in O(N + k) time. If O(1) heap space and in-place swapping are required, recursively apply 3-way partition around the median color range [minColor..maxColor], achieving O(N log k) time and O(log k) recursion stack.",
+      redFlag: "Claiming you can maintain k independent pointers in a single pass for O(N) time and O(1) space regardless of k."
+    }
+  ]}
+/>
+
+</Section>

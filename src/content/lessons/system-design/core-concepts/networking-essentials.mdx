@@ -1,0 +1,175 @@
+---
+id: "system-design/core-concepts/networking-essentials"
+subtitle: "From DNS resolution and TLS handshakes to L4 vs L7 load balancing, HTTP/2 multiplexing, and real-time push protocols."
+readingMinutes: 13
+layout: "editorial"
+tier: 1
+sections:
+  - id: "request-lifecycle"
+    title: "Anatomy of a Request: DNS, TCP, and TLS"
+    eyebrow: "01 · Connection Setup Cost"
+  - id: "load-balancing"
+    title: "L4 vs. L7 Load Balancing & Routing Algorithms"
+    eyebrow: "02 · Ingress & Traffic Shaping"
+    checkpoint:
+      prompt: "You operate a chat service holding 2 million long-lived WebSocket connections behind a fleet of load balancers. Each user sends tiny 100-byte frames every few seconds. Why is an L4 (TCP) load balancer often preferred over an L7 HTTP proxy at the outermost edge?"
+      options:
+        - "L4 load balancers automatically parse JSON payloads and validate JWT signatures"
+        - "L4 forwards raw TCP packets via DSR/NAT without terminating HTTP or buffering per-frame payloads, scaling to millions of concurrent sockets with minimal CPU/RAM per connection"
+        - "L7 load balancers cannot proxy WebSocket connections"
+        - "L4 eliminates the need for TLS encryption"
+      correctIndex: 1
+      explanation: "L4 load balancers route at the IP/port 4-tuple level without inspecting HTTP headers or terminating application-layer framing, yielding far higher socket density and lower memory overhead per idle connection. (In practice, many stacks pair an L4 tier at the edge with an L7 tier for TLS termination and path routing.)"
+  - id: "http-evolution"
+    title: "HTTP/1.1, HTTP/2, HTTP/3 (QUIC), and gRPC"
+    eyebrow: "03 · Transport Protocols"
+  - id: "realtime-push"
+    title: "Real-Time Communication: Polling, SSE, and WebSockets"
+    eyebrow: "04 · Server-to-Client Delivery"
+    checkpoint:
+      prompt: "You are designing a live stock-ticker dashboard and a ChatGPT-style token streaming UI. Clients only receive server updates and send occasional REST requests. Which push transport is simplest and most firewall-friendly?"
+      options:
+        - "1-second HTTP short polling"
+        - "Server-Sent Events (SSE) over standard HTTP"
+        - "Raw UDP sockets directly from the browser"
+        - "Custom binary protocol over L4"
+      correctIndex: 1
+      explanation: "SSE runs over plain HTTP/1.1 or HTTP/2, supports automatic browser reconnection with Last-Event-ID, passes cleanly through corporate proxies, and avoids WebSocket's bidirectional state overhead when traffic is strictly server-to-client."
+  - id: "edge-reliability"
+    title: "CDNs, Anycast, Timeouts, and Backpressure"
+    eyebrow: "05 · Production Network Hygiene"
+levelExpectations:
+  mid:
+    - "Trace a browser request through DNS, TCP 3-way handshake, TLS negotiation, CDN/load balancer, and origin server."
+    - "Distinguish L4 (transport IP/port) from L7 (application HTTP path/header) load balancers and know when to use each."
+    - "Compare short polling, long polling, Server-Sent Events (SSE), and WebSockets for real-time updates."
+  senior:
+    - "Explain head-of-line (HOL) blocking in HTTP/1.1 vs HTTP/2 TCP-level HOL blocking vs QUIC stream independence."
+    - "Articulate why gRPC (HTTP/2 + Protobuf) excels for internal microservice meshes while REST/JSON dominates public browser APIs."
+    - "Place TLS termination, rate limiting, and connection pooling deliberately so upstream backends do not melt under reconnect storms."
+  staff:
+    - "Design Anycast BGP routing + regional edge PoPs to cut TLS handshake RTTs from 200 ms to <20 ms globally."
+    - "Reason about Load Balancer algorithms (Power of Two Choices vs Least Connections vs Consistent Hashing) for skewed workloads."
+    - "Specify layered timeouts, exponential backoff with full jitter, and graceful connection draining during rolling deploys."
+---
+
+<Section id="request-lifecycle" title="Anatomy of a Request: DNS, TCP, and TLS" eyebrow="01 · Connection Setup Cost">
+
+Before a single byte of JSON leaves your backend, a client must discover an IP address and establish a trusted transport pipe. On a cold connection from a mobile device in Tokyo hitting a server in Virginia, connection setup alone consumes more wall-clock time than your entire backend execution budget.
+
+1. **DNS Resolution:** The client checks OS/browser caches, then queries a recursive resolver, which traverses Root, TLD (`.com`), and Authoritative nameservers if uncached. DNS records carry a **TTL** (typically `30–300 s`): shorter TTLs allow faster failover if a region dies, at the cost of higher DNS query latency and resolver load. Geo-DNS and latency-based routing (Route53, Cloudflare) return the IP of the nearest healthy edge PoP.
+2. **TCP 3-Way Handshake (1 RTT):** `SYN -> SYN-ACK -> ACK`. Over a `100 ms` trans-oceanic link, that costs `100 ms` before data flows.
+3. **TLS 1.3 Handshake (1 RTT, or 0-RTT on resume):** TLS 1.2 required two round trips after TCP (`3 RTTs` total). TLS 1.3 merges key exchange into the initial `ClientHello`, dropping setup to **1 RTT** (or **0-RTT** using pre-shared session tickets, with replay-safety caveats so 0-RTT is restricted to idempotent `GET`s).
+
+<Callout tone="tip" title="Why edge PoPs exist">
+You cannot beat the speed of light in fiber (`~200 km/ms`). Terminating TCP and TLS at a nearby CDN/edge Point of Presence (PoP) drops the handshake RTT from `150 ms` to `10–20 ms`, while the edge reuses persistent, pre-warmed HTTP/2 or mTLS connections back to your origin datacenter.
+</Callout>
+
+</Section>
+
+<Section id="load-balancing" title="L4 vs. L7 Load Balancing & Routing Algorithms" eyebrow="02 · Ingress & Traffic Shaping">
+
+Load balancers sit at the boundary between clients and server fleets, distributing connections, health-checking backends, and insulating workers from direct exposure. The fundamental architectural split is **Layer 4 (Transport)** versus **Layer 7 (Application)**.
+
+<TradeoffTable
+  headers={["Dimension", "Layer 4 (TCP / UDP)", "Layer 7 (HTTP / gRPC)"]}
+  rows={[
+    ["Routing Inspection", "Source/dest IP and TCP/UDP port only.", "URL paths, HTTP headers, cookies, JWT claims, gRPC methods."],
+    ["TLS Termination", "Pass-through (origin terminates TLS).", "Terminates TLS at the LB; re-encrypts or forwards over internal mTLS."],
+    ["Throughput & Memory", "Extremely high; packet-level forwarding (Maglev, IPVS, NLB), often Direct Server Return (DSR).", "Higher CPU/RAM per connection due to HTTP parsing and request buffering."],
+    ["Smart Capabilities", "Connection tracking, basic health probes, fast failover.", "Rate limiting, canary splits, retries, header injection, compression, WAF."],
+    ["Best Fit", "Outer edge ingress tier, WebSocket/gaming/MQTT socket gateways, DB proxies.", "API gateways, microservice routing, auth offloading, multi-service ingress."]
+  ]}
+/>
+
+In production, large platforms stack both: an **L4 Anycast tier** (e.g., Maglev, AWS NLB) absorbs volumetric SYN floods and sprays TCP flows across a fleet of **L7 proxies** (Envoy, NGINX, ALB) that terminate TLS, enforce rate limits, and route `/api/search` vs `/api/checkout` to specialized backend clusters.
+
+### Choosing a Balancing Algorithm
+
+- **Round Robin:** Cycles sequentially through healthy instances. Simple, but blind to variable request cost—one expensive query stalls a server while Round Robin keeps feeding it new work.
+- **Least Connections:** Sends each request to the backend with the fewest active inflight requests. Crucial when request latencies vary widely (e.g., `5 ms` cache hits mixed with `800 ms` report queries).
+- **Power of Two Choices (P2C):** Picks two backends at random and routes to the one with fewer active requests/lower load. Matches Least Connections without requiring global synchronized queue counters across distributed L7 proxies.
+- **Consistent Hashing / Ring Hash:** Hashes a `user_id` or `guild_id` so requests hit the same stateful worker or local L1 cache. Use only when affinity buys a real cache or state win.
+
+</Section>
+
+<Section id="http-evolution" title="HTTP/1.1, HTTP/2, HTTP/3 (QUIC), and gRPC" eyebrow="03 · Transport Protocols">
+
+Understanding protocol evolution prevents subtle performance bugs when choosing public vs. internal APIs:
+
+- **HTTP/1.1:** One request-response at a time per TCP connection (pipelining failed in practice due to proxy bugs). Browsers open 6 parallel TCP connections per domain to compensate, burning 6x TCP/TLS handshakes and causing **application-level head-of-line (HOL) blocking**.
+- **HTTP/2:** Introduces binary framing and **multiplexed streams** over a single persistent TCP connection, plus HPACK header compression. This solves HTTP-level HOL blocking, *but* a single dropped TCP packet stalls the kernel receive buffer for *all* multiplexed streams on that connection (**TCP-level HOL blocking**).
+- **HTTP/3 (QUIC):** Moves transport into user-space **UDP**, building independent encrypted streams with built-in TLS 1.3 (`1-RTT` combined setup) and **connection migration** (switching from Wi-Fi to 5G without dropping active streams because QUIC identifies connections by a Connection ID rather than the 4-tuple IP/port).
+- **gRPC:** Layered directly atop **HTTP/2** using **Protocol Buffers** (compact binary schemas). Ideal for internal service-to-service RPCs because strongly typed `.proto` contracts, bi-directional streaming, and binary encoding cut payload size and serialization CPU by 3x–10x compared to JSON. Browser clients still typically speak REST/JSON or gRPC-Web via an Envoy gateway.
+
+</Section>
+
+<Section id="realtime-push" title="Real-Time Communication: Polling, SSE, and WebSockets" eyebrow="04 · Server-to-Client Delivery">
+
+Interviews routinely ask how updates reach the user without refreshing the page. Pick the lightest mechanism that satisfies the directionality and latency SLA:
+
+<TradeoffTable
+  headers={["Pattern", "Direction", "Protocol / Cost", "When to Use"]}
+  rows={[
+    ["Short Polling", "Client pulls every N sec", "Standard HTTP; wastes 90%+ requests returning 304/empty.", "Rarely at scale; acceptable only for low-QPS admin dashboards."],
+    ["Long Polling", "Client holds GET open until event or timeout", "HTTP; avoids empty responses, but reconnect overhead spikes on bursts.", "Legacy fallback when SSE/WebSockets are blocked."],
+    ["Server-Sent Events (SSE)", "Unidirectional (Server -> Client)", "Plain HTTP/1.1 or HTTP/2; auto-reconnect + EventSource API.", "LLM token streaming, live ticket availability diffs, notifications, sports scores."],
+    ["WebSockets", "Full-duplex Bidirectional", "HTTP Upgrade -> persistent stateful TCP frame pipe; requires sticky routing.", "Multiplayer collaboration (Figma), chat, live trading, gaming."]
+  ]}
+/>
+
+<Callout tone="interview" title="Default to SSE unless the client pushes high-frequency frames">
+Candidates routinely jump straight to WebSockets for notifications or live feeds. Pointing out that SSE uses standard HTTP, multiplexes cleanly over HTTP/2, requires no custom heartbeat framing, and scales cleanly behind ordinary L7 proxies is an immediate Senior-level signal.
+</Callout>
+
+</Section>
+
+<Section id="edge-reliability" title="CDNs, Anycast, Timeouts, and Backpressure" eyebrow="05 · Production Network Hygiene">
+
+Two concepts tie networking directly to system resilience:
+
+1. **Pull vs. Push CDNs:** A **Pull CDN** caches objects on demand when the first user in a region misses (`Cache-Control: max-age=...`), ideal for dynamic user uploads, avatars, and immutable static bundles (`app.8f2a1.js`). A **Push CDN** pre-populates edge storage proactively via API, worth the extra sync complexity only for huge scheduled events (software OS updates, global premieres) where first-byte latency on cold hits matters.
+2. **Anycast BGP Routing:** Instead of pinning one IP per datacenter, **Anycast** announces the exact same IP prefix from dozens of global edge PoPs simultaneously. Internet BGP routers automatically steer each user's packets to the topologically closest PoP—delivering instant DDoS absorption and seamless regional failover without waiting for slow client DNS TTL expiry.
+3. **Timeouts, Retries, and Jitter:** Every network call *must* set explicit connect and read timeouts—an un-timed socket leak exhausts thread/connection pools during brownouts. When retrying transient `5xx` or timeout errors, pair **exponential backoff** with **full jitter** (`sleep = random(0, min(cap, base * 2^attempt))`) so 10,000 disconnected clients do not synchronize into a thundering herd at `t = 2s, 4s, 8s`. Combine retries with **retry budgets** (e.g., max 10% extra traffic) to avoid retry storms amplifying an outage into a full collapse.
+4. **Connection Pooling & Backpressure:** Opening a fresh TLS+TCP socket per microservice RPC adds `2–3 ms` even inside the same region and exhausts ephemeral ports under load. Keep persistent HTTP/2 or mTLS pools warm via sidecars (Envoy) or database poolers (PgBouncer), and shed excess load early with `503 Service Unavailable` + `Retry-After` before worker queues spiral past SLA deadlines.
+
+<BackOfEnvelope
+  title="Edge Termination & Persistent Socket Sizing"
+  items={[
+    {
+      label: "Cold Trans-Pacific Setup (Origin vs. Edge PoP)",
+      formula: "Origin (3 RTT * 180 ms = 540 ms) vs Edge TLS 1.3 (1 RTT * 15 ms = 15 ms + pre-warmed tunnel)",
+      result: "~350–500 ms saved",
+      note: "Terminating TCP+TLS at a nearby Anycast PoP eliminates 2+ cross-ocean round trips on first paint."
+    },
+    {
+      label: "WebSocket Gateway Memory (1M Idle Connections)",
+      formula: "1M sockets * ~12 KB kernel + user-space read/write buffers",
+      result: "~12 GB RAM",
+      note: "A single tuned 64 GB gateway node holds ~250K–500K idle sockets; 4–8 nodes hold 1M+ comfortably."
+    },
+    {
+      label: "1-Second Short Polling Waste (1M Connected Users)",
+      formula: "1M users / 1 s = 1M QPS * ~800 B HTTP headers",
+      result: "1M QPS (~6.4 Gbps header tax)",
+      note: "Switching to SSE or WebSockets cuts idle wire traffic by 99%+ when events arrive once per minute."
+    }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Your WebSocket cluster needs a rolling restart across 500 gateway servers holding 2M connections. How do you avoid a reconnect storm?",
+      signal: "Drains nodes in small batches (5% at a time), sends a graceful WebSocket Close frame with jittered reconnect guidance, and enforces client exponential backoff with full jitter plus token-bucket admission at the L7 gateway.",
+      redFlag: "Restarts all nodes at once or lets clients reconnect in a tight 100ms while-loop."
+    },
+    {
+      question: "Why would you NOT put a gRPC microservice API directly behind an L4 load balancer without client-side or L7 balancing?",
+      signal: "Explains that gRPC multiplexes all RPCs over one long-lived HTTP/2 TCP connection; an L4 LB pins that entire TCP connection to a single backend pod, breaking load distribution across autoscaled pods unless L7 (Envoy) or client-side balancing is used.",
+      redFlag: "Assumes L4 balances every individual gRPC call across all backend pods automatically."
+    }
+  ]}
+/>
+
+</Section>

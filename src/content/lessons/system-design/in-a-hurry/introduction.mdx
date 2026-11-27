@@ -1,0 +1,152 @@
+---
+id: "system-design/in-a-hurry/introduction"
+subtitle: "What system design interviews actually grade, how expectations scale from Mid to Staff, and how to orient your prep around durable distributed-systems primitives."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+sections:
+  - id: "what-is-being-evaluated"
+    title: "What the Interview Actually Measures"
+    eyebrow: "01 · Evaluation Model"
+  - id: "how-levels-diverge"
+    title: "How Mid, Senior, and Staff Bars Diverge"
+    eyebrow: "02 · Level Calibration"
+  - id: "anatomy-of-a-failing-loop"
+    title: "Four Ways Strong Engineers Fail the Round"
+    eyebrow: "03 · Failure Modes"
+    checkpoint:
+      prompt: "You are 10 minutes into designing a collaborative document editor and have spent most of the time estimating exact storage bytes for 10-year revision logs. What is the highest-leverage correction?"
+      options:
+        - "Finish calculating network egress and RAM sizing before touching the API so the interviewer sees thorough math."
+        - "State a rough storage order of magnitude, lock the core requirements, and move immediately to APIs and the sync architecture."
+        - "Skip the high-level diagram and jump straight into writing a CRDT merge function in pseudocode."
+        - "Ask the interviewer to pick between Postgres and Cassandra before defining the data access patterns."
+      correctIndex: 1
+      explanation: "Back-of-the-envelope math exists solely to surface architectural constraints. Spending 10+ minutes on precision arithmetic starves the high-level design and deep dives where Senior and Staff signals live."
+  - id: "mental-model-of-a-system"
+    title: "The Five Planes of Any Distributed System"
+    eyebrow: "04 · Architecture Lens"
+  - id: "using-this-track"
+    title: "How to Navigate the In-a-Hurry Track"
+    eyebrow: "05 · Roadmap"
+    checkpoint:
+      prompt: "Which statement best captures how interviewers calibrate a Senior (L5/E5) candidate compared with a Mid-level (L4/E4) candidate?"
+      options:
+        - "Senior candidates name more cloud vendor products and draw more microservices on the board."
+        - "Senior candidates memorize exact throughput specs for every open-source database."
+        - "Senior candidates proactively identify bottlenecks, justify tradeoffs quantitatively, and drive deep dives without constant prompting."
+        - "Senior candidates always design multi-region active-active clusters regardless of the prompt."
+      correctIndex: 2
+      explanation: "Leveling turns on autonomy, bottleneck detection, and disciplined tradeoff reasoning—not diagram complexity or premature multi-region over-engineering."
+levelExpectations:
+  mid:
+    - "Clarifies core functional scope and obvious scale assumptions before drawing boxes."
+    - "Produces a coherent end-to-end architecture covering client, API, compute, and primary storage."
+    - "Identifies basic bottlenecks such as read caching or indexing when nudged by the interviewer."
+  senior:
+    - "Drives the 45-minute session autonomously, gating each phase on explicit non-functional constraints."
+    - "Justifies storage, consistency, and messaging choices against concrete access patterns and failure modes."
+    - "Executes 2–3 deep dives from naive baseline to production-grade design, surfacing tradeoffs unprompted."
+  staff:
+    - "Frames the architecture around organizational boundaries, operational blast radius, and evolution over time."
+    - "Quantifies tail-latency budgets, backpressure boundaries, and multi-failure recovery without hand-waving."
+    - "Spots the single non-obvious constraint that dominates the prompt and steers the conversation directly to it."
+---
+
+<Section id="what-is-being-evaluated" title="What the Interview Actually Measures" eyebrow="01 · Evaluation Model">
+
+A system design interview is not an oral exam on cloud trivia, nor is it a contest to see how many boxes you can fit onto a virtual whiteboard. In 45 minutes, an interviewer is trying to answer one practical question: **if we dropped you onto an ambiguous, high-stakes project tomorrow, how would you turn vague product goals into a resilient production architecture?**
+
+Because the prompt is intentionally underspecified ("Design Ticketmaster" or "Design a distributed rate limiter"), the rubric scores how you reason under uncertainty rather than whether you arrive at one canonical diagram. Four underlying signals carry nearly all the weight across modern engineering loops:
+
+- **Ambiguity compression:** Can you carve a sprawling prompt down to three or four load-bearing functional requirements and the non-functional constraints (scale, latency, consistency, durability) that actually shape the architecture?
+- **Causal modeling:** Every box and arrow you place should exist because an earlier constraint demanded it. Introducing a message queue or a cache needs a clear "without this, X fails under load Y" justification.
+- **Bottleneck sensitivity:** When traffic spikes 20x, a single node crashes, or a celebrity user triggers a hot partition, can you spot where queues back up, locks contend, or tail latency explodes?
+- **Tradeoff fluency:** Every architectural gain sells something else. Strong engineers state what they are giving up—higher write latency for strong consistency, stale reads for lower p99 latency, operational complexity for horizontal elasticity—before the interviewer asks.
+
+<Callout tone="interview" title="The Hidden Scoreboard">
+Interviewers rarely deduct points for choosing DynamoDB over Cassandra if you explain your access pattern and partition-key math clearly. They almost always penalize unexplained components, silent assumptions, and solutions that collapse on the first failure scenario.
+</Callout>
+
+</Section>
+
+<Section id="how-levels-diverge" title="How Mid, Senior, and Staff Bars Diverge" eyebrow="02 · Level Calibration">
+
+The same prompt scales across levels not because the problem changes, but because the **depth of ownership** changes. A Mid-level engineer is expected to build a working road; a Senior engineer is expected to keep traffic flowing when a lane floods; a Staff engineer is expected to decide where the highway shouldn't exist at all.
+
+<TradeoffTable
+  headers={["Dimension", "Mid-Level (L4 / E4)", "Senior (L5 / E5)", "Staff+ (L6 / E6)"]}
+  rows={[
+    ["Session Ownership", "Needs light nudges to transition from requirements to HLD and deep dives.", "Owns pacing end-to-end; checks in concisely before diving deep.", "Reframes the problem around business risk and steers straight to the crux."],
+    ["Back-of-Envelope Math", "Optional or approximate; mainly checks basic storage or QPS order of magnitude.", "Ties QPS, payload size, and hot-key ratios directly to sharding or caching.", "Builds latency budgets and tail-amplification math across fan-out hops."],
+    ["Data & Storage", "Picks a reasonable SQL/NoSQL store and outlines primary tables.", "Models partition keys, secondary indexes, TTLs, and access-pattern tradeoffs.", "Evaluates storage-engine mechanics, cross-region replication lag, and schema evolution."],
+    ["Deep Dives", "Resolves 1–2 standard bottlenecks (e.g., adding Redis or a read replica) with guidance.", "Proactively drives 2–3 Bad → Good → Great evolutions on concurrency, scale, or fault tolerance.", "Connects distributed state invariants to operational blast radius, backpressure, and cost."],
+    ["Failure Modes", "Handles basic single-node retry or cache-miss fallbacks.", "Designs idempotency keys, DLQs, graceful degradation, and thundering-herd protection.", "Reasons about split-brain fencing, brownouts, load shedding, and staged rollouts."]
+  ]}
+/>
+
+Notice that adding complexity does not raise your level. Drawing a multi-region active-active Kafka mesh for a 50 QPS internal tool is a negative signal at every tier because it proves you cannot match architecture to constraints.
+
+</Section>
+
+<Section id="anatomy-of-a-failing-loop" title="Four Ways Strong Engineers Fail the Round" eyebrow="03 · Failure Modes">
+
+Experienced production engineers fail system design interviews surprisingly often—not because they lack technical depth, but because the 45-minute format punishes habits that work fine in day-to-day async engineering.
+
+1. **The 20-Minute Requirements Trap:** Spending half the interview asking exhaustive edge-case questions ("Do we support multi-currency refunds, GDPR export, and dark mode?") leaves almost no time for deep dives. Lock the MVP path in four minutes and explicitly defer peripheral features.
+2. **Box-Drawing Theater:** Rapidly placing an API Gateway, Kubernetes cluster, Redis, Kafka, Elasticsearch, and S3 on the canvas before explaining a single request flow signals pattern-memorization rather than engineering judgment. Earn every component on the board.
+3. **Premature Optimization:** Sharding Postgres or introducing consistent hashing before checking whether the workload even exceeds a single node (`~10K writes/s`, `~50K reads/s`) wastes your credibility. Start simple, hit the scaling wall explicitly, then split.
+4. **Monologuing Without Check-Ins:** Talking uninterrupted for 12 minutes makes it impossible for the interviewer to steer you toward the rubric areas they must grade. Pause after each milestone with a crisp question: *"Does this data flow cover the core path before we dive into seat-lock contention?"*
+
+<Callout tone="warn" title="Never Fake Precision">
+If you blank on a number—say, exact Kafka per-partition throughput—state a reasonable engineering assumption aloud and move on. Inventing hyper-specific numbers you cannot defend invites immediate probing.
+</Callout>
+
+</Section>
+
+<Section id="mental-model-of-a-system" title="The Five Planes of Any Distributed System" eyebrow="04 · Architecture Lens">
+
+Nearly every backend architecture you will ever design on a whiteboard decomposes into five cooperating planes. Keeping this skeleton in your head prevents blank-page freeze when you face an unfamiliar prompt:
+
+- **Edge & Ingress Plane:** DNS, CDN, L4/L7 load balancers, and the API Gateway handling TLS termination, rate limiting, and authentication context before requests hit core compute.
+- **Stateless Compute Plane:** Application services, GraphQL/BFF aggregators, and long-lived connection servers (WebSockets/SSE) kept horizontally scalable by pushing durable state down to dedicated stores.
+- **Stateful Storage & Caching Plane:** Primary systems of record (relational ACID or partitioned NoSQL), low-latency caches (Redis/Memcached), and specialized query engines (inverted search indexes, time-series, vector stores).
+- **Asynchronous & Streaming Plane:** Work queues (SQS) and ordered event logs (Kafka) that decouple slow side effects, absorb write bursts, and drive reliable retries via dead-letter queues.
+- **Control & Observability Plane:** Distributed tracing, tail-latency metrics (`p95`/`p99`), circuit breakers, feature flags, and schema/configuration coordination (`etcd`/ZooKeeper).
+
+When an interviewer asks *"What happens next?"*, walk a request cleanly across these planes from left to right. When they ask *"What breaks at 10x scale?"*, examine the boundary between stateless compute and stateful storage or async queues—that is where queues saturate and locks collide.
+
+</Section>
+
+<Section id="using-this-track" title="How to Navigate the In-a-Hurry Track" eyebrow="05 · Roadmap">
+
+This eight-chapter *In a Hurry* track compresses the entire system design canon into a fast, repeatable operating system. Instead of reading 30 full problem walkthroughs before your first mock, work through this sequence deliberately:
+
+1. **[How To Prepare](/learn/system-design/in-a-hurry/how-to-prepare):** Build a time-boxed 7-, 14-, or 30-day sprint plan calibrated to your target company and level.
+2. **[Delivery](/learn/system-design/in-a-hurry/delivery):** Master the 45-minute clock, API contract design, and the `Bad → Good → Great` deep-dive progression.
+3. **[Core Concepts](/learn/system-design/in-a-hurry/core-concepts) & [Key Technologies](/learn/system-design/in-a-hurry/key-technologies):** Internalize latency physics, consistency/sharding mechanics, and the five production technology buckets.
+4. **[Patterns](/learn/system-design/in-a-hurry/patterns) & [Problem Breakdowns](/learn/system-design/in-a-hurry/problem-breakdowns):** Combine reusable scaling patterns and map unfamiliar prompts onto six underlying architectural archetypes.
+5. **[Quick References](/learn/system-design/in-a-hurry/quick-references):** Keep latency numbers, capacity formulas, and red-flag rebuttals sharp right before your interview.
+
+<FollowUps
+  title="Self-Diagnostic Questions Before You Begin"
+  items={[
+    {
+      question: "Can you explain why you would choose Postgres over DynamoDB (or vice versa) in 30 seconds without buzzwords?",
+      signal: "Anchors on transaction boundaries, join/query flexibility, predictable partition-key access, and write/read QPS envelopes.",
+      redFlag: "Says 'NoSQL is faster and scales infinitely' or 'SQL cannot scale.'"
+    },
+    {
+      question: "If a flash-sale drop drives 50,000 concurrent requests to one row, what breaks first?",
+      signal: "Identifies row-level lock contention, connection pool exhaustion, and thread starvation before proposing Redis leases or a virtual waiting room.",
+      redFlag: "Suggests adding read replicas to fix write lock contention."
+    },
+    {
+      question: "How do you decide whether to spend deep-dive time on caching, concurrency, or async pipelines?",
+      signal: "Ties the choice directly to the prompt's dominant constraint (read amplification, shared mutable state, or burst/latency decoupling).",
+      redFlag: "Runs the exact same rehearsed caching spiel on every prompt."
+    }
+  ]}
+/>
+
+</Section>

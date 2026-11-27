@@ -1,0 +1,146 @@
+---
+id: "code/two-pointers/container-with-most-water"
+subtitle: "Maximize min(height[L], height[R]) × (R - L) in a single O(N) sweep by proving that only advancing the shorter wall can ever beat the current area."
+readingMinutes: 17
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/container-with-most-water"
+sections:
+  - id: "problem-geometry"
+    eyebrow: "01 · Problem & Brute Force"
+    title: "Container Geometry & Brute-Force Baseline"
+    simPresetId: "classic"
+  - id: "shorter-wall-proof"
+    eyebrow: "02 · Exchange Argument"
+    title: "Why Moving the Shorter Wall Is Always Safe"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "Suppose height[L] < height[R]. Why can we safely discard every container (L, k) for L < k < R without computing their areas?"
+      options:
+        - "Because height[k] is guaranteed to be less than height[L]."
+        - "Because any container using left wall L has height at most height[L] and width (k - L) < (R - L), so its area is strictly smaller than area(L, R)."
+        - "Because the area formula depends only on the taller wall."
+        - "Because width never affects the optimal container."
+      correctIndex: 1
+      explanation: "With L fixed, shrinking R inward to k decreases the width from (R - L) to (k - L), while the water height stays capped at min(height[L], height[k]) <= height[L]. Thus area(L, k) <= height[L] * (k - L) < height[L] * (R - L) = area(L, R)."
+  - id: "tie-breaking"
+    eyebrow: "03 · Tie-Breaking & Trace"
+    title: "Equal Heights, Step-by-Step Trace & Complexity"
+    simPresetId: "equal"
+    checkpoint:
+      prompt: "When height[L] === height[R], can advancing just L (or just R) ever miss a strictly larger container that uses one of those two walls?"
+      options:
+        - "Yes, we must branch and try both L+1 and R-1."
+        - "No. Any container using L with k < R has height <= height[L] and smaller width; symmetrically, any container using R with k > L has height <= height[R] and smaller width. Both L and R are strictly dominated."
+        - "Yes, unless height[L] is the global maximum."
+        - "Only if the array has odd length."
+      correctIndex: 1
+      explanation: "When height[L] === height[R], NEITHER wall can participate in a better container with an interior bar! Advancing L alone (or advancing both L++ and R--) is completely safe."
+  - id: "edge-cases"
+    eyebrow: "04 · Edge Cases & Follow-Ups"
+    title: "Edge Cases, Tradeoffs & Interview Follow-Ups"
+    simPresetId: "flat"
+levelExpectations:
+  mid:
+    - "Computes `min(height[L], height[R]) * (R - L)` cleanly and updates `maxArea` in O(N) time and O(1) space."
+    - "Never mutates or sorts `height` (wall x-coordinates govern container width)."
+  senior:
+    - "Proves via exchange/dominance argument why moving the shorter wall never skips the global optimum—even though `height` is unsorted."
+    - "Explains why the equal-height tie (`height[L] === height[R]`) allows advancing either (or both) pointers safely."
+  staff:
+    - "Contrasts Container With Most Water (two independent walls, single min cap) against Trapping Rain Water (cumulative per-column prefix/suffix ceiling) and Largest Rectangle in Histogram (contiguous bar bottleneck)."
+---
+
+<Section id="problem-geometry" eyebrow="01 · Problem & Brute Force" title="Container Geometry & Brute-Force Baseline">
+
+Given an integer array `height` of length `N` representing `N` vertical lines positioned at `x = 0, 1, ..., N - 1`, choose two lines `(i, j)` with `i < j` that together with the x-axis trap the maximum possible water. Because water spills over whichever chosen wall is shorter, the area of container `(i, j)` is:
+
+```text
+area(i, j) = min(height[i], height[j]) * (j - i)
+```
+
+Pause and notice a critical geometric detail: **intermediate bars between `i` and `j` do not displace water or block the container.** Unlike Trapping Rain Water—which sums thin vertical water columns across every crevice—Container With Most Water picks a single pair of boundary lines and ignores every bar in between.
+
+The brute-force baseline enumerates every pair `0 <= i < j < N`, evaluating `N(N - 1) / 2` areas in **O(N²) time** and **O(1) space**. For `N = 10^5`, that performs ~5 billion operations and times out. To reach **O(N)**, we need a monotonic elimination rule even though `height` itself is completely unsorted.
+
+<Callout tone="warn" title="Do NOT sort the input array">
+Unlike Two Sum or 3-Sum, sorting `height` destroys the x-coordinates `i` and `j`, which determine the container width `(j - i)`. Monotonicity here comes from **strictly shrinking width** as pointers move inward, not from sorted heights!
+</Callout>
+
+</Section>
+
+<Section id="shorter-wall-proof" eyebrow="02 · Exchange Argument" title="Why Moving the Shorter Wall Is Always Safe">
+
+Place pointers at the widest possible endpoints: `L = 0` and `R = N - 1`. At the start of every iteration, `(R - L)` is the **maximum possible width** available inside `[L .. R]`.
+
+We want to maintain this loop invariant: *if the global maximum area `(i*, j*)` is not already recorded in `best`, then both `i*` and `j*` still lie inside `[L .. R]`.*
+
+Suppose at the current step **`height[L] <= height[R]`**. Then the container `(L, R)` has:
+- height = `min(height[L], height[R]) = height[L]`
+- width = `R - L`
+- area = `height[L] * (R - L)` (recorded into `best`)
+
+Now ask: *could `L` ever pair with any interior line `k` (`L < k < R`) to achieve a strictly larger area than `(L, R)`?*
+
+1. Since `k < R`, the new width `(k - L)` is **strictly smaller** than `(R - L)`.
+2. No matter how tall `height[k]` is—even if `height[k] = 10^9`—the container's water level is still capped at `min(height[L], height[k]) <= height[L]`.
+3. Combining both inequalities gives:
+   `area(L, k) = min(height[L], height[k]) * (k - L) <= height[L] * (k - L) < height[L] * (R - L) = area(L, R)`.
+
+Every pair `(L, k)` with `L < k < R` is **strictly dominated** by `(L, R)`, which is already captured in `best`. We have mathematically proven that `L` cannot be the left endpoint of any strictly better container inside `[L .. R]`. Advancing `L += 1` discards `(R - L - 1)` impossible pairs in O(1) while preserving the invariant over `[L + 1 .. R]`.
+
+By exact symmetry, when `height[R] < height[L]`, `R` is the bottleneck for every pair `(k, R)` with `L < k < R`, so retreating `R -= 1` is equally lossless.
+
+</Section>
+
+<Section id="tie-breaking" eyebrow="03 · Tie-Breaking & Trace" title="Equal Heights, Step-by-Step Trace & Complexity">
+
+What happens when **`height[L] === height[R]`**? Look closely at the proof above: if both walls have equal height `H`, then *both* `area(L, k)` (for `L < k < R`) and `area(k, R)` (for `L < k < R`) have height at most `H` and width strictly less than `(R - L)`. That means **neither `L` nor `R`** can belong to a strictly larger container!
+
+Consequently, when `height[L] === height[R]`, advancing `L++` alone (via `<=`), retreating `R--` alone, or stepping **both** `L++` and `R--` simultaneously all preserve optimality. Using `if (height[L] <= height[R])` keeps the code compact with two clean branches and matches step-by-step trace output.
+
+Walk through the classic 9-wall example `height = [1, 8, 6, 2, 5, 4, 8, 3, 7]`:
+
+1. `L = 0 (h=1), R = 8 (h=7)`: `area = min(1, 7) * 8 = 8`, `best = 8`. Since `1 <= 7`, advance `L -> 1`.
+2. `L = 1 (h=8), R = 8 (h=7)`: `area = min(8, 7) * 7 = 49`, `best = 49`. Since `7 < 8`, retreat `R -> 7`.
+3. `L = 1 (h=8), R = 7 (h=3)`: `area = min(8, 3) * 6 = 18`, `best = 49`. Retreat `R -> 6`.
+4. `L = 1 (h=8), R = 6 (h=8)`: `area = min(8, 8) * 5 = 40`, `best = 49`. Advance `L -> 2`.
+5. Remaining pairs (`L=2..6, R=6`) have width at most `4` and height at most `8` (max `32 < 49`), so `best` stays **`49`**.
+
+Each iteration narrows `R - L` by `1`, giving at most `N - 1` iterations, **O(N) time**, and **O(1) extra space**.
+
+</Section>
+
+<Section id="edge-cases" eyebrow="04 · Edge Cases & Follow-Ups" title="Edge Cases, Tradeoffs & Interview Follow-Ups">
+
+Check these edge cases before submitting:
+
+- **Minimum valid input (`[1, 1]` or `[5, 0]`)**: Width is `1`; `min(5, 0) * 1 = 0`. Initialize `best = 0` (never `-Infinity`) so degenerate inputs (`length < 2` or zero-height bars) return `0` safely.
+- **Tall interior bars (`[1, 2, 1]` or `[0, 5, 0, 5, 0]`)**: Intermediate bars never block outer lines, and zero-height outer lines are naturally discarded as `L` and `R` step inward (`[0, 5, 0, 5, 0]` finds `5 * 2 = 10` at indices `1` and `3`).
+- **Monotonic arrays (`[1, 2, 3, 4, 5]`)**: Works with zero special cases (`(1, 4)` gives `2 * 3 = 6`; `(2, 4)` gives `3 * 2 = 6`).
+- **32-bit integer overflow**: When `N <= 10^5` and `height[i] <= 10^4`, `area <= 10^9` fits inside a 32-bit signed int; for larger heights (`10^9`), compute the product in 64-bit (`int64` / `long`).
+
+<TradeoffTable
+  headers={["Approach", "Time", "Space", "Notes"]}
+  rows={[
+    ["Brute Force (all pairs)", "O(N²)", "O(1)", "Checks every (i, j) pair; times out for N > 10^4."],
+    ["Converging Two Pointers", "O(N)", "O(1)", "Optimal single sweep; exchange argument discards dominated shorter-wall pairs in O(1)."]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "How does this differ from Trapping Rain Water (LeetCode 42) and Largest Rectangle in Histogram (LeetCode 84)?",
+      signal: "Container picks ONE pair of walls ignoring interior bars (O(N) converging pointers). Trapping Rain Water sums water above EVERY column bounded by prefixMax and suffixMax. Largest Rectangle finds a contiguous span where the shortest interior bar caps the whole width (monotonic stack).",
+      redFlag: "Trying to apply a monotonic stack or prefix/suffix max arrays to Container With Most Water."
+    },
+    {
+      question: "Can we prune even faster in practice when `best` is already large?",
+      signal: "Yes—while asymptotics remain O(N), if `maxPossibleRemainingWidth * globalMaxHeight <= best` (or even simpler, skipping consecutive bars shorter than or equal to the discarded shorter wall `h`, since any `height[L'] <= h` with smaller width is also dominated), you skip redundant area multiplications.",
+      redFlag: "Claiming that skipping dominated heights improves worst-case big-O beyond O(N)."
+    }
+  ]}
+/>
+
+</Section>

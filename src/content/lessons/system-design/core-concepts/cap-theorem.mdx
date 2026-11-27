@@ -1,0 +1,159 @@
+---
+id: "system-design/core-concepts/cap-theorem"
+subtitle: "Why network partitions are non-negotiable, CP vs. AP during splits, PACELC latency tradeoffs, and real consistency models from linearizability to causal."
+readingMinutes: 13
+layout: "editorial"
+tier: 1
+sections:
+  - id: "what-cap-really-says"
+    title: "What CAP Actually Means (and Why 'Pick 2 of 3' Is Misleading)"
+    eyebrow: "01 · Partition Reality"
+  - id: "cp-vs-ap"
+    title: "CP vs. AP Under a Real Network Partition"
+    eyebrow: "02 · Behavior During Failure"
+    checkpoint:
+      prompt: "A network switch separates your two datacenters (US-East holding the leader + 1 follower, US-West holding 1 follower) during a Ticketmaster checkout surge. Which behavior defines a CP system vs. an AP system for a write arriving in US-West?"
+      options:
+        - "CP accepts the write locally on the isolated US-West follower to stay 100% available; AP drops all network packets"
+        - "CP rejects/errors the write in US-West because it cannot reach a Raft/Paxos majority quorum, preventing split-brain oversell; AP accepts the write locally and reconciles conflicts later"
+        - "Both CP and AP automatically pause time until the switch reboots"
+        - "CP guarantees zero latency even across oceans"
+      correctIndex: 1
+      explanation: "During a network partition, nodes on the minority side cannot coordinate with the majority. A CP store refuses writes (sacrificing availability for that partition) rather than risk divergent state, while an AP store stays writable on both sides and resolves conflicting versions later."
+  - id: "pacelc-and-models"
+    title: "PACELC: The Steady-State Latency vs. Consistency Tradeoff"
+    eyebrow: "03 · Even When Healthy"
+  - id: "consistency-spectrum"
+    title: "The Consistency Spectrum: Linearizable, Sequential, Causal, Eventual"
+    eyebrow: "04 · Choosing Guarantees Per Flow"
+    checkpoint:
+      prompt: "A user posts a comment on a photo, immediately refreshes the page, and hits a read replica whose asynchronous replication lags by 150 ms—making their own comment disappear. What minimum guarantee prevents this jarring UX bug without forcing global linearizability on all reads?"
+      options:
+        - "Eventual consistency with no session guarantees"
+        - "Read-Your-Own-Writes (session consistency), e.g., pinning that user's reads to the primary or checking replica LSN >= write_lsn for a short window"
+        - "Reducing Postgres max_connections"
+        - "Switching from TCP to UDP"
+      correctIndex: 1
+      explanation: "Other users globally do not need instantaneous visibility, so full linearizable quorum reads everywhere are overkill. Routing only the author's own reads to the primary (or tracking their write LSN/timestamp until replicas catch up) guarantees Read-Your-Own-Writes cheaply."
+  - id: "quorums-and-interview"
+    title: "Quorums, Split-Brain Prevention, and Interview Framing"
+    eyebrow: "05 · Practical Synthesis"
+levelExpectations:
+  mid:
+    - "Explain why Partition Tolerance (P) is mandatory in distributed networks—forcing a choice between Consistency (C) and Availability (A) only when a partition occurs."
+    - "Contrast CP systems (Zookeeper, etcd, Spanner, single-leader synchronous) vs AP systems (DynamoDB eventual mode, Cassandra default) using concrete business examples (bank balance/seat lock vs shopping cart/social view count)."
+    - "Define Eventual Consistency vs Strong Consistency cleanly."
+  senior:
+    - "Apply the PACELC theorem to explain why replication forces a Latency vs Consistency tradeoff even during healthy operation without partitions."
+    - "Select consistency levels per workflow inside the *same* system (CP for Ticketmaster seat booking, AP/eventual for search & seat counts)."
+    - "Use quorum math (`W + R > N`) carefully and recognize why bare sloppy quorums still allow stale reads without leader/consensus ordering."
+  staff:
+    - "Distinguish Linearizability (single-object real-time order) from Serializability (multi-object transaction isolation) and Strict Serializability."
+    - "Prevent split-brain during asymmetric network partitions using Raft/Paxos term fencing tokens and monotonic epoch numbers."
+    - "Implement practical client-centric guarantees (Read-Your-Own-Writes, Monotonic Reads, Causal Consistency via vector clocks/Lamport timestamps) without paying global consensus latency."
+---
+
+<Section id="what-cap-really-says" title="What CAP Actually Means (and Why 'Pick 2 of 3' Is Misleading)" eyebrow="01 · Partition Reality">
+
+Eric Brewer's CAP theorem is one of the most quoted—and most misunderstood—concepts in system design. You will often hear candidates say *"I chose CA (Consistency + Availability) because we do not need Partition Tolerance."*
+
+That answer fails immediately in production: **you cannot opt out of network partitions**. Switches fail, fiber lines get cut, BGP routes flap, and long GC pauses freeze nodes unpredictably. In any distributed system spanning more than one machine, partitions (`P`) *will* happen. Therefore, CAP is never a static 2-of-3 menu; it is a conditional fork that triggers **only during a network partition**:
+- **CP (Consistent under Partition):** Refuse requests (return an error or timeout) on any node that cannot confirm quorum with the authoritative state, guaranteeing every successful read sees the latest committed write (**linearizability**).
+- **AP (Available under Partition):** Allow every reachable node to keep serving reads and accepting writes, accepting that different sides of the split may diverge temporarily and must reconcile once healed.
+
+<Callout tone="interview" title="Frame CAP per feature, never for an entire company">
+A single application almost never has one uniform CAP profile. In an e-commerce or ticketing system, **inventory deduction and seat reservation must be CP** (never double-sell the last seat), while **product descriptions, search indexes, and view counts are AP** (showing a stale count for 500 ms beats throwing a 500 error).
+</Callout>
+
+</Section>
+
+<Section id="cp-vs-ap" title="CP vs. AP Under a Real Network Partition" eyebrow="02 · Behavior During Failure">
+
+Consider a two-node key-value store (`Node A` in US-East, `Node B` in US-West) holding `balance = $100`. A fiber cut severs the link between East and West, though clients can still reach both datacenters. A user in US-East withdraws `$100` on `Node A`, and three seconds later queries `Node B` in US-West (or tries to withdraw `$100` again on `Node B`):
+
+- **If the system is CP:** `Node A` and `Node B` require a majority quorum (with 2 nodes, majority = 2; practically Raft/Paxos clusters run odd sizes like **3 or 5 nodes** so a 2-node majority side stays alive while the 1-node minority halts). Here, the isolated minority refuses writes and linearizable reads, returning `503 Service Unavailable`. Even for **reads**, a stale leader cut off from its quorum could serve outdated balances unless it verifies majority **quorum reads** or holds a bounded **leader lease** synchronized via tight clock drift bounds (or TrueTime). Zero double-spend is possible.
+- **If the system is AP:** Both `Node A` and `Node B` accept writes locally. `Node A` sets `balance = $0`; `Node B` also sees `$100` and lets the second `$100` withdrawal succeed! When the fiber is repaired, the system must merge conflicting writes via **Last-Write-Wins (LWW)** (dangerously dropping one update silently based on skewed wall clocks), **CRDTs** (Conflict-Free Replicated Data Types like grow-only counters `G-Counter` or observed-remove sets `OR-Set` whose state merges deterministically via commutative lattice joins), or **application conflict resolution** (like Dynamo's sibling shopping carts asking the user to merge).
+
+<Callout tone="warn" title="Never use Last-Write-Wins (LWW) with wall clocks for concurrent financial or inventory edits">
+Wall-clock timestamps (NTP) drift by tens to hundreds of milliseconds across servers and can even jump backward on NTP step corrections. Silently picking `max(timestamp)` in an AP store drops valid concurrent writes with zero error signal. Reserve LWW strictly for idempotent overwrites like "latest sensor GPS ping" or "user profile bio", and use CRDTs, version vectors, or CP consensus wherever lost updates break invariants.
+</Callout>
+
+</Section>
+
+<Section id="pacelc-and-models" title="PACELC: The Steady-State Latency vs. Consistency Tradeoff" eyebrow="03 · Even When Healthy">
+
+CAP has a glaring blind spot: 99.99% of the time, the network is *not* partitioned—yet systems like DynamoDB, Cassandra, and Spanner still behave completely differently. Daniel Abadi's **PACELC theorem** captures the full picture:
+
+> **If there is a Partition (`P`), choose between Availability (`A`) and Consistency (`C`); Else (`E`, normal healthy operation), choose between Latency (`L`) and Consistency (`C`).**
+
+Look at why steady-state replication forces `L` vs. `C`:
+- **Synchronous Replication (`PC/EC` — Spanner, Raft/etcd, synchronous Postgres):** Before returning `200 OK` on a write, the leader waits for a majority quorum of replicas to fsync the log. If replicas sit across regions (`50 ms` RTT), every write pays that `50+ ms` network floor even when nothing is broken.
+- **Asynchronous Replication (`PA/EL` — Cassandra `ONE`, DynamoDB eventual reads, async Postgres replicas):** The leader commits locally in `<1 ms` and ships replication logs in the background. Writes are blazingly fast, *but* if the primary catches fire 10 ms later, un-replicated writes vanish and replicas briefly serve stale reads.
+
+<TradeoffTable
+  headers={["System / Mode", "PACELC Class", "During Partition", "During Healthy Steady State"]}
+  rows={[
+    ["Google Spanner / CockroachDB", "PC / EC", "Majority Raft/Paxos quorum stays consistent; minority rejects.", "Pays consensus RTT for strict serializability."],
+    ["etcd / ZooKeeper", "PC / EC", "Strict CP; minority steps down cleanly via leader leases.", "Leader waits for quorum fsync on config/lock writes."],
+    ["DynamoDB (Default / Strong)", "PA / EL (or PC/EC per read)", "Configurable per read (`ConsistentRead=true` hits leader).", "Default reads are low-latency eventual; strong reads hit leader."],
+    ["Cassandra (`W=1, R=1`)", "PA / EL", "All reachable nodes stay writable via hinted handoff.", "Ultra-low latency writes/reads; reconciles via LWW timestamps."]
+  ]}
+/>
+
+</Section>
+
+<Section id="consistency-spectrum" title="The Consistency Spectrum: Linearizable, Sequential, Causal, Eventual" eyebrow="04 · Choosing Guarantees Per Flow">
+
+"Strong vs. Eventual" is too coarse for Senior/Staff discussions. Know the practical ladder from strongest to weakest:
+
+1. **Linearizability (Strong Consistency):** Every operation appears to take effect atomically at a single point between its invocation and response—everyone sees the exact same global real-time order. Required for **distributed locks, leader election, and unique seat/username claims**.
+2. **Causal Consistency:** Operations that are causally related (`Question posted -> Answer posted`) are seen by every node in that exact order, while concurrent unrelated posts (`Alice posts cat photo`, `Bob posts lunch`) may appear in different orders across regions. Achieved via **Lamport clocks / version vectors** without global locks.
+3. **Client-Centric Session Guarantees (Read-Your-Own-Writes & Monotonic Reads):** Even over async replicas, guarantee a user never watches their own newly saved edit vanish (`Read-Your-Own-Writes`) or sees time jump backward when hitting two different replicas (`Monotonic Reads` via sticky replica routing or LSN watermarks).
+4. **Eventual Consistency:** If writes stop, all replicas converge eventually. Fine for analytics dashboards, search indexes, and view counts.
+
+<Callout tone="warn" title="CAP Consistency (C) != ACID Consistency (C)">
+In **ACID**, `C` means application-level database invariants hold (foreign keys, non-negative balances). In **CAP**, `C` specifically means **linearizability** across replicated copies. Note also that multi-row transaction isolation (**Serializability**) and single-object recency (**Linearizability**) are orthogonal—combining both yields **Strict Serializability** (e.g., Spanner).
+</Callout>
+
+</Section>
+
+<Section id="quorums-and-interview" title="Quorums, Split-Brain Prevention, and Interview Framing" eyebrow="05 · Practical Synthesis">
+
+In leaderless Dynamo-style clusters with `N` replicas, setting write quorum `W` and read quorum `R` such that **`W + R > N`** (commonly `N = 3, W = 2, R = 2`) forces the read set and write set to overlap on at least one node, guaranteeing at least one copy holds the latest write.
+
+Watch the nuance at Staff level: **`W + R > N` alone does not guarantee linearizability** if concurrent writers race without consensus ordering, or if a sloppy quorum writes to fallback nodes during a partition. True CP consensus engines (Raft, Paxos) pair quorum replication with **monotonically increasing term/epoch numbers** and **fencing tokens** so a partitioned stale leader waking up from a GC pause cannot overwrite newer commits.
+
+<BackOfEnvelope
+  title="Cross-Region Replication Latency Impact (PACELC)"
+  items={[
+    {
+      label: "Same-Region 3-AZ Raft Quorum Write",
+      formula: "Local NVMe WAL fsync (~0.3 ms) + 1 cross-AZ RTT (~1.5 ms)",
+      result: "~2–4 ms p50 write",
+      note: "Cheap enough for high-throughput CP metadata (etcd, CockroachDB regional)."
+    },
+    {
+      label: "Multi-Continent 3-Region Quorum Write",
+      formula: "US-West -> US-East (~65 ms) or EU (~130 ms) RTT for majority ack",
+      result: "~70–150 ms write floor",
+      note: "Unacceptable for interactive writes unless you pin users to home regions or go async."
+    }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Why do Raft and Paxos clusters almost always run 3 or 5 nodes instead of 2 or 4?",
+      signal: "Explains fault tolerance formula `floor((N-1)/2)`: a 2-node cluster has quorum 2 (losing 1 node halts the entire cluster, worse availability than 1 node!), and 4 nodes tolerate only 1 failure—identical to 3 nodes (`quorum = 3`) while paying extra replication cost.",
+      redFlag: "Says odd numbers are just a convention or assumes a 2-node cluster tolerates 1 node failure cleanly."
+    },
+    {
+      question: "Your primary Postgres instance appears dead for 8 seconds due to a network blip, so failover promotes a replica. Then the old primary wakes up and resumes processing queued writes. How do you prevent split-brain corruption?",
+      signal: "Demands fencing at multiple layers: STONITH / cloud API power-off, network/storage lease revocation, and monotonic epoch/term fencing tokens validated by downstream storage or proxies before committing writes.",
+      redFlag: "Relies solely on a short health-check timeout or assumes the old primary will notice it was replaced."
+    }
+  ]}
+/>
+
+</Section>

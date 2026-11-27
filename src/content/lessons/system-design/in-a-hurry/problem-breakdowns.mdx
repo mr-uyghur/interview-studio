@@ -1,0 +1,139 @@
+---
+id: "system-design/in-a-hurry/problem-breakdowns"
+subtitle: "How to recognize the hidden bottleneck inside any system design prompt within two minutes by classifying problems into six recurring architectural archetypes."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+sections:
+  - id: "archetype-classification"
+    title: "The Six Archetypes Behind Most Interview Prompts"
+    eyebrow: "01 · Triage"
+  - id: "feeds-and-media"
+    title: "Feeds, Social Graphs, and Large-Media Platforms"
+    eyebrow: "02 · Archetype I & II"
+    checkpoint:
+      prompt: "In a social feed where 99.9% of users have < 1,000 followers and 0.1% of celebrities have 20M followers, why does pure fan-out-on-write break down?"
+      options:
+        - "Fan-out-on-write cannot store chronological post IDs in Redis."
+        - "A single celebrity post triggers 20M asynchronous timeline writes (write amplification and queue lag), delaying delivery for everyone."
+        - "Fan-out-on-write forces every follower to use WebSockets."
+        - "PostgreSQL prohibits storing more than 10,000 rows per user."
+      correctIndex: 1
+      explanation: "Pushing a post into 20M follower inboxes on every celebrity tweet overwhelms queues and caches. Hybrid fan-out pushes eagerly for normal users and merges celebrity posts on read."
+  - id: "contention-and-transactional"
+    title: "High-Contention Inventory, Auctions, and Ledgers"
+    eyebrow: "03 · Archetype III"
+  - id: "realtime-and-geospatial"
+    title: "Real-Time Collaboration, Chat, and Geospatial Matching"
+    eyebrow: "04 · Archetype IV & V"
+  - id: "streams-and-orchestration"
+    title: "Stream Aggregation, Top-K, Crawlers, and Schedulers"
+    eyebrow: "05 · Archetype VI"
+    checkpoint:
+      prompt: "When building a distributed web crawler, what two mechanisms prevent hammering a single target domain and endlessly re-crawling duplicate URLs?"
+      options:
+        - "Consistent hashing on page HTML and storing all pages in Redis."
+        - "Per-host politeness queues with rate limits, paired with a distributed URL-seen filter (Bloom filter + persistent store) and content hash dedup."
+        - "Switching from HTTP to WebSockets and disabling DNS caching."
+        - "Running a single-threaded Python script with no timeout."
+      correctIndex: 1
+      explanation: "Splitting the URL frontier into host-affinity queues enforces per-domain crawl politeness without blocking other domains, while Bloom filters + persistent URL state prevent duplicate work."
+  - id: "decomposing-unfamiliar-prompts"
+    title: "How to Crack an Unfamiliar Prompt in Two Minutes"
+    eyebrow: "06 · First Principles"
+levelExpectations:
+  mid:
+    - "Recognizes classic archetypes (feed, chat, URL shortener, media upload) and selects fitting baseline storage."
+    - "Walks through primary write and read flows cleanly for canonical prompts."
+  senior:
+    - "Identifies the defining bottleneck of any prompt (fan-out skew, lock contention, spatial indexing, or stream state) within the first 5 minutes."
+    - "Applies hybrid solutions (e.g., celebrity fan-out merge, virtual waiting rooms, double-entry ledgers) with clear tradeoffs."
+  staff:
+    - "Synthesizes cross-archetype prompts (e.g., live commerce drop = waiting room + real-time inventory + chat + media CDN) cleanly."
+    - "Surfaces subtle invariants such as strict per-chat message ordering, exactly-once billing, and scheduler lease fencing."
+---
+
+<Section id="archetype-classification" title="The Six Archetypes Behind Most Interview Prompts" eyebrow="01 · Triage">
+
+Look past the product branding of the 30+ classic system design questions—whether it is *Instagram*, *Ticketmaster*, *Uber*, *WhatsApp*, or *Ad Click Aggregator*—and almost every prompt reduces to one of **six architectural archetypes**, each defined by a single dominant bottleneck.
+
+<TradeoffTable
+  headers={["Archetype", "Canonical Prompts", "Dominant Bottleneck", "Signature Production Move"]}
+  rows={[
+    ["I. Read-Heavy Feeds & Short Links", "FB News Feed, Instagram, Google News, Bit.ly, Distributed Cache", "Read amplification & hot-key celebrity skew", "Hybrid fan-out (write push + celebrity read merge) + multi-tier caching."],
+    ["II. Large Blobs & Media Pipelines", "YouTube, Dropbox, Strava", "Bandwidth egress & multi-stage processing", "Direct presigned multipart S3 uploads + CDN + async DAG transcoding."],
+    ["III. High-Contention & Transactional", "Ticketmaster, Flash Sale, Online Auction, Payment System", "Concurrent write races & financial correctness", "Waiting rooms, atomic TTL seat holds, idempotency keys, double-entry ledger + outbox."],
+    ["IV. Realtime Messaging & Collab", "WhatsApp, FB Live Comments, Google Docs, Online Chess", "Stateful socket routing, ordering, & conflict resolution", "WS/SSE gateways + Redis Pub/Sub + per-channel sequence IDs or CRDT/OT."],
+    ["V. Geospatial & Proximity", "Uber, Yelp, Tinder, Gopuff Delivery", "2D spatial indexing & high-frequency location churn", "Geohash / S2 / Quadtree indexes + Redis Geo + atomic driver dispatch lock."],
+    ["VI. Streams, Rate Limits & Schedulers", "Ad Click Aggregator, Top-K, Rate Limiter, Web Crawler, Job Scheduler", "High-ingest windowing, politeness, & durable timers", "Kafka + Flink tumbling windows, Count-Min Sketch, frontier queues, DB lease polling."]
+  ]}
+/>
+
+</Section>
+
+<Section id="feeds-and-media" title="Feeds, Social Graphs, and Large-Media Platforms" eyebrow="02 · Archetype I & II">
+
+**Social Feeds (*Instagram*, *FB News Feed*):** The central fork is **Fan-out on Write** vs. **Fan-out on Read**. Pushing post IDs into every follower's Redis timeline cache makes feed reads instant (`O(1)` range slice), but a celebrity with 20M followers causes massive write amplification. Pure fan-out on read queries `N` followed accounts at load time, crushing `p99` latency. Production feeds run a **hybrid**: push eagerly for users below a follower threshold (say, `10K`), skip push for celebrities, and merge the top-ranked posts from followed celebrities at read time.
+
+**Large Media & Sync (*YouTube*, *Dropbox*):** Keep binary payloads off app servers completely. For *YouTube*, clients upload raw video directly via presigned multipart URLs; an async pipeline splits video into GOP chunks, transcodes parallel bitrates (`4K/1080p/480p` HLS/DASH segments) via worker DAGs, and distributes segments globally over CDN. For *Dropbox*, clients chunk files locally (e.g., `4 MB` content-hashed blocks), query metadata to skip blocks S3 already stores (**deduplication + delta sync**), and receive change notifications via long-poll/SSE.
+
+</Section>
+
+<Section id="contention-and-transactional" title="High-Contention Inventory, Auctions, and Ledgers" eyebrow="03 · Archetype III">
+
+**Contention Systems (*Ticketmaster*, *Flash Sale*, *Online Auction*):** When 500,000 fans hit a 20,000-seat drop at `10:00:00`, letting everyone hammer the reservation database collapses connection pools. Place a **virtual waiting room** (queue token issued at edge, metered admission into booking service) ahead of checkout. Once inside, seat selection performs an **atomic hold** (`SET seat:id user:id NX EX 600` or `UPDATE ... WHERE status = 'AVAILABLE'`) so a seat transitions `AVAILABLE → HELD` for 10 minutes while payment completes, backed by an expiry sweeper if the user abandons. In *Online Auctions*, enforce **atomic compare-and-set** on `(highest_bid, version)` and consider anti-sniping window extensions near auction close.
+
+**Financial Ledgers (*Payment System*, *Robinhood*):** Never represent money as a mutable `balance` float updated in place. Use an immutable **double-entry ledger** (every transfer writes a matched `DEBIT` and `CREDIT` entry in integer minor units like cents inside one ACID transaction). Pair every external API call with a client-supplied **`Idempotency-Key`** and a **Transactional Outbox** so payment provider retries or crashes never double-charge or drop ledger events.
+
+</Section>
+
+<Section id="realtime-and-geospatial" title="Real-Time Collaboration, Chat, and Geospatial Matching" eyebrow="04 · Archetype IV & V">
+
+**Messaging & Collab (*WhatsApp*, *FB Live Comments*, *Google Docs*):**
+- For **1:1 and group chat**, maintain persistent WebSocket gateways backed by a `userId → gateway` session cache. Assign strictly monotonic **per-conversation sequence IDs** (or Snowflake timestamps per chat partition) so messages order consistently across flaky mobile networks, and store offline messages in a fast wide-column/KV inbox (`(chat_id, seq_id)`) until ACKed.
+- For **high-fan-out live streams (*FB Live Comments*)**, replace `N`-way WebSocket pushes with **SSE fan-out edges** or batched polling (`every 1–2 s`) partitioned by video ID so 1M viewers do not multiply write fan-out.
+- For **multiplayer editing (*Google Docs*)**, maintain a lightweight **authoritative sync server** per active document using **OT (Operational Transformation)** or **CRDTs** to converge concurrent edits, appending incremental operation logs and flushing periodic snapshots to S3.
+
+**Geospatial (*Uber*, *Yelp*, *Tinder*):** Relational `WHERE lat BETWEEN ... AND lon BETWEEN ...` queries fail to intersect two independent B-Tree ranges cleanly. Encode coordinates into a 1D space-filling prefix like **Geohash** or **Google S2 cells** (or **Quadtree** for skewed city densities). For *Yelp* (mostly static businesses), a **Quadtree** or Geohash index cached in Redis/Elasticsearch handles radius queries easily. For *Uber* (millions of moving drivers pinging every `3–5 s`), keep transient driver locations in an **in-memory Redis/ring geospatial index** with short TTLs (`15 s`), never hammering disk on every GPS tick, and lock candidate drivers sequentially with short-TTL **offer leases** during dispatch so two riders never match the same car.
+
+</Section>
+
+<Section id="streams-and-orchestration" title="Stream Aggregation, Top-K, Crawlers, and Schedulers" eyebrow="05 · Archetype VI">
+
+**Streaming & Counting (*Ad Click Aggregator*, *Top-K*, *Distributed Rate Limiter*):**
+- For *Ad Click Aggregator*, ingest raw clicks into **Kafka** partitioned by `ad_id`, run stateful **Flink** tumbling/sliding windows with **checkpointed state** (`RocksDB` + S3 snapshots) and watermarking for late-arriving events, then flush minute/hour rollups to ClickHouse or TimescaleDB for dashboards.
+- For *Top-K Heavy Hitters* at firehose scale where exact per-item hash maps blow RAM, combine a **Count-Min Sketch** (sub-linear approximate frequency) with a small bounded **min-heap** of size `K`, or partition exact counts across aggregator shards before merging top-K globally.
+- For *Distributed Rate Limiter*, execute **sliding-window or token-bucket checks atomically in Redis via Lua scripts** (avoiding race-prone GET-then-INCR), failing open or falling back to local per-gateway token buckets if Redis briefly partitions.
+
+**Crawlers & Schedulers (*Web Crawler*, *Job Scheduler*):**
+- *Web Crawler* splits the **URL Frontier** into **politeness queues** (one host per queue so workers obey `robots.txt` crawl-delay without starving other domains), uses a **Bloom filter + disk URL store** to avoid infinite loops, and computes **SimHash / content hashes** to skip duplicate pages.
+- *Job Scheduler* persists recurring/delayed jobs in a **sharded DB or time-bucketed queue**, polls upcoming buckets (`next_run_at <= now + 30 s`) into Kafka/SQS, and uses **worker leases + idempotent execution keys** so missed heartbeats trigger clean re-dispatch without duplicate runs.
+
+</Section>
+
+<Section id="decomposing-unfamiliar-prompts" title="How to Crack an Unfamiliar Prompt in Two Minutes" eyebrow="06 · First Principles">
+
+When an interviewer opens with a domain you have never seen—*"Design a multi-tenant CI/CD build farm"* or *"Design an EV charging reservation network"*—run this four-question diagnostic before drawing a single box:
+
+1. **What is the data shape and read/write ratio?** Small metadata vs. GB blobs? 100:1 read-heavy (cache + CDN) or 100:1 write-heavy (Kafka + LSM + batching)?
+2. **Where does shared state collide?** If multiple actors mutate one resource concurrently (chargers, inventory, seats, ledger), pull in **Archetype III** atomic leases and idempotency.
+3. **What is the latency and delivery boundary?** Sub-second user feedback (WS/SSE), bounded async work (`202 Accepted` + DLQ), or streaming window rollups?
+4. **What breaks first at 10x scale or when one dependency dies?** Name that exact bottleneck—hot key, lock pool, egress bandwidth, or dual-write—and make it Deep Dive #1.
+
+<FollowUps
+  title="Cross-Archetype Synthesis Drills"
+  items={[
+    {
+      question: "How does designing Uber differ fundamentally from designing Yelp, even though both search nearby entities?",
+      signal: "Points out write frequency and contention: Yelp POIs rarely move (static Quadtree/ES index + read cache), whereas Uber drivers update every few seconds (volatile in-memory spatial state) and require exclusive dispatch locking.",
+      redFlag: "Uses Elasticsearch with full re-indexing every 3 seconds for 2 million moving drivers."
+    },
+    {
+      question: "What breaks if you replace a double-entry payment ledger with a single mutable balance column?",
+      signal: "Explains loss of auditability, inability to reconcile partial refunds/disputes, and silent drift under concurrent adjustments or retries.",
+      redFlag: "Says 'double-entry is just for accounting teams, a balance integer works identically.'"
+    }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,163 @@
+---
+id: "system-design/core-concepts/sharding"
+subtitle: "Horizontal database partitioning: range vs. hash vs. directory sharding, shard-key selection, hot-shard mitigation, and cross-shard rebalancing."
+readingMinutes: 14
+layout: "editorial"
+tier: 1
+sections:
+  - id: "when-to-shard"
+    title: "Vertical Scaling & Read Replicas Before Sharding"
+    eyebrow: "01 · Prerequisites & Restraint"
+  - id: "partitioning-schemes"
+    title: "Range vs. Hash vs. Directory Sharding"
+    eyebrow: "02 · Partitioning Strategies"
+    checkpoint:
+      prompt: "You are designing a time-series metrics store receiving 200,000 writes/sec. An engineer proposes sharding purely by `timestamp` ranges (`Jan` on Shard 1, `Feb` on Shard 2, `Mar` on Shard 3). What goes wrong immediately in production?"
+      options:
+        - "Timestamps cannot be compared in SQL"
+        - "100% of live writes hit the current month's shard while all older shards sit completely idle (hot-spot write bottleneck)"
+        - "Range sharding duplicates every row onto all shards"
+        - "Range queries by time become impossible"
+      correctIndex: 1
+      explanation: "Pure time-range sharding routes every real-time write to the tail shard, leaving N-1 shards idle on writes. Hash sharding by `(metric_id, time_bucket)` or compounding `(hash(tenant_id), timestamp)` spreads live writes across the entire cluster while keeping time ranges contiguous per metric."
+  - id: "choosing-shard-key"
+    title: "Choosing a Shard Key & Compound Partitioning"
+    eyebrow: "03 · Preventing Scatter-Gather & Hot Shards"
+  - id: "cross-shard-pain"
+    title: "The Hard Parts: Cross-Shard Joins, Transactions, and Rebalancing"
+    eyebrow: "04 · Operational Reality"
+    checkpoint:
+      prompt: "Your SaaS platform shards Postgres by `tenant_id` across 16 shards. One enterprise customer grows 100x larger than all others and saturates Shard 7 alone. How do you isolate them cleanly without resharding every other customer?"
+      options:
+        - "Switch to global AUTO_INCREMENT primary keys"
+        - "Use a lookup/directory routing layer (Vitess/Citadel/routing map) or compound `(tenant_id, sub_bucket)` sharding to migrate only that whale tenant onto dedicated shard capacity"
+        - "Disable transactions across the cluster"
+        - "Store the whale tenant's data in browser localStorage"
+      correctIndex: 1
+      explanation: "Pure modulo hashing couples shard placement rigidly to key hashes. A directory/cell routing table (or logical-to-physical shard map, e.g., 1,024 virtual shards mapped onto 16 physical hosts) lets you split or move a single noisy whale tenant to dedicated hardware with zero impact on unrelated tenants."
+  - id: "rebalancing-and-followups"
+    title: "Zero-Downtime Resharding & Follow-Ups"
+    eyebrow: "05 · Scaling Beyond Initial Shards"
+levelExpectations:
+  mid:
+    - "Exhaust vertical scaling, query tuning/indexing, read replicas, and caching before proposing database sharding."
+    - "Contrast range-based partitioning (great for range scans, vulnerable to hot tail shards) against hash-based partitioning (even write spread, scatter-gather on ranges)."
+    - "Pick a shard key that matches the dominant query access pattern (`user_id`, `tenant_id`, `conversation_id`)."
+  senior:
+    - "Avoid cross-shard scatter-gather queries by co-locating related entity tables under the same shard key (e.g., `orders` and `order_items` both sharded by `user_id` or `order_id`)."
+    - "Solve whale/celebrity hot shards using compound keys `(key, bucket)` or directory-based virtual shard mapping."
+    - "Handle secondary lookups across sharded data via global secondary indexes, inverted lookup tables, or async CDC into Elasticsearch."
+  staff:
+    - "Design zero-downtime live resharding using virtual shards (logical partitions -> physical nodes), dual-write + CDC backfill + shadow verification + atomic cutover."
+    - "Explain why distributed multi-shard ACID (2PC / Spanner TrueTime) hurts tail latency and availability, favoring single-shard transactions + Saga/Outbox compensations."
+    - "Evaluate Vitess, Citus, CockroachDB, and DynamoDB partitioning models against operational complexity."
+---
+
+<Section id="when-to-shard" title="Vertical Scaling & Read Replicas Before Sharding" eyebrow="01 · Prerequisites & Restraint">
+
+Database sharding splits one logical dataset across multiple independent machines (**shared-nothing architecture**), each storing a disjoint subset of rows. Sharding unlocks horizontal write scaling and multi-terabyte storage, *but it permanently complicates your architecture*: cross-shard joins vanish, foreign keys no longer span shards, distributed transactions require expensive two-phase commit, and schema migrations must orchestrate across dozens of primaries.
+
+Therefore, treat sharding as a **last resort** after exhausting four cheaper levers:
+1. **Indexing & Query Optimization:** Fix missing composite indexes and N+1 loops (often yields 10x–100x headroom for free).
+2. **Vertical Scaling:** Modern cloud NVMe instances scale up to `128+ vCPUs`, `1 TB+ RAM`, and `10+ TB` SSDs cleanly.
+3. **Read Replicas + Redis Caching:** Offload `90%+` of read QPS away from the primary without changing your data layout.
+4. **Vertical Partitioning / Archiving:** Move cold 5-year-old audit blobs to S3 and split unrelated domains (`analytics`, `billing`) into separate databases.
+
+Only shard horizontally when **write QPS** (`>10K–15K` writes/s on a single primary), **active dataset size** (`>2–4 TB` per Postgres node where backups and vacuuming become unmanageable), or **regional data residency** (EU data pinned to Frankfurt) forces you to split a single table.
+
+</Section>
+
+<Section id="partitioning-schemes" title="Range vs. Hash vs. Directory Sharding" eyebrow="02 · Partitioning Strategies">
+
+Once you must split a table across `N` shards, you choose a routing function `shard = route(shard_key)`:
+
+<TradeoffTable
+  headers={["Strategy", "How It Maps Keys", "Strengths", "Failure Modes"]}
+  rows={[
+    ["Range Partitioning", "Contiguous intervals (e.g., `A–F` -> S1, `G–M` -> S2, or time ranges).", "Fast range scans (`BETWEEN`), simple to understand, dynamic split on hot ranges.", "Severe hot spots on monotonic keys (`created_at`, sequential IDs) where all writes hit the newest shard."],
+    ["Hash Partitioning", "`hash(key) % N` or consistent hash ring.", "Uniform write & storage distribution across all shards.", "Range queries scatter-gather to every shard; naive `% N` requires massive data migration when N grows."],
+    ["Directory / Lookup Table", "Explicit map `key_prefix / logical_shard -> physical_host` stored in a cached config service (e.g., etcd/Vitess).", "Maximum flexibility: isolate noisy whale tenants onto dedicated servers with zero impact on others.", "Directory service becomes a critical dependency (must be aggressively cached and HA)."]
+  ]}
+/>
+
+### The Golden Production Pattern: Virtual Logical Shards
+
+Never shard directly onto `N = 8` physical hosts via `hash(key) % 8`. Instead, partition into **`V = 1,024` or `4,096` logical virtual shards** (as **Vitess** does with keyspace ID ranges or **Citus** does with logical Postgres shard tables) upfront, and maintain a tiny routing table mapping those `1,024` virtual shards onto `8` physical servers. When you later scale from 8 to 16 servers, you simply stream half the logical shards onto the new hosts without ever rehashing a single key's shard ID!
+
+### Co-Locating Related Tables vs. Global Lookup Indexes
+
+Suppose an e-commerce system stores `users`, `orders`, and `order_items`. If you shard `users` by `user_id` and `orders` by `order_id`, rendering "My Orders" forces a scatter-gather across all shards. Sharding *all three* tables by **`user_id`** co-locates every user's orders and line items on the exact same physical machine—allowing fast local SQL joins and single-shard ACID transactions. For external lookups by `order_id` alone (e.g., customer support links), embed the shard key inside a composite ID (`shardPrefix_orderSeq`) or maintain a thin `order_id -> user_id` lookup table.
+
+</Section>
+
+<Section id="choosing-shard-key" title="Choosing a Shard Key & Compound Partitioning" eyebrow="03 · Preventing Scatter-Gather & Hot Shards">
+
+The **shard key** is the single highest-stakes schema decision in a sharded database—changing it later requires rewriting the entire multi-terabyte dataset. A strong shard key satisfies three criteria:
+- **High Cardinality:** Never shard by `country` (80% of traffic lands in US/EU) or `status`.
+- **Even Access Distribution:** Avoid single keys that attract disproportionate traffic.
+- **Query Alignment:** 95%+ of OLTP queries must include the shard key in their `WHERE` clause so the router hits **1 shard** instead of fanning out to all `N` shards (**scatter-gather**).
+
+### Handling Celebrity / Whale Skew
+
+Suppose you shard a social app by `author_id` or a B2B SaaS app by `tenant_id`:
+- If one celebrity writes 10,000 comments/sec or a massive enterprise tenant generates 40% of all queries, **hash sharding alone still creates a hot shard** because every row for that ID lands together.
+- **Fix with Compound Partition Keys or Sub-Sharding:** Shard high-volume entities using `(tenant_id, time_bucket)` or `(celebrity_id, hash(post_id) % 16)`. You trade a bounded fan-out (`16` sub-shards instead of `1,000` global shards) for `16x` higher write and read ceiling on that hot entity.
+
+<BackOfEnvelope
+  title="Scatter-Gather Amplification on Secondary Queries"
+  items={[
+    {
+      label: "Targeted Single-Shard Query (16 shards)",
+      formula: "WHERE user_id = 49102 -> 1 RPC, 1 index lookup",
+      result: "~2 ms p99",
+      note: "Cluster scales linearly: doubling shards doubles capacity with constant query cost."
+    },
+    {
+      label: "Uncoordinated Scatter-Gather (16 shards, 5K QPS)",
+      formula: "5,000 QPS * 16 shards = 80,000 internal queries/s",
+      result: "16x QPS & tail amplification",
+      note: "Adding more shards makes scatter-gather *worse*, not faster; solve with lookup indexes or Elasticsearch."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="cross-shard-pain" title="The Hard Parts: Cross-Shard Joins, Transactions, and Rebalancing" eyebrow="04 · Operational Reality">
+
+Splitting a database exposes three hard distributed-systems problems that interviewers expect you to address head-on:
+
+1. **Secondary Attribute Lookups (`email` when sharded by `user_id`):** Maintain a lightweight **global lookup table** (`email -> (user_id, shard_id)`) or replicate non-transactional search attributes asynchronously via **CDC -> Elasticsearch**.
+2. **Cross-Shard Joins & Co-location:** Co-locate tightly coupled child entities under the parent's shard key (`users`, `orders`, and `order_items` all sharded by `user_id`) so "get user's recent orders" runs as a local single-shard join. If a query spans users (e.g., global analytics), run it asynchronously in a separate OLAP warehouse (ClickHouse / BigQuery).
+3. **Cross-Shard Transactions:** Avoid distributed **Two-Phase Commit (2PC)** on high-QPS user paths—2PC locks rows across network RTTs and blocks if the coordinator crashes. Prefer **single-shard ACID** combined with the **Transactional Outbox + Saga pattern** (idempotent forward steps and compensating rollback events) when workflows span shards (e.g., `Account A` debit -> `Account B` credit).
+
+<Callout tone="warn" title="Distributed ID Generation on Shards">
+Never rely on local `SERIAL` / `AUTO_INCREMENT` sequences across independent shards—two shards will issue colliding `id = 1001`. Generate IDs using **Snowflake 64-bit IDs** (41-bit timestamp + 10-bit worker/shard ID + 12-bit sequence) or **UUIDv7** so keys stay globally unique *and* monotonically time-ordered for healthy B-tree page appends.
+</Callout>
+
+</Section>
+
+<Section id="rebalancing-and-followups" title="Zero-Downtime Resharding & Follow-Ups" eyebrow="05 · Scaling Beyond Initial Shards">
+
+Live resharding without taking the site offline follows a battle-tested **4-step expand-and-cutover** choreography:
+1. **Provision & Dual-Write / CDC:** Spin up target shard(s) and stream ongoing mutations from the source shard via WAL/CDC (or application dual-write) into a staging buffer.
+2. **Consistent Snapshot Backfill:** Copy historical rows for the migrating virtual shard range using a non-blocking snapshot without locking live writes.
+3. **Shadow Verification:** Run background checksum comparisons (`count` + row digests) while replaying CDC tail lag down to `<100 ms`.
+4. **Brief Write Pause & Atomic Cutover:** Pause writes for the migrating logical shard for `<1 second`, drain final WAL events, flip the routing directory pointer atomically, and delete the old rows lazily after a safety soak window.
+
+<FollowUps
+  items={[
+    {
+      question: "You sharded a messaging app by `conversation_id`, and now users ask to search across *all* their messages regardless of conversation. How do you serve this?",
+      signal: "Recognizes that querying by `user_id` across `conversation_id` shards causes N-way scatter-gather; keeps `messages` sharded by `conversation_id` for primary chat reads/writes and streams messages via CDC/Kafka into an Elasticsearch index partitioned by `user_id` (or `workspace_id`).",
+      redFlag: "Suggests querying all 64 Postgres shards in parallel on every search keystroke."
+    },
+    {
+      question: "What happens if your routing directory cache serves stale shard mappings right after a logical shard finishes migrating?",
+      signal: "Uses epoch/fencing versions on every shard route response: the old source shard rejects writes for migrated ranges with a `MOVED` / `WRONG_SHARD` error after cutover, forcing the client/router to refresh its routing map immediately.",
+      redFlag: "Allows the old shard to silently keep accepting writes after cutover, causing split-brain data loss."
+    }
+  ]}
+/>
+
+</Section>
