@@ -1,0 +1,175 @@
+---
+id: "system-design/in-a-hurry/core-concepts"
+subtitle: "First-principles distributed systems mechanics: latency physics, CAP and PACELC, consistent hashing, quorum replication, B-Tree vs. LSM storage, and transport protocols."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+sections:
+  - id: "latency-and-scale-physics"
+    title: "Latency Hierarchies and Throughput Envelopes"
+    eyebrow: "01 · Physics"
+  - id: "consistency-and-cap"
+    title: "CAP, PACELC, and Practical Consistency Models"
+    eyebrow: "02 · Correctness"
+    checkpoint:
+      prompt: "A bank ledger requires every balance transfer to reflect all prior committed transfers immediately, even during a cross-datacenter network partition. Under CAP/PACELC, what must the system sacrifice?"
+      options:
+        - "Durability on local SSDs during normal operation."
+        - "Write/read availability on the minority side of the partition (CP), plus higher normal-case write latency for consensus."
+        - "All secondary indexing capability on the database."
+        - "Encryption in transit between nodes."
+      correctIndex: 1
+      explanation: "Choosing linearizable consistency under a network partition (CP) forces the minority partition to reject conflicting operations rather than serve stale or divergent state, and PACELC reminds us that even without partitions, strong consistency trades away write latency."
+  - id: "partitioning-and-consistent-hashing"
+    title: "Sharding, Consistent Hashing, and Hot Keys"
+    eyebrow: "03 · Scale-Out"
+  - id: "replication-and-quorums"
+    title: "Replication Topologies and Quorum Math"
+    eyebrow: "04 · Durability"
+  - id: "storage-engine-internals"
+    title: "B-Trees vs. LSM-Trees and Index Design"
+    eyebrow: "05 · Storage"
+    checkpoint:
+      prompt: "Your time-series telemetry service ingests 400,000 append-only metric events per second and rarely updates old rows. Why does an LSM-Tree engine (e.g., RocksDB/Cassandra) generally outperform a traditional B-Tree here?"
+      options:
+        - "LSM-Trees eliminate all disk I/O by keeping every historical metric permanently in L1 CPU cache."
+        - "LSM-Trees convert random disk writes into sequential memtable flushes and SSTable appends, trading background compaction and slightly heavier point reads for high write throughput."
+        - "LSM-Trees support multi-table distributed joins in constant time."
+        - "B-Trees cannot persist data across process restarts."
+      correctIndex: 1
+      explanation: "B-Trees update fixed-size pages in place, causing random I/O and write amplification under heavy unclustered writes. LSM-Trees buffer writes sequentially in memory and flush sorted SSTables, maximizing append throughput."
+  - id: "networking-and-protocols"
+    title: "L4 vs. L7 Load Balancing and Transport Choices"
+    eyebrow: "06 · Transport"
+levelExpectations:
+  mid:
+    - "Knows rough order-of-magnitude latency differences between RAM, SSD, intra-AZ RPC, and cross-region hops."
+    - "Understands basic hash vs. range sharding and why read replicas introduce replication lag."
+  senior:
+    - "Applies consistent hashing with virtual nodes and key salting to solve rebalancing and hot-partition skew."
+    - "Distinguishes linearizability, read-your-writes, and eventual consistency, and selects quorum sizes deliberately."
+    - "Explains B-Tree vs. LSM tradeoffs and composite index column ordering."
+  staff:
+    - "Quantifies tail-latency amplification across fan-out RPCs and multi-hop consensus paths."
+    - "Reasons about split-brain fencing, compaction I/O spikes, and cross-region PACELC latency floors."
+---
+
+<Section id="latency-and-scale-physics" title="Latency Hierarchies and Throughput Envelopes" eyebrow="01 · Physics">
+
+Every architecture decision ultimately bows to hardware physics. You do not need to memorize microsecond spreadsheets, but you must feel the **100x–1,000x orders of magnitude** separating memory, local NVMe storage, datacenter networks, and continental fiber.
+
+<BackOfEnvelope
+  title="Hardware & Network Latency Anchors"
+  items={[
+    {
+      label: "Main Memory (RAM) Lookup",
+      formula: "~100 ns random access",
+      result: "Sub-millisecond (~0.1–0.5 ms over local RPC)",
+      note: "Redis and Memcached live here; a single Redis node routinely sustains ~100K+ simple ops/sec."
+    },
+    {
+      label: "NVMe SSD Random Read (4 KB)",
+      formula: "~100 us per page",
+      result: "~1,000x slower than RAM",
+      note: "Fast enough for indexed DB point lookups, but full table scans still destroy p99 latency."
+    },
+    {
+      label: "Intra-AZ vs. Cross-Region RTT",
+      formula: "0.5 ms (same AZ) vs. 40–80 ms (US coast-to-coast)",
+      result: "~100x network penalty across regions",
+      note: "Speed of light in fiber sets a hard floor; synchronous cross-region writes cost 50–150 ms per round trip."
+    },
+    {
+      label: "Single Relational Node Envelope",
+      formula: "Indexed OLTP workload",
+      result: "~10K writes/s | ~50K reads/s",
+      note: "One well-indexed Postgres node carries far more load than most candidates assume before sharding is needed."
+    }
+  ]}
+/>
+
+Watch out for **fan-out tail amplification**: if one user request fans out synchronously to 20 backend shards and each shard has a 1% chance of taking 200 ms, the probability that at least one shard stalls (`1 - 0.99^20`) jumps to ~18%. Keeping fan-out bounded or using hedged/async patterns protects `p99`.
+
+</Section>
+
+<Section id="consistency-and-cap" title="CAP, PACELC, and Practical Consistency Models" eyebrow="02 · Correctness">
+
+In interviews, **CAP** is frequently misquoted as "pick two of three." In reality, network partitions (**P**) are physical facts—you cannot opt out of switches dropping packets. When a partition occurs, a distributed store chooses between refusing potentially stale/divergent operations (**CP**, Consistency) or continuing to serve requests with risk of divergence (**AP**, Availability).
+
+More useful in real architecture discussions is **PACELC**: *if there is a Partition (P), trade Availability (A) vs. Consistency (C); **Else (E)** during normal healthy operation, trade **Latency (L)** vs. **Consistency (C)**.* Synchronous multi-node replication guarantees linearizable reads, but every write pays the network round-trip latency of waiting for replicas.
+
+In practice, frame your choice using concrete user-visible consistency guarantees:
+- **Linearizability (Strong):** Once a write commits, every subsequent read from any client sees it. Mandatory for inventory counts, bank balances, and distributed lock leases.
+- **Read-Your-Own-Writes:** A user who posts a comment immediately sees their own comment, even if followers see it 500 ms later. Often solved cheaply by routing the author's reads to the primary (or pinning a session version token) for a short window.
+- **Eventual Consistency:** Replicas converge once writes stop. Ideal for view counters, search indexes, and social follower counts where brief staleness is invisible.
+
+</Section>
+
+<Section id="partitioning-and-consistent-hashing" title="Sharding, Consistent Hashing, and Hot Keys" eyebrow="03 · Scale-Out">
+
+When data volume or write QPS outgrows a single machine, you partition (**shard**) data across nodes.
+
+- **Range Partitioning:** Splits keys by ordered intervals (e.g., `A–F`, `G–M`, or time buckets). Supports fast range scans (`created_at BETWEEN t1 AND t2`), but risks severe **write hot-spotting** if all new records land on the latest time shard.
+- **Hash Partitioning:** Applies `hash(key) % N` to spread writes uniformly, sacrificing range scans across shards. However, naive modulo hashing breaks when `N` changes: adding or removing one node remaps nearly `(N-1)/N` of all keys, triggering massive cache misses or data shuffling.
+
+**Consistent Hashing** solves remapping by placing both nodes and keys onto a circular hash ring (`0` to `2^32 - 1`). Each key maps clockwise to the first node on the ring. Adding or removing a node moves only `~K/N` keys (its immediate neighbor slice). Production rings (Dynamo, Cassandra, Memcached clients) assign **100–200 virtual nodes (vnodes)** per physical machine so hash segments distribute evenly and replacement traffic spreads across the whole cluster rather than slamming one neighbor.
+
+<Callout tone="warn" title="Consistent Hashing Does Not Cure Hot Keys">
+If 30% of all traffic hits a single viral `post_id`, vnodes still route all 30% to whichever node owns that key. To fix hot-key skew, apply **key salting** (append a random suffix `0..k-1` across `k` shards for writes/reads, or scatter-gather), **local in-process L1 caching** for hot reads, or **request coalescing** (`singleflight`).
+</Callout>
+
+</Section>
+
+<Section id="replication-and-quorums" title="Replication Topologies and Quorum Math" eyebrow="04 · Durability">
+
+Partitioning scales capacity; **replication** buys durability, read throughput, and geographic proximity.
+
+<TradeoffTable
+  headers={["Topology", "How Writes Flow", "Strengths", "Core Failure / Tradeoff"]}
+  rows={[
+    ["Single-Leader (Primary-Replica)", "All writes hit one leader; replicated async or sync to followers.", "Simple conflict-free writes; scales read-heavy workloads via read replicas.", "Async replicas lag (stale reads); leader failover risks losing unshipped async writes or split-brain."],
+    ["Multi-Leader", "Multiple regional leaders accept writes locally and sync async across regions.", "Low local write latency across continents; survives single-region outage.", "Concurrent edits to the same key create write-write conflicts requiring LWW, CRDTs, or app merge."],
+    ["Leaderless (Dynamo-Style)", "Client sends writes/reads to N replicas in parallel using quorums.", "No single leader bottleneck; high write availability under node churn.", "Requires strict quorum overlap (W + R > N) and read-repair/anti-entropy; no cross-key ACID."]
+  ]}
+/>
+
+For leaderless quorums with `N` replicas, write quorum `W`, and read quorum `R`, ensuring **`W + R > N`** guarantees that at least one node in the read set holds the latest acknowledged write (for example, `N = 3, W = 2, R = 2`). Always guard leader failover against **split-brain** using monotonically increasing **fencing tokens** or epoch numbers so a zombie former leader cannot overwrite newer commits.
+
+</Section>
+
+<Section id="storage-engine-internals" title="B-Trees vs. LSM-Trees and Index Design" eyebrow="05 · Storage">
+
+Understanding how storage engines lay bytes onto disk turns "pick a database" from a guess into an engineering argument:
+
+- **B-Trees (PostgreSQL, MySQL InnoDB):** Store sorted data in fixed `4–16 KB` pages modified in place with a write-ahead log (WAL). Excellent for **predictable point and range reads** (`O(log N)` page hops), but random inserts split pages and trigger higher write amplification.
+- **LSM-Trees (RocksDB, Cassandra, ScyllaDB):** Buffer writes in an in-memory sorted structure (MemTable + WAL) and flush sequentially to immutable disk files (SSTables), merging them asynchronously via compaction. Unmatched for **high-throughput writes**, while point reads must check the MemTable plus multiple SSTable levels (accelerated by **Bloom filters**) and compaction can cause periodic tail-latency spikes.
+
+When designing relational indexes, follow the **equality-first, range-last** rule on composite indexes: an index on `(tenant_id, status, created_at)` serves `WHERE tenant_id = ? AND status = ? ORDER BY created_at DESC` cleanly, whereas putting `created_at` first prevents efficient filtering on `tenant_id` and `status`. Adding frequently projected columns via `INCLUDE` creates a **covering index** that answers queries straight from the index without extra heap fetches.
+
+</Section>
+
+<Section id="networking-and-protocols" title="L4 vs. L7 Load Balancing and Transport Choices" eyebrow="06 · Transport">
+
+At the network edge, know which layer makes routing decisions:
+- **L4 Load Balancers (TCP/UDP):** Route packets using IP + port without inspecting payloads or terminating TLS. Ultra-fast (`millions of PPS`), ideal for raw throughput front-ends and WebSocket connection distribution.
+- **L7 Load Balancers / API Gateways (HTTP/gRPC):** Terminate TLS, parse headers, paths, and JWTs, enforce per-user rate limits, and route `/v1/search` differently from `/v1/checkout`.
+
+Choose application transport deliberately: **HTTP/1.1** suffers connection-count limits; **HTTP/2** multiplexes streams over one TCP connection (ideal for gRPC internal meshes, though vulnerable to TCP packet-loss head-of-line blocking); **HTTP/3 (QUIC)** runs over UDP to fix TCP head-of-line stalls on flaky mobile networks. For server-to-client push, use **Server-Sent Events (SSE)** for unidirectional streams (LLM token streaming, live scoreboards) and **WebSockets** only when low-latency bidirectional frames (chat, multiplayer, collaborative cursors) are required.
+
+<FollowUps
+  title="Core Concept Checks Interviewers Love to Probe"
+  items={[
+    {
+      question: "Your primary Postgres read replica is lagging by 3 seconds during a traffic spike. How do you prevent a user from thinking their profile update disappeared?",
+      signal: "Routes reads for the mutating user to the primary for a short TTL window, or passes a causal LSN/version token so replicas wait/fallback until caught up.",
+      redFlag: "Claims 'Postgres read replicas are always synchronously consistent by default.'"
+    },
+    {
+      question: "Why does adding an index speed up SELECTs but hurt INSERT/UPDATE throughput?",
+      signal: "Explains that every write must maintain each secondary B-Tree/LSM structure alongside the base table, increasing write amplification and lock/page maintenance.",
+      redFlag: "Suggests indexing every column on a write-heavy table 'just in case.'"
+    }
+  ]}
+/>
+
+</Section>

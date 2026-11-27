@@ -1,0 +1,139 @@
+---
+id: "code/two-pointers/two-sum"
+subtitle: "Exploit non-decreasing order with opposite-end pointers to locate a target pair in O(N) time and O(1) extra space—zero hash table required."
+readingMinutes: 16
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/two-sum"
+sections:
+  - id: "pattern-recognition"
+    eyebrow: "01 · Pattern Recognition"
+    title: "Pattern Recognition & Brute-Force Baseline"
+    simPresetId: "classic"
+  - id: "invariant-transition"
+    eyebrow: "02 · Core Invariant"
+    title: "Core Invariant & State Transition"
+    simPresetId: "inner"
+    checkpoint:
+      prompt: "When `nums` is already sorted ascending, why do converging pointers beat a hash-map solution in an interview?"
+      options:
+        - "Converging pointers achieve O(log N) time whereas a hash map is O(N)."
+        - "Both run in O(N) time, but converging pointers cut extra space from O(N) down to O(1) with better cache locality."
+        - "A hash map cannot handle negative numbers or duplicate values."
+        - "Converging pointers work even if the array is unsorted."
+      correctIndex: 1
+      explanation: "Hash-map Two Sum allocates O(N) heap memory and suffers pointer-chasing cache misses. When input is sorted, two pointers keep O(N) worst-case time while dropping auxiliary space to O(1) with linear sequential memory access."
+  - id: "trace-complexity"
+    eyebrow: "03 · Trace & Proof"
+    title: "Step-by-Step Trace & Complexity Proof"
+    simPresetId: "negatives"
+  - id: "edge-cases"
+    eyebrow: "04 · Edge Cases"
+    title: "Edge Cases, Variants & Follow-Ups"
+    simPresetId: "miss"
+    checkpoint:
+      prompt: "Suppose `nums = [1, 3, 3, 7]` and `target = 6`. Why does the converging pointer algorithm return `[1, 2]` instead of skipping the duplicate `3`?"
+      options:
+        - "Because `while (left < right)` stops when `left` and `right` point to distinct indices (`1` and `2`), even though `nums[1] === nums[2]`."
+        - "Because the algorithm explicitly deduplicates values."
+        - "Because `right` always moves before `left`."
+        - "Because `3` appears an even number of times."
+      correctIndex: 0
+      explanation: "Converging pointers check distinct indices (`left < right`). At `left = 0, right = 3`, `1 + 7 = 8 > 6` -> `right = 2`. At `left = 0, right = 2`, `1 + 3 = 4 < 6` -> `left = 1`. At `left = 1, right = 2`, `3 + 3 = 6 === target`, returning `[1, 2]` cleanly."
+levelExpectations:
+  mid:
+    - "Distinguishes unsorted Two Sum (hash map, O(N) space) from sorted Two Sum (two pointers, O(1) space) immediately."
+    - "Writes the `while (left < right)` loop cleanly and checks whether the prompt expects 0-based indices, 1-based indices, or a boolean."
+  senior:
+    - "Proves why each `L++` or `R--` safely eliminates an entire row or column of the pair matrix without missing any valid pair."
+    - "Handles overflow-safe comparison (`nums[L] === target - nums[R]`), duplicate values at distinct indices, and multiple-pair variants."
+  staff:
+    - "Adapts the sorted two-pointer sweep to two separate sorted streams, closest-pair (`|sum - target|`), and external-memory datasets."
+---
+
+<Section id="pattern-recognition" eyebrow="01 · Pattern Recognition" title="Pattern Recognition & Brute-Force Baseline">
+
+In classic unsorted Two Sum, the brute-force double loop takes **O(N²) time** and **O(1) space**, and the standard optimization trades memory for speed by inserting complements into an **O(N)-space** hash map.
+
+In **Two Sum (Sorted)**, the problem hands you a decisive structural advantage: `nums` is already sorted in non-decreasing order (`nums[0] <= nums[1] <= ... <= nums[N - 1]`). Running a hash map here still passes in O(N) time, **but throws away the O(1)-space optimal solution**—and interviewers use this exact warm-up at companies like Meta and Google to test whether you recognize sorted-input invariants instead of reflexively allocating a hash table.
+
+Before writing a single line, confirm two interface details with your interviewer:
+1. **Return shape**: Does the caller expect **0-based indices** `[left, right]` (our sandbox convention, returning `[]` when no pair exists), **1-based indices** (LeetCode 167), or just a **boolean**?
+2. **Existence guarantee**: Is a unique solution guaranteed, or could the array have zero valid pairs or multiple valid pairs?
+
+Clarifying these takes ten seconds and prevents off-by-one or empty-return surprises during testing.
+
+</Section>
+
+<Section id="invariant-transition" eyebrow="02 · Core Invariant" title="Core Invariant & State Transition">
+
+Initialize two converging pointers at opposite ends of `nums`: `left = 0` (the smallest value) and `right = nums.length - 1` (the largest value).
+
+State the **loop invariant**: *every valid pair `(i, j)` with `i < j` whose sum could equal `target` lies inside the closed index window `[left .. right]`.*
+
+At each iteration while `left < right`, compute `curr = nums[left] + nums[right]` and inspect three mutually exclusive cases:
+
+- **`curr === target`**: We found two distinct indices (`left < right`) summing to `target`. Return `[left, right]`.
+- **`curr < target`**: Because `nums` is non-decreasing, `nums[right]` is the **largest** partner remaining for `left`. Therefore, for every `k` with `left < k <= right`, `nums[left] + nums[k] <= nums[left] + nums[right] < target`. Index `left` cannot participate in *any* valid pair inside `[left .. right]`. Advancing `left += 1` preserves the invariant over `[left + 1 .. right]`.
+- **`curr > target`**: Symmetrically, `nums[left]` is the **smallest** partner remaining for `right`. For every `k` with `left <= k < right`, `nums[k] + nums[right] >= nums[left] + nums[right] > target`. Index `right` cannot participate in any valid pair inside `[left .. right]`. Retreating `right -= 1` preserves the invariant over `[left .. right - 1]`.
+
+<Callout tone="interview" title="Why binary search is a suboptimal detour">
+Some candidates iterate `i` from `0` to `N - 2` and run binary search for `target - nums[i]` in `[i + 1 .. N - 1]`. While binary search achieves O(1) space, **it runs in O(N log N) time**—paying an unnecessary `log N` factor and risking binary-search boundary bugs. Converging two pointers achieve **O(N) time** and **O(1) space** simultaneously.
+</Callout>
+
+</Section>
+
+<Section id="trace-complexity" eyebrow="03 · Trace & Proof" title="Step-by-Step Trace & Complexity Proof">
+
+Walk through two concrete traces to verify both positive and negative inputs:
+
+**Trace 1 — Inner convergence:** `nums = [1, 3, 4, 6, 8, 11, 14]`, `target = 14`:
+1. `L = 0 (1), R = 6 (14)`: `1 + 14 = 15 > 14` -> too large, retreat `R -> 5`.
+2. `L = 0 (1), R = 5 (11)`: `1 + 11 = 12 < 14` -> too small, advance `L -> 1`.
+3. `L = 1 (3), R = 5 (11)`: `3 + 11 = 14 === 14` -> match! Return **`[1, 5]`**.
+
+**Trace 2 — Negatives and mixed signs:** `nums = [-5, -2, 0, 3, 6, 10]`, `target = 4`:
+1. `L = 0 (-5), R = 5 (10)`: `-5 + 10 = 5 > 4` -> retreat `R -> 4`.
+2. `L = 0 (-5), R = 4 (6)`: `-5 + 6 = 1 < 4` -> advance `L -> 1`.
+3. `L = 1 (-2), R = 4 (6)`: `-2 + 6 = 4 === 4` -> match! Return **`[1, 4]`**.
+
+Why is worst-case time strictly **O(N)**? Define the potential function `Φ = right - left`. Initially `Φ = N - 1`. Every non-returning iteration moves either `left` up by `1` or `right` down by `1`, so `Φ` decreases by `1` on every step until `Φ === 0` (`left === right`). Thus the loop performs at most `N - 1` iterations, each doing O(1) arithmetic with O(1) scalar variables.
+
+</Section>
+
+<Section id="edge-cases" eyebrow="04 · Edge Cases" title="Edge Cases, Variants & Follow-Ups">
+
+Verify these boundary conditions before finalizing your implementation:
+
+- **Empty or single-element array (`[]`, `[5]`)**: `left < right` evaluates to `false` before the first iteration and returns `[]` with zero out-of-bounds accesses.
+- **No valid pair (`[1, 2, 4, 9], target = 8`)**: Pointers collide cleanly when `left === right`, exiting the loop and returning `[]`.
+- **Self-pairing guard (`left < right`)**: Never write `left <= right`. Otherwise `nums = [4], target = 8` would evaluate `nums[0] + nums[0] === 8` and illegally return `[0, 0]`.
+- **Duplicate values (`[1, 3, 3, 7], target = 6`)**: Valid when indices differ—`L = 1, R = 2` returns `[1, 2]`.
+- **32-bit integer overflow**: In C++, Java, or Go, `nums[left] + nums[right]` can overflow `INT_MAX`. Compare `nums[left] < target - nums[right]` (or promote to 64-bit integers) if values can reach `10^9`.
+
+<TradeoffTable
+  headers={["Approach", "Time", "Extra Space", "Notes"]}
+  rows={[
+    ["Brute Force", "O(N²)", "O(1)", "Checks every pair; ignores sorted order."],
+    ["Hash Map", "O(N)", "O(N)", "Ideal for unsorted input; wastes O(N) heap memory when input is sorted."],
+    ["Fix i + Binary Search", "O(N log N)", "O(1)", "Suboptimal log N factor compared to converging pointers."],
+    ["Converging Two Pointers", "O(N)", "O(1)", "Optimal in both time and space on sorted arrays."]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "How do you find the pair whose sum is CLOSEST to target (Two Sum Closest)?",
+      signal: "Keep the exact same L = 0, R = N - 1 sweep! Track `bestDiff = Infinity` and update `bestPair` whenever `Math.abs(sum - target) < bestDiff`. Still move L++ when sum < target and R-- when sum > target, returning early only on exact match.",
+      redFlag: "Assuming you need to check adjacent elements separately or fall back to binary search when no exact sum exists."
+    },
+    {
+      question: "What if you have TWO separate sorted arrays A and B and want a in A, b in B with a + b === target?",
+      signal: "Place L = 0 at the start of A and R = B.length - 1 at the end of B. Advance L++ if A[L] + B[R] < target and retreat R-- if > target, solving it in O(|A| + |B|) time and O(1) space.",
+      redFlag: "Merging A and B into a new O(|A| + |B|) array before searching."
+    }
+  ]}
+/>
+
+</Section>

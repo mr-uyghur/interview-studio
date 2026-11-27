@@ -1,0 +1,168 @@
+---
+id: "system-design/in-a-hurry/delivery"
+subtitle: "A 45-minute execution playbook for driving the room: crisp requirements scoping, clean API contracts, working high-level diagrams, and Bad-to-Great deep dives."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+sections:
+  - id: "time-budget-choreography"
+    title: "The 45-Minute Time Budget"
+    eyebrow: "01 · Pacing"
+  - id: "requirements-and-math"
+    title: "Locking Functional Scope and Constraints Fast"
+    eyebrow: "02 · Scoping"
+    checkpoint:
+      prompt: "When designing a global file-sync service like Dropbox, which back-of-the-envelope calculation actually changes your architecture most?"
+      options:
+        - "Computing the exact number of JSON bytes in user profile settings."
+        - "Estimating peak upload/download egress bandwidth and total multi-year blob storage to justify chunking, presigned S3 URLs, and CDN offload."
+        - "Calculating how many CPU cycles bcrypt takes per login request."
+        - "Estimating the exact size of the CSS bundle served to the web client."
+      correctIndex: 1
+      explanation: "Egress bandwidth (Gbps) and petabyte-scale blob growth prove immediately why binary chunks cannot stream through application servers and must use direct presigned object storage + delta sync."
+  - id: "entities-and-apis"
+    title: "Core Entities and Clean API Contracts"
+    eyebrow: "03 · Contracts"
+  - id: "hld-and-deep-dives"
+    title: "From Working HLD to Bad → Good → Great Deep Dives"
+    eyebrow: "04 · Depth"
+  - id: "steering-and-recovery"
+    title: "Steering the Interviewer and Recovering Under Pressure"
+    eyebrow: "05 · Room Dynamics"
+    checkpoint:
+      prompt: "At minute 28, you notice your initial single-leader database design creates a race condition when two users claim the last item simultaneously. What is the best move?"
+      options:
+        - "Quietly hope the interviewer does not notice and move on to analytics logging."
+        - "Erase the entire HLD and restart the requirements section from scratch."
+        - "Name the race condition explicitly, walk through why naive read-then-write fails, and evolve it to atomic CAS or distributed leases."
+        - "Tell the interviewer that eventual consistency solves double-booking automatically."
+      correctIndex: 2
+      explanation: "Spotting a flaw in your own HLD and upgrading it cleanly through Bad → Good → Great is one of the strongest Senior/Staff signals you can show."
+levelExpectations:
+  mid:
+    - "Follows the five-phase structure without getting stuck in requirements past minute 10."
+    - "Defines clean core entities and HTTP/RPC endpoints before drawing boxes."
+    - "Completes a connected end-to-end high-level design covering write and read paths."
+  senior:
+    - "Finishes HLD by ~minute 22 so nearly half the interview is dedicated to 2–3 rigorous deep dives."
+    - "Uses Bad → Good → Great framing to justify every complexity increase quantitatively."
+    - "Includes idempotency keys, auth derivation, cursor pagination, and failure handling naturally."
+  staff:
+    - "Treats the interviewer as a peer reviewer, running brief alignment checkpoints before each pivot."
+    - "Identifies cross-cutting invariants (backpressure, blast radius, consistency boundaries) before being asked."
+    - "Adapts gracefully when the interviewer injects a mid-round constraint change without losing structure."
+---
+
+<Section id="time-budget-choreography" title="The 45-Minute Time Budget" eyebrow="01 · Pacing">
+
+In a 45-minute interview (often 38–40 minutes of design after introductions), **time allocation is strategy**. Almost every strong candidate reaches a solid high-level architecture; differentiation happens in the second half of the hour when you dissect real bottlenecks, failure modes, and scale limits.
+
+<TradeoffTable
+  headers={["Phase", "Target Window", "Primary Deliverable", "Exit Gate Before Moving On"]}
+  rows={[
+    ["1. Requirements & Math", "0:00 – 5:00", "3–4 functional flows, 3–4 non-functional constraints, and 2–3 architecture-shaping numbers.", "Interviewer confirms MVP scope and priority constraints."],
+    ["2. Entities & APIs", "5:00 – 12:00", "Core data entities (nouns) and typed REST/gRPC/WebSocket endpoints.", "Every functional flow maps cleanly to an endpoint and primary key."],
+    ["3. High-Level Design", "12:00 – 22:00", "Simple, working end-to-end write path and read path.", "Happy path works cleanly end-to-end without premature optimization."],
+    ["4. Deep Dives", "22:00 – 40:00", "2–3 deep dives evolving bottlenecks Bad → Good → Great.", "Key race conditions, hot keys, or fan-out limits are quantitatively resolved."],
+    ["5. Wrap-Up & Failures", "40:00 – 45:00", "Observability, backpressure, dead-letter handling, multi-region resilience.", "Summary of remaining tradeoffs and operational risks."]
+  ]}
+/>
+
+Guard minute 22 like a deadline. If you are still polishing API field names at minute 18, compress the rest of setup and get an end-to-end flow onto the canvas immediately.
+
+</Section>
+
+<Section id="requirements-and-math" title="Locking Functional Scope and Constraints Fast" eyebrow="02 · Scoping">
+
+Start by separating what the system **does** (functional) from how the system **behaves under stress** (non-functional). Keep functional scope ruthlessly focused on the core loop—typically three or four bullets—and explicitly state what you are cutting out of scope (admin dashboards, billing, spam moderation) unless the interviewer wants them.
+
+Then lock four non-functional axes that dictate architecture:
+- **Scale & Shape:** DAU, average vs. peak QPS, and read-to-write ratio (100:1 read-heavy vs. 1:1 chat vs. write-heavy telemetry).
+- **Consistency vs. Availability:** Can a timeline lag by 2 seconds (eventual consistency), or must double-spending and double-booking be impossible (strong consistency / serializability)?
+- **Latency SLA:** Interactive page loads (`p99 < 200 ms`), real-time push (`< 100 ms`), or async background jobs (seconds to minutes).
+- **Durability & Retention:** Can recent metrics be dropped on crash, or is every financial/order event legally durable?
+
+Only run back-of-the-envelope math that **forces a fork in your design**.
+
+<BackOfEnvelope
+  title="Example: Scoping a High-Traffic Image Platform (e.g., Instagram)"
+  items={[
+    {
+      label: "Daily Uploads",
+      formula: "100M DAU * 0.2 uploads/day / 10^5 s",
+      result: "~200 writes/s avg (~600 peak)",
+      note: "Low metadata write QPS; single primary cluster handles metadata easily, so sharding writes is not bottleneck #1."
+    },
+    {
+      label: "Daily Media Storage",
+      formula: "20M photos/day * 1.5 MB * 365 * 5 yrs",
+      result: "~55 PB over 5 years",
+      note: "Forces object storage (S3) + presigned uploads; never store blobs in SQL or app servers."
+    },
+    {
+      label: "Feed Read Egress",
+      formula: "100M DAU * 20 feed views * 5 photos * 200 KB / 10^5 s",
+      result: "~20 GB/s (~160 Gbps)",
+      note: "Proves CDN edge caching is mandatory; origin cannot serve raw media bandwidth."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="entities-and-apis" title="Core Entities and Clean API Contracts" eyebrow="03 · Contracts">
+
+Before drawing servers, spend five minutes naming your **Core Entities** (just the nouns and primary relationships: `User`, `Post`, `Follow`, `FeedItem`) and your **System API**. Listing entities first prevents inventing invisible tables halfway through the deep dive.
+
+When sketching APIs, aim for crispness and production realism:
+- **Derive identity from auth context:** Write `POST /v1/bookings` with an `Authorization` bearer token—never pass `userId` in the request body as an unverified trust field.
+- **Include idempotency on mutations:** For payments, bookings, or retries over flaky mobile networks, specify an `Idempotency-Key` header so duplicate client retries do not double-charge or double-create.
+- **Specify pagination style:** Default to **cursor-based pagination** (`?cursor=opaque_token&limit=20`) over offset (`OFFSET 10000`) for feeds and timelines so inserts do not shift pages or cause `O(N)` DB scans.
+- **Pick the right transport early:** REST/JSON for standard CRUD, gRPC/Protobuf for low-latency internal service meshes, WebSockets or SSE when the server must push updates without polling.
+
+<Callout tone="interview" title="Make the API Earn Its Keep">
+Do not waste four minutes writing out full JSON schemas for every field. Write the method, path, key request parameters, and response shape—then move straight to the diagram.
+</Callout>
+
+</Section>
+
+<Section id="hld-and-deep-dives" title="From Working HLD to Bad → Good → Great Deep Dives" eyebrow="04 · Depth">
+
+Treat your **High-Level Design (minutes 12–22)** as a clean, working baseline—not the finished fortress. Trace one write flow and one read flow end-to-end using numbered steps (`1 → 2 → 3`) so the interviewer can verify correctness immediately.
+
+Once the happy path stands, transition deliberately into **Deep Dives (minutes 22–40)**. The highest-signal way to structure every deep dive is the **Bad → Good → Great** progression:
+
+1. **Name the failure mode:** *"Right now, if 20,000 users click 'Reserve Seat' in the same second, our read-then-write SQL query allows double-booking."*
+2. **Bad (Naive Baseline):** State why naive application-level checks or simple caching break (race window between `SELECT` and `UPDATE`, or cache inconsistency).
+3. **Good (First Solid Fix):** Introduce a workable mechanism and expose its residual limitation (e.g., pessimistic `SELECT ... FOR UPDATE` works at moderate load, but holds DB row locks across slow payment steps and exhausts connection pools).
+4. **Great (Production Grade):** Present the high-scale solution and explain its operational boundary (e.g., short-TTL Redis/DB lease hold with fencing token or atomic conditional state update `WHERE status = 'AVAILABLE'`, paired with an async expiry sweeper and payment webhook idempotency).
+
+<FollowUps
+  title="Phrases That Unlock Senior & Staff Signal in Deep Dives"
+  items={[
+    {
+      question: "Where should I start my first deep dive?",
+      signal: "Nominates the riskiest bottleneck explicitly: 'The toughest constraint here is write contention on hot keys—let's tackle that first, then read fan-out.'",
+      redFlag: "Waits passively for the interviewer to pick a box, or dives into login/email verification first."
+    },
+    {
+      question: "How much detail is enough on a single deep dive?",
+      signal: "Reaches concrete state transitions, failure recovery (what if the worker crashes mid-step?), and bounding limits (queue depth, TTL, partition key).",
+      redFlag: "Stops at 'we add Redis' without specifying key structure, TTL, eviction, or invalidation."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="steering-and-recovery" title="Steering the Interviewer and Recovering Under Pressure" eyebrow="05 · Room Dynamics">
+
+Great delivery feels like a collaborative architecture review, not a solo lecture. Use short **alignment checkpoints** every 5–8 minutes:
+- After requirements: *"Are these three core flows and the sub-200 ms read constraint the right target?"*
+- After HLD: *"This covers the baseline path. I see two big bottlenecks ahead: celebrity fan-out and cache stampedes. Which would you like to dig into first?"*
+
+When the interviewer interrupts with a hint or a counter-example (*"What if the Kafka consumer lags by 10 minutes?"*), **never fight the constraint**. Acknowledge the failure immediately, adapt on the board, and trace the blast radius: *"Good catch—if consumer lag hits 10 minutes, stale search results break user expectations. We can add lag-based autoscaling on consumer partitions, isolate priority tenants onto a dedicated topic, and expose a read-your-writes fallback to the primary store for 60 seconds."*
+
+If you fall behind on time at minute 34, **triage openly**: state the two remaining concerns, resolve the critical one in depth, and summarize the second in three crisp bullets so you finish clean rather than trailing off mid-sentence.
+
+</Section>

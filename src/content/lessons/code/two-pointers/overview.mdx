@@ -1,0 +1,183 @@
+---
+id: "code/two-pointers/overview"
+subtitle: "Turn O(N²) pair searches into O(N) single sweeps by proving when one pointer move safely discards an entire row or column of candidates."
+readingMinutes: 18
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/overview"
+sections:
+  - id: "intuition"
+    eyebrow: "01 · Core Invariant"
+    title: "Two-Pointer Intuition & Core Invariant"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "What structural property must hold before converging two pointers can safely eliminate candidates in O(1) per step?"
+      options:
+        - "The array must contain only positive integers."
+        - "Moving one pointer must monotonically increase or decrease the objective (e.g., sorted order or convex boundary)."
+        - "The array length must be a power of two."
+        - "All elements must be strictly unique."
+      correctIndex: 1
+      explanation: "Monotonicity is the engine of converging two pointers. Because nums[L] <= nums[L+1] and nums[R-1] <= nums[R], comparing nums[L] + nums[R] against target guarantees whether advancing L or retreating R safely discards an entire slice of impossible pairs."
+  - id: "two-sum-sorted"
+    eyebrow: "02 · Canonical Problem"
+    title: "Problem: Two Sum on Sorted Arrays"
+    simPresetId: "inner"
+  - id: "pair-elimination"
+    eyebrow: "03 · Geometric Proof"
+    title: "Eliminating Pairs in O(N) Time"
+    simPresetId: "negatives"
+    checkpoint:
+      prompt: "At L=0, R=5 in a sorted array, nums[0] + nums[5] < target. Which candidate pairs can we immediately eliminate without checking?"
+      options:
+        - "Only the single pair (0, 5)."
+        - "All pairs (0, k) for every k in 1..5, because nums[5] is already the largest remaining partner for index 0."
+        - "All pairs (k, 5) for every k in 0..4."
+        - "None; we must still check (0, 4) in case it is closer."
+      correctIndex: 1
+      explanation: "Since nums is non-decreasing, for any k <= 5 we have nums[0] + nums[k] <= nums[0] + nums[5] < target. Thus index 0 can never form a valid pair with anything left in [1..5]. One L++ discards (R - L) matrix cells at once."
+  - id: "variants"
+    eyebrow: "04 · Taxonomy"
+    title: "Converging vs Same-Direction Pointers"
+    simPresetId: "classic"
+  - id: "triggers-edge-cases"
+    eyebrow: "05 · Interview Checklist"
+    title: "Pattern Triggers, Tradeoffs & Edge Cases"
+    simPresetId: "miss"
+levelExpectations:
+  mid:
+    - "Recognizes sorted pair/triplet problems and replaces O(N²) nested loops or O(N) hash maps with O(1)-space converging pointers."
+    - "Uses `while left < right` cleanly without off-by-one self-pairing bugs."
+  senior:
+    - "Articulates the pair-elimination proof explicitly: why advancing L (or retreating R) never skips a valid solution."
+    - "Contrasts converging two pointers vs same-direction fast/slow vs sliding window and picks the right invariant on the first pass."
+  staff:
+    - "Handles overflow-safe comparisons in typed runtimes, duplicate-handling policies (return any vs all unique), and streaming/external-sort adaptations."
+---
+
+<Section id="intuition" eyebrow="01 · Core Invariant" title="Two-Pointer Intuition & Core Invariant">
+
+Brute force over all pairs in an array of length `N` inspects `N(N - 1) / 2` combinations, costing **O(N²)** time. It is slow for one structural reason: when a naive double loop rejects `(i, j)`, that rejection carries zero information about `(i, j - 1)` or `(i + 1, j)`. Every candidate pair has to be tested individually because the elements have no guaranteed relationship to their neighbors.
+
+Two pointers collapse quadratic search into a linear **O(N)** sweep whenever the search space has **monotonicity**. Monotonicity usually comes from one of two sources: either the input array is sorted in non-decreasing order, or the objective reacts predictably to shrinking the interval `[L, R]` (such as container width shrinking by `1` per step).
+
+Instead of scanning pairs left-to-right, we initialize two indices at opposite extremes—`L = 0` and `R = N - 1`—or walk both pointers forward in the same direction with a clear partition invariant. At every step, a single O(1) comparison determines which boundary element has zero viable partners left in the active window. That element is permanently retired, shrinking the remaining search space without backtracking.
+
+<Callout tone="interview" title="What interviewers are actually testing">
+Two pointers separate engineers who memorize templates from engineers who reason about **loop invariants**. An interviewer is listening for one clear statement: *"Because the array is sorted, advancing `L` can only increase the sum and retreating `R` can only decrease it, so each comparison rules out an entire row or column of pairs in O(1)."*
+</Callout>
+
+</Section>
+
+<Section id="two-sum-sorted" eyebrow="02 · Canonical Problem" title="Problem: Two Sum on Sorted Arrays">
+
+Consider the canonical warm-up: given a non-decreasing integer array `nums` and an integer `target`, return the 0-based indices `[left, right]` (`left < right`) of two elements whose sum equals `target`, or `[]` if no such pair exists.
+
+Why not just reach for the classic hash-map Two Sum solution? A hash map runs in O(N) expected time, **but allocates O(N) heap memory** and ignores the sorted order already present in `nums`. Converging pointers preserve O(N) worst-case time while cutting auxiliary space to **O(1)** and keeping memory accesses sequential and cache-friendly.
+
+At every iteration while `left < right`, evaluate `curr = nums[left] + nums[right]`:
+
+- **`curr === target`**: We found two distinct indices summing to `target`. Return `[left, right]` immediately.
+- **`curr < target`**: Even paired with `nums[right]`—the largest value still in play—`nums[left]` falls short of `target`. No smaller partner to the left of `right` can do any better, so `left` is dead. Advance `left += 1`.
+- **`curr > target`**: Even paired with `nums[left]`—the smallest value still in play—`nums[right]` overshoots `target`. No larger partner to the right of `left` can lower the sum, so `right` is dead. Retreat `right -= 1`.
+
+Notice that the starter workspace includes a read-only `helpers` file alongside `solution`. That sanity guard (`is_non_decreasing` / `isNonDecreasing`) encodes the algorithm's precondition explicitly: if a caller violates the sorted contract, we fail fast rather than silently returning wrong answers.
+
+</Section>
+
+<Section id="pair-elimination" eyebrow="03 · Geometric Proof" title="Eliminating Pairs in O(N) Time">
+
+To prove the algorithm never misses a valid pair, picture the **Pair Elimination Matrix**: an `N × N` grid where every valid pair `(r, c)` with `r < c` sits in the upper triangle above the main diagonal.
+
+State the loop invariant formally: *at the start of every iteration, no pair `(r, c)` outside the active submatrix `[L .. R] × [L .. R]` can sum to `target`.*
+
+1. **Initialization (`L = 0, R = N - 1`)**: The active submatrix covers the entire upper triangle, so zero valid pairs lie outside it. The invariant holds trivially.
+2. **Maintenance when `nums[L] + nums[R] < target`**: For every `k` satisfying `L < k <= R`, sorted order guarantees `nums[k] <= nums[R]`, hence:
+   `nums[L] + nums[k] <= nums[L] + nums[R] < target`.
+   Therefore, **every cell `(L, k)` in row `L`** is strictly below `target`. Incrementing `L` to `L + 1` eliminates `(R - L)` impossible pairs in a single O(1) step and preserves the invariant over `[L + 1 .. R]`.
+3. **Maintenance when `nums[L] + nums[R] > target`**: Symmetrically, for every `k` satisfying `L <= k < R`, sorted order guarantees `nums[k] >= nums[L]`, hence:
+   `nums[k] + nums[R] >= nums[L] + nums[R] > target`.
+   Therefore, **every cell `(k, R)` in column `R`** exceeds `target`. Decrementing `R` to `R - 1` eliminates `(R - L)` impossible pairs in O(1) and preserves the invariant over `[L .. R - 1]`.
+4. **Termination**: If `L` meets `R` without returning, the active submatrix `[L .. R]` contains zero valid pairs (`r < c`), and by the invariant no pair outside it could sum to `target` either—proving `[]` is exact. Because `R - L` decreases by `1` on every non-matching step, the loop runs at most `N - 1` times in **O(N) time** and **O(1) space**.
+
+Trace `[1, 3, 4, 6, 8, 11, 14]` with `target = 14` in the stepper:
+- `L = 0 (1), R = 6 (14)` -> `1 + 14 = 15 > 14` -> crosses out column `6`, `R -> 5`.
+- `L = 0 (1), R = 5 (11)` -> `1 + 11 = 12 < 14` -> crosses out row `0`, `L -> 1`.
+- `L = 1 (3), R = 5 (11)` -> `3 + 11 = 14 === 14` -> returns `[1, 5]` in just 3 comparisons out of 21 upper-triangle pairs!
+
+</Section>
+
+<Section id="variants" eyebrow="04 · Taxonomy" title="Converging vs Same-Direction Pointers">
+
+Across the 8 problems in this chapter, two pointers appear in three primary topologies—and knowing which invariant fits which problem keeps you from forcing opposite-end pointers onto an order-preserving compaction task:
+
+<TradeoffTable
+  headers={["Variant", "Pointer Initialization", "Invariant & Movement Rule", "Canonical Problems"]}
+  rows={[
+    [
+      "Converging (Opposite Ends)",
+      "L = 0, R = N - 1",
+      "Advance L or retreat R based on monotonic sum, boundary max, or shrinking width.",
+      "Two Sum (Sorted), Container With Most Water, 3-Sum, Valid Triangle Number, Trapping Rain Water"
+    ],
+    [
+      "Same-Direction (Read / Write)",
+      "write = 0, read = 0",
+      "read scans every element; write advances only when placing a kept element, preserving relative order.",
+      "Move Zeroes, Remove Duplicates from Sorted Array"
+    ],
+    [
+      "3-Way Partition (Dutch Flag)",
+      "low = 0, mid = 0, high = N - 1",
+      "mid classifies unknown [mid..high] into < pivot (swap low), == pivot (mid++), > pivot (swap high).",
+      "Sort Colors (0/1/2), 3-Way Quicksort"
+    ],
+    [
+      "Sliding Window (Subarray)",
+      "L = 0, R expands right",
+      "Expand R to include; shrink L while a contiguous subarray constraint is violated.",
+      "Longest Substring Without Repeating Characters"
+    ]
+  ]}
+/>
+
+Use this quick decision trigger: if the problem asks about **pairs, triplets, or opposite walls** where contiguity between `L` and `R` is *not* required, check converging pointers (sorting first if order isn't given and indices aren't locked). If the problem asks for **in-place compaction or partitioning** while preserving relative order, use same-direction read/write pointers.
+
+</Section>
+
+<Section id="triggers-edge-cases" eyebrow="05 · Interview Checklist" title="Pattern Triggers, Tradeoffs & Edge Cases">
+
+Before writing code, walk through these edge cases aloud with your interviewer:
+
+- **Strict loop guard `left < right`**: Using `left <= right` allows `left === right` to pair an element with itself, producing false positives whenever `2 * nums[i] === target`.
+- **Duplicate values at distinct indices**: Input `[1, 3, 3, 7]` with `target = 6` must return `[1, 2]`. Indices `1` and `2` are distinct even though both hold `3`.
+- **Short or empty arrays (`N < 2`)**: When `N <= 1`, `left < right` is immediately `false` and returns `[]` with zero out-of-bounds reads.
+- **Negative numbers and zero**: Sorted order works identically with negatives (`[-5, -2, 0, 3, 6, 10]`). Never break early when `nums[L] < 0` or `nums[R] > target`, because a negative left element can offset a large positive right element.
+- **Integer overflow in typed runtimes**: In C++, Java, or Go using 32-bit `int`, `nums[L] + nums[R]` can overflow `INT_MAX`. Compare `nums[L] === target - nums[R]` (or cast to `int64`) when input bounds approach `2^31 - 1`.
+
+<TradeoffTable
+  headers={["Approach", "Time Complexity", "Extra Space", "When to Prefer"]}
+  rows={[
+    ["Brute-Force Nested Loops", "O(N²)", "O(1)", "Never in production; baseline only."],
+    ["Hash Map Lookup", "O(N)", "O(N)", "Input is unsorted and you cannot mutate or pay O(N log N) to sort."],
+    ["Sort + Converging Pointers", "O(N log N)", "O(1) – O(N) sort stack", "Input is unsorted and O(1) auxiliary space is preferred over a hash table."],
+    ["Converging Pointers (Pre-Sorted)", "O(N)", "O(1)", "Input is already sorted; strictly dominates brute force and hashing."]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "What if the input array is NOT sorted, and we still need O(1) extra space?",
+      signal: "Sorting first costs O(N log N) time and mutates index positions (recovering original indices requires storing (value, idx) pairs in O(N) space). If only values or a boolean are needed, in-place sort + two pointers stays O(1) auxiliary space.",
+      redFlag: "Running converging pointers directly on an unsorted array without sorting, or claiming sorting takes O(N) time."
+    },
+    {
+      question: "How does the algorithm change if you must return ALL unique value pairs summing to target?",
+      signal: "Continue after finding a match: skip duplicate values at left (while left < right and nums[left] == nums[left+1]) and right, then step both inward—the exact inner deduplication used in 3-Sum.",
+      redFlag: "Returning after the first hit, or forgetting to advance both pointers and looping infinitely."
+    }
+  ]}
+/>
+
+</Section>

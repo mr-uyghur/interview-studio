@@ -1,0 +1,164 @@
+---
+id: "system-design/core-concepts/caching"
+subtitle: "Read/write strategies, eviction policies, Redis data structures, and defending origins against cache stampedes, hot keys, and penetration."
+readingMinutes: 14
+layout: "editorial"
+tier: 1
+sections:
+  - id: "where-caches-live"
+    title: "Multi-Tier Caching: Browser, CDN, Local L1, and Distributed L2"
+    eyebrow: "01 · Cache Hierarchy"
+  - id: "read-write-patterns"
+    title: "Cache-Aside, Read-Through, Write-Through, and Write-Behind"
+    eyebrow: "02 · Synchronization Patterns"
+    checkpoint:
+      prompt: "You operate a product catalog with 50K QPS reads and 200 QPS writes using Cache-Aside (lazy loading). On write, one engineer updates Postgres and then *updates* the Redis key with the new JSON; another *deletes* the Redis key after committing Postgres. Why is invalidating (DEL) generally safer under concurrent writes than blind cache-overwrite?"
+      options:
+        - "Redis DEL is transactional across Postgres automatically"
+        - "Concurrent writes can interleave out of order (Writer A writes DB first, Writer B writes DB second, but Writer A's slow cache update overwrites B in Redis), leaving stale data until TTL expires"
+        - "Redis SET cannot store JSON strings"
+        - "Deleting keys never causes a cache miss"
+      correctIndex: 1
+      explanation: "With concurrent updates (A then B in DB, B then A arriving at Redis), blind SET overwrites leave Writer A's stale value cached indefinitely. Invalidating (DEL) forces the next reader to reload the latest committed state (and versioned keys or short TTLs bound the narrow read-during-write race)."
+  - id: "eviction-and-redis"
+    title: "Eviction Policies & Production Redis Primitives"
+    eyebrow: "03 · Memory Management"
+  - id: "failure-modes"
+    title: "Defending Against Stampedes, Penetration, and Avalanche"
+    eyebrow: "04 · Resilience Under Load"
+    checkpoint:
+      prompt: "A trending product page receives 15,000 QPS from a Redis cache with a 60-second TTL. At t = 60s, the key expires, and 3,000 requests miss simultaneously before the first DB query returns—crashing Postgres. Which combination directly prevents this thundering herd?"
+      options:
+        - "Remove all TTLs and never expire any keys"
+        - "Single-flight request coalescing per key + jittered TTLs (or probabilistic early refresh)"
+        - "Switch from Redis to Memcached"
+        - "Increase Postgres max_connections to 10,000"
+      correctIndex: 1
+      explanation: "Single-flight (request coalescing / distributed mutex lock) allows only ONE worker to query Postgres on a cache miss while the other 2,999 wait a few milliseconds for that shared result, and jittered TTLs prevent thousands of keys from expiring simultaneously."
+  - id: "hot-keys-and-sizing"
+    title: "Hot-Key Mitigation, Cache Sizing, and Follow-Ups"
+    eyebrow: "05 · Scaling & Tradeoffs"
+levelExpectations:
+  mid:
+    - "Implement Cache-Aside cleanly: read cache -> miss -> query DB -> populate cache with TTL -> return; invalidate on writes."
+    - "Identify where CDN/edge caching applies vs distributed in-memory caching (Redis/Memcached)."
+    - "Explain LRU eviction and why every cache key needs a bounded TTL or eviction policy."
+  senior:
+    - "Compare Cache-Aside, Read-Through, Write-Through, and Write-Behind (Write-Back), including durability loss risks of Write-Behind."
+    - "Prevent Cache Stampede (single-flight + jittered TTL), Cache Penetration (negative/null caching or Bloom filter), and Cache Avalanche (staggered expiry + circuit breakers)."
+    - "Apply Redis-specific data structures (ZSETs for leaderboards/sliding windows, Bitmaps, HyperLogLog, Lua scripts) rather than treating Redis solely as a string KV map."
+  staff:
+    - "Solve extreme hot-key skew that exceeds a single Redis shard's ~100K ops/s ceiling via in-process L1 micro-caching (1–5s TTL) or key salting/read replicas."
+    - "Reason about read-modify-write stale cache races (fencing versions, delayed double-delete, CDC/Debezium cache invalidation)."
+    - "Design graceful degradation when Redis fails completely (fail-open vs admission throttling so origin DB doesn't suffer an uncached stampede)."
+---
+
+<Section id="where-caches-live" title="Multi-Tier Caching: Browser, CDN, Local L1, and Distributed L2" eyebrow="01 · Cache Hierarchy">
+
+Caching is not a single box called "Redis." Every high-scale read path layers multiple caches from closest-to-user to closest-to-disk, stopping requests as early as possible:
+
+1. **Browser / Client Cache (`~0 ms`):** Controlled via `Cache-Control: public, max-age=31536000, immutable` on content-hashed static bundles (`main.9a1f.js`) and `ETag` conditional `304 Not Modified` checks for dynamic payloads.
+2. **CDN Edge PoP (`~10–25 ms`):** Absorbs 80%–95% of global traffic for static media, public catalog pages, and immutable venue layouts before a packet ever crosses the backbone to your origin cloud.
+3. **In-Process L1 Cache (`~100 ns`):** A tiny bounded LRU cache (e.g., Caffeine in Java, `lru-cache` in Node) inside each API server's RAM with a very short TTL (`1–10 s`). Essential for protecting distributed caches from hot keys without adding a network hop.
+4. **Distributed L2 Cache (`~0.5 ms`):** Shared Redis or Memcached cluster holding tens of gigabytes to terabytes of hot query results, sessions, rate-limit counters, and computed feeds across the fleet.
+
+When scaling Redis beyond a single machine's RAM or `~100K ops/s` single-thread ceiling, **Redis Cluster** partitions the keyspace into **16,384 fixed hash slots** (`CRC16(key) % 16384`) distributed across primary shards, each backed by async replicas. If your Lua script or `MGET` touches multiple keys in one atomic step, wrap the shared prefix in **hash tags** (`seat:{event_99}:A12` and `seat:{event_99}:A13`) so Redis hashes only `{event_99}` and co-locates all seats for that event onto the exact same shard!
+
+<Callout tone="interview" title="Verify caching actually helps your workload first">
+Caching shines when workloads are **read-heavy** (10:1 to 1000:1), exhibit **skewed locality** (80/20 rule), and tolerate **bounded staleness**. Do not put a cache in front of write-dominated append logs or unique random key lookups with a 2% hit rate—every miss just adds an extra network hop for zero gain.
+</Callout>
+
+</Section>
+
+<Section id="read-write-patterns" title="Cache-Aside, Read-Through, Write-Through, and Write-Behind" eyebrow="02 · Synchronization Patterns">
+
+Once you introduce a cache, you now have **two copies of truth**. How reads and writes coordinate between your application, cache, and database defines both latency and failure semantics:
+
+<TradeoffTable
+  headers={["Pattern", "Read & Write Flow", "Consistency & Failure Behavior", "Best Fit"]}
+  rows={[
+    ["Cache-Aside (Lazy Loading)", "App checks cache; on miss, reads DB and populates cache. Writes go to DB and invalidate cache.", "Resilient if cache restarts (cache warms lazily). Brief stale window under concurrent read/write races.", "Default choice for 90% of general web/API workloads with Redis."],
+    ["Read-Through", "App talks only to cache provider; cache library fetches from DB on miss.", "Clean app code, but requires cache-aware plugin or custom loader.", "Managed caches (DAX, Hibernate L2) with uniform KV access."],
+    ["Write-Through", "App writes to cache, which synchronously writes to DB before returning.", "Cache is always warm and strongly synced with DB; adds write latency (+1 hop) and caches cold rarely-read writes unless paired with TTL.", "Metadata/config stores where newly written items are read immediately."],
+    ["Write-Behind (Write-Back)", "App writes to cache and returns immediately; cache flushes batched deltas to DB asynchronously.", "Blazing write speed and coalesces hot counters; **risks data loss** if cache node crashes before flush.", "View counters, game state checkpoints, high-churn telemetry—never financial ledgers."]
+  ]}
+/>
+
+Under **Cache-Aside**, two classic subtleties surface in Senior interviews:
+- **Update DB first, then `DEL` cache** (never `DEL` first, or a concurrent reader between `DEL` and `COMMIT` will re-populate the cache with pre-commit stale data!).
+- For ultra-strict stale-window bounds (e.g., user permissions), attach a monotonically increasing **`version` / `updated_at` timestamp** inside cached values or drive cache invalidations asynchronously from the Postgres WAL via **Debezium CDC**, eliminating application dual-write races altogether.
+
+</Section>
+
+<Section id="eviction-and-redis" title="Eviction Policies & Production Redis Primitives" eyebrow="03 · Memory Management">
+
+RAM is expensive (`~$5–$10/GB/month` vs `~$0.10/GB/month` on NVMe SSD), so caches must continuously evict cold items when full:
+
+- **LRU (Least Recently Used):** Evicts items untouched for the longest time. Simple and effective, though a one-time batch table scan can flush the hot working set unless guarded.
+- **LFU (Least Frequently Used):** Tracks access frequency (e.g., Redis `allkeys-lfu` using a Morris probabilistic counter with decay). Superior when some items are persistently 1,000x hotter than transient one-hit wonders.
+- **TTL (Time-To-Live):** Mandatory safety net on every cached key so forgotten entries or missed invalidations self-heal automatically.
+
+### Why Redis Wins Over Simple KV Caches
+
+While Memcached excels at pure multi-threaded raw string caching, **Redis** provides atomic single-threaded data structures that solve entire distributed design problems in `<1 ms`:
+- **Sorted Sets (`ZSET`):** Real-time leaderboards (`ZADD`/`ZREVRANGE`), delayed job queues, and exact sliding-window rate limiters (`ZREMRANGEBYSCORE` + `ZCARD`).
+- **Hashes & Bitmaps:** Compact object fields (`HGETALL`) and dense presence/seat-availability bitfields.
+- **HyperLogLog (`PFADD` / `PFCOUNT`):** Cardinality estimation ("unique daily viewers") in fixed `12 KB` per key with `0.81%` standard error.
+- **Atomic `SET key val NX EX 600` & Lua Scripts:** Single-round-trip distributed leases and check-and-decrement operations without race conditions.
+
+</Section>
+
+<Section id="failure-modes" title="Defending Against Stampedes, Penetration, and Avalanche" eyebrow="04 · Resilience Under Load">
+
+Most cache outages do not happen because Redis is slow—they happen when **misses leak through to the origin database faster than Postgres can survive**. Memorize these three distinct failure modes and their exact defenses:
+
+1. **Cache Stampede (Thundering Herd on Hot Key Expiry):** One ultra-hot key expires at `t = 0`, and 5,000 concurrent threads miss simultaneously and issue 5,000 identical `SELECT` queries against Postgres.
+   - *Fix:* **Single-flight request coalescing** (in-process `singleflight` group or short Redis lock so only 1 caller queries the DB while peers await the shared promise) + **Probabilistic Early Expiration** (refresh asynchronously slightly before TTL expires) + **Stale-While-Revalidate**.
+2. **Cache Penetration (Non-Existent Key Flood):** Attackers or buggy clients query `GET /users/nonexistent-999999`. Because the row does not exist in Postgres, nothing gets cached, and 100% of bogus requests hit the database.
+   - *Fix:* **Negative caching** (cache a sentinel `NULL` / `NOT_FOUND` marker with a short `30–60 s` TTL) or front lookups with a compact in-memory **Bloom filter** of valid IDs.
+3. **Cache Avalanche (Mass Simultaneous Expiry or Node Crash):** Either 100,000 keys were bulk-loaded at midnight with the same `TTL = 3600s` and expire in lockstep at `01:00`, or an entire Redis shard crashes cold.
+   - *Fix:* Add **random TTL jitter** (`base_ttl + random(0, 20%)`), maintain **HA Redis replicas + Sentinel/Cluster failover**, and enforce **circuit breakers + rate-limited fallback** on the DB path so a Redis outage degrades gracefully instead of melting Postgres.
+
+<BackOfEnvelope
+  title="80/20 Cache Sizing & Stampede Math"
+  items={[
+    {
+      label: "Hot Working Set RAM (100M catalog items, 2 KB each)",
+      formula: "Total = 200 GB; 20% hot working set + 25% Redis overhead",
+      result: "~50 GB Redis RAM",
+      note: "Fits across two 32 GB shards (plus replicas) instead of paying RAM for all 200 GB."
+    },
+    {
+      label: "Cold-Miss Stampede Amplification",
+      formula: "20,000 QPS * 200 ms DB query time (Little's Law)",
+      result: "4,000 concurrent DB queries",
+      note: "Exceeds a 200-connection Postgres pool by 20x; single-flight collapses 4,000 queries to 1."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="hot-keys-and-sizing" title="Hot-Key Mitigation, Cache Sizing, and Follow-Ups" eyebrow="05 · Scaling & Tradeoffs">
+
+Even in a 20-shard Redis Cluster, one celebrity key (`celebrity:taylor_swift`) hashes to a **single shard** whose single-threaded event loop caps out at `~100K ops/sec`. When a single key exceeds one shard's CPU or NIC budget, shard-level horizontal scaling does nothing. You have two clean fixes:
+
+- **In-Process L1 Micro-Cache:** Cache that hot key inside each API server's local RAM for `1–3 seconds` (or push invalidations via Redis Pub/Sub). With 100 API servers, `500K QPS` drops to at most `~100` Redis refreshes per second.
+- **Key Salting (Read Replicas):** Append `#0 .. #(K-1)` to the hot key so writes fan out to `K` shards and reads pick a random salt. Best paired with Redis Cluster read replicas when slight replica lag is acceptable.
+
+<FollowUps
+  items={[
+    {
+      question: "How do you warm a brand-new empty Redis cluster before shifting production traffic onto it?",
+      signal: "Replays a shadow/sampled stream of read keys or pre-populates the top N% keys from an offline snapshot/analytics log, then ramps traffic gradually (canary 1% -> 10% -> 50% -> 100%) under single-flight coalescing.",
+      redFlag: "Flips 100% of production traffic onto an empty cache cold and assumes lazy loading will handle it smoothly."
+    },
+    {
+      question: "A user updates their profile photo, hits refresh, and briefly sees their old avatar. How do you guarantee Read-Your-Own-Writes with Cache-Aside?",
+      signal: "Uses synchronous cache invalidation/update on the user's write path before returning HTTP 200, routes that user's reads briefly to the primary/fresh cache via a short session cookie/version token, or appends a content hash (`avatar_v4.jpg`) to the URL so CDN/caches bypass stale keys.",
+      redFlag: "Suggests dropping the cache altogether or setting TTL to 0 seconds."
+    }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,213 @@
+---
+id: "system-design/in-a-hurry/quick-references"
+subtitle: "A rapid pre-interview reference deck: latency floors, 5-second capacity math recipes, technology selection matrices, and high-signal rebuttals to common anti-patterns."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+sections:
+  - id: "latency-and-capacity-benchmarks"
+    title: "Latency Floors and Node Throughput Benchmarks"
+    eyebrow: "01 · Numbers"
+  - id: "estimation-recipes"
+    title: "Five-Second Estimation Recipes"
+    eyebrow: "02 · Math"
+    checkpoint:
+      prompt: "An app serves 50 million DAU, each making 20 API reads per day averaging 50 KB per payload. Assuming a 3x peak-to-average multiplier, what is the approximate peak outbound bandwidth?"
+      options:
+        - "About 50 MB/s (~400 Mbps), easily served by one app server."
+        - "About 1.5 GB/s (~12 Gbps), indicating static/media payloads should offload to a CDN."
+        - "About 150 GB/s (~1.2 Tbps)."
+        - "About 500 KB/s (~4 Mbps)."
+      correctIndex: 1
+      explanation: "50M * 20 = 1B reads/day. Dividing by 10^5 sec/day gives ~10,000 avg QPS, or ~30,000 peak QPS. At 50 KB/req, 30K * 50 KB = 1.5 GB/s = 12 Gbps—clearly warranting CDN/cache offload if payloads are cacheable."
+  - id: "decision-matrices"
+    title: "Database, Messaging, and Transport Decision Matrices"
+    eyebrow: "03 · Selection"
+  - id: "red-flags-and-rebuttals"
+    title: "High-Signal Phrases vs. Interview Red Flags"
+    eyebrow: "04 · Pitfalls"
+  - id: "final-warmup-checklist"
+    title: "Five-Minute Pre-Call Warm-Up and Probing Drills"
+    eyebrow: "05 · Game Day"
+    checkpoint:
+      prompt: "You realize mid-interview that you drew a single Kafka partition for a topic expected to handle 250 MB/s of clickstream traffic. How do you address it concisely?"
+      options:
+        - "Leave it as one partition because Kafka automatically stripes single partitions across brokers."
+        - "Explain that single-partition throughput caps around ~10–50 MB/s and scale the topic to >= 10–20 partitions keyed by entity ID to parallelize brokers and consumers."
+        - "Switch from Kafka to HTTP polling from the database."
+        - "Store the clickstream in ZooKeeper instead."
+      correctIndex: 1
+      explanation: "A Kafka partition resides on one leader broker at a time and bounds consumer parallelism. Partitioning by entity key scales throughput horizontally across brokers and consumer instances."
+levelExpectations:
+  mid:
+    - "Recalls baseline latency tiers (RAM vs. SSD vs. cross-region) and basic QPS/storage math without stalling."
+    - "Avoids major red flags such as storing large binaries in SQL or skipping idempotency on payments."
+  senior:
+    - "Translates estimation outputs immediately into concrete architecture constraints (CDN, sharding, cache RAM sizing)."
+    - "Justifies every storage, queue, and protocol box in one crisp sentence tied to workload invariants."
+  staff:
+    - "Spots hidden tail-latency multipliers, single-partition bottlenecks, and operational blast radii during rapid whiteboard review."
+    - "Maintains calm, concise executive framing throughout the 45-minute clock."
+---
+
+<Section id="latency-and-capacity-benchmarks" title="Latency Floors and Node Throughput Benchmarks" eyebrow="01 · Numbers">
+
+Keep these anchor numbers sharp so you can sanity-check any design in seconds without halting the conversation. Use orders of magnitude—interviewers care about `10x` boundaries, not three decimal places. Knowing roughly where memory ends and disk begins lets you spot an impossible latency promise before you finish drawing the request arrow.
+
+When estimating object sizes on the fly, anchor on standard primitive footprints: `int64` / timestamp / UUID binary = `8–16 bytes` (`36 bytes` as ASCII UUID), short status text or URL slug = `50–200 bytes`, a rich social post or tweet record = `500 bytes–1 KB`, a compressed thumbnail = `20–50 KB`, a crisp web photo = `200–500 KB`, and 1 minute of 1080p video = `~50–100 MB` depending on codec bitrate.
+
+<BackOfEnvelope
+  title="Canonical System Design Anchors"
+  items={[
+    {
+      label: "L1 / L2 Cache vs. Main RAM",
+      formula: "1–4 ns (CPU) vs. ~100 ns (RAM)",
+      result: "~100x gap",
+      note: "Sequential 1 MB RAM read takes ~250 us; in-memory hash lookups are effectively instant."
+    },
+    {
+      label: "NVMe SSD Random 4 KB Read",
+      formula: "~100 us per page seek",
+      result: "~1,000x slower than RAM",
+      note: "Fast for indexed point lookups; still ~10x faster than spinning HDD (~5–10 ms)."
+    },
+    {
+      label: "Same-AZ vs. Cross-Region RTT",
+      formula: "~0.5 ms (same AZ) | ~1–2 ms (cross-AZ) | ~40–80 ms (US coast-to-coast)",
+      result: "100x speed-of-light floor",
+      note: "Drives CDN edge placement, async cross-region replication, and co-located compute."
+    },
+    {
+      label: "Single Postgres Node",
+      formula: "Indexed OLTP workload",
+      result: "~10K writes/s | ~50K reads/s",
+      note: "Do not shard Postgres until your math or contention actually breaches this envelope."
+    },
+    {
+      label: "Single Redis Node",
+      formula: "Single-threaded RAM event loop",
+      result: "~100K+ ops/s",
+      note: "Shard with Redis Cluster or replicate read-heavy keys once a single shard saturates."
+    },
+    {
+      label: "Kafka Partition Ceiling",
+      formula: "Sequential disk + network replication",
+      result: "~10–50 MB/s per partition",
+      note: "Size partition count >= max desired parallel consumer instances."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="estimation-recipes" title="Five-Second Estimation Recipes" eyebrow="02 · Math">
+
+Never burn five minutes doing long division. Round `86,400` seconds/day to **`10^5`**, state your multiplier aloud, and stop the moment the number settles an architectural choice.
+
+<BackOfEnvelope
+  title="Mental Shortcuts for Back-of-Envelope Sizing"
+  items={[
+    {
+      label: "Daily Events → Average QPS",
+      formula: "Daily Events / 10^5",
+      result: "1M/day ≈ 10 QPS | 100M/day ≈ 1,000 QPS",
+      note: "Actual 86,400 yields ~11.5 QPS per 1M/day—10^5 is within 15% and takes zero effort."
+    },
+    {
+      label: "Average QPS → Peak QPS",
+      formula: "Avg QPS * (3 to 5) [or 10x–50x for flash drops]",
+      result: "Size queues, rate limits, & pools for peak",
+      note: "Always clarify whether traffic is smooth diurnal (3x) or synchronized spike (Ticketmaster/alerts)."
+    },
+    {
+      label: "Multi-Year Storage Growth",
+      formula: "Items/day * Bytes/item * 365 * Years",
+      result: "100M/day * 1 KB * 365 * 5 ≈ 180 TB",
+      note: "Quick check: 1M * 1 KB/day ≈ 1 GB/day ≈ 365 GB/yr; 100M * 1 KB/day ≈ 100 GB/day ≈ 36.5 TB/yr."
+    },
+    {
+      label: "80/20 Hot Cache RAM",
+      formula: "Daily Read Volume * 0.20 (or hot key count * record size)",
+      result: "Fits in 1–N Redis shards",
+      note: "One high-memory cache node holds ~64–256 GB comfortably."
+    },
+    {
+      label: "Network Egress Bandwidth",
+      formula: "Peak QPS * Payload Bytes * 8 bits",
+      result: "Bytes/s * 8 = bits/s (Gbps)",
+      note: "Remember 1 GB/s = 8 Gbps; double-digit Gbps egress flags immediate need for CDN/S3."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="decision-matrices" title="Database, Messaging, and Transport Decision Matrices" eyebrow="03 · Selection">
+
+When comparing options under time pressure, anchor your selection on the single constraint that separates them:
+
+<TradeoffTable
+  headers={["Decision Fork", "Pick Option A When...", "Pick Option B When..."]}
+  rows={[
+    ["Postgres vs. DynamoDB/Cassandra", "Postgres: < 10K writes/s, multi-row ACID transactions, joins, or evolving queries.", "DynamoDB/Cassandra: > 20K–50K writes/s, massive storage, strict key-access patterns."],
+    ["Kafka vs. SQS", "Kafka: Ordered per-key log, multi-consumer fan-out, stream windowing, or event replay.", "SQS: Decoupled worker tasks, per-message visibility retries, zero partition-balance ops."],
+    ["Redis vs. Memcached", "Redis: Need ZSETs, rate-limit Lua, streams, locks, or snapshots.", "Memcached: Pure multi-threaded string/object cache with low memory overhead."],
+    ["SSE vs. WebSockets", "SSE: Unidirectional server push (LLM tokens, feeds, alerts) over standard HTTP.", "WebSockets: Low-latency bidirectional frames (chat, multiplayer, doc sync)."],
+    ["Fan-out Write vs. Read", "Fan-out Write: Fast O(1) timeline reads for normal users (< 10K followers).", "Fan-out Read: High-follower celebrities where eager push causes massive write lag."],
+    ["B-Tree vs. LSM-Tree", "B-Tree (Postgres): Balanced point/range reads and in-place ACID updates.", "LSM-Tree (Cassandra/RocksDB): Append-heavy ingestion exceeding tens of thousands of writes/sec."],
+    ["Cursor vs. Offset Pagination", "Cursor: Always default here for feeds/logs; O(1) seek, immune to insert drift.", "Offset: Only tiny static admin tables (< 1,000 rows) needing jump-to-page numbers."]
+  ]}
+/>
+
+<Callout tone="tip" title="Default Starting Stack When Nothing Unusual Is Forced">
+Unless scale math or query shape dictates otherwise, start with **L7 API Gateway + stateless compute + PostgreSQL (with PgBouncer & read replicas) + Redis (cache/leases) + SQS/Kafka (async side effects) + S3/CDN (blobs)**. Every deviation from this baseline should cite a concrete bottleneck from your requirements.
+</Callout>
+
+</Section>
+
+<Section id="red-flags-and-rebuttals" title="High-Signal Phrases vs. Interview Red Flags" eyebrow="04 · Pitfalls">
+
+Interviewers score habits and reasoning precision. Swap reflexive cliches for crisp, causal statements:
+
+<TradeoffTable
+  headers={["Common Red Flag", "Why It Loses Signal", "High-Signal Staff Rebuttal"]}
+  rows={[
+    ["'Let's put Kafka in front of the DB to scale everything.'", "Adds async lag, breaks read-your-writes, and hides why the DB failed.", "'Our spikes exceed single-node write IOPS, and 2 s eventual lag is acceptable—so we buffer bursts in Kafka and batch-flush.'"],
+    ["'SQL doesn't scale, so we need NoSQL.'", "Ignores vertical headroom, indexing, PgBouncer, and read replicas.", "'Metadata stays under 3K QPS with multi-row ACID needs, so Postgres fits cleanly; high-volume click logs go to Cassandra/ClickHouse.'"],
+    ["'We'll cache everything in Redis with no expiry.'", "Ignores RAM ceiling, eviction storms, and stale-data bugs.", "'We cache the hot 20% working set with jittered 15-min TTLs, singleflight coalescing, and write-invalidations.'"],
+    ["'Auto-scaling pods fixes our database bottleneck.'", "Stateless compute scales horizontally; shared primary locks do not.", "'Adding app pods worsens DB connection contention; we need PgBouncer, short-TTL leases, or partition sharding.'"]
+  ]}
+/>
+
+</Section>
+
+<Section id="final-warmup-checklist" title="Five-Minute Pre-Call Warm-Up and Probing Drills" eyebrow="05 · Game Day">
+
+Right before joining the call, run through this 5-minute mental check:
+
+1. **Clock anchor:** `0–5` Req + key math · `5–12` Entities + API · `12–22` Working HLD · `22–40` 2–3 Bad→Good→Great Deep Dives · `40–45` Failure modes & wrap-up.
+2. **Default safety instincts:** Auth derived from token (never body `userId`), cursor pagination on feeds, `Idempotency-Key` on mutations, presigned URLs for blobs, jittered TTL + singleflight on hot caches, and Transactional Outbox instead of dual writes.
+3. **Collaborative posture:** Check in at every phase boundary rather than monologuing past minute 15.
+
+<FollowUps
+  title="Rapid-Fire Self-Test (Answer in 15 Seconds Each)"
+  items={[
+    {
+      question: "How do you prevent double-booking when 10,000 users click the same seat simultaneously?",
+      signal: "Atomic conditional hold (UPDATE ... WHERE status='OPEN' or Redis NX EX lease) + virtual waiting room ahead of checkout + TTL expiry sweeper.",
+      redFlag: "Selects status in application code, checks if free, then runs an unconditional UPDATE."
+    },
+    {
+      question: "How do you keep Postgres and Elasticsearch consistent without 2PC?",
+      signal: "Commit domain row + outbox row in one Postgres transaction, then relay via Debezium CDC or outbox worker with idempotent upserts into Elasticsearch.",
+      redFlag: "Writes to Postgres then fires an unguarded async HTTP POST to Elasticsearch inside the request handler."
+    },
+    {
+      question: "What happens if a hot viral key expires in Redis under 20K QPS?",
+      signal: "Names cache stampede / thundering herd and mitigates with singleflight request coalescing, jittered TTLs, or probabilistic early refresh.",
+      redFlag: "Assumes Redis automatically queues duplicate cache misses."
+    }
+  ]}
+/>
+
+</Section>

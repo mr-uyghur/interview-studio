@@ -1,0 +1,132 @@
+---
+id: "code/two-pointers/move-zeroes"
+subtitle: "Compact non-zero elements to the front in-place while preserving relative order using a same-direction read/write pointer invariant."
+readingMinutes: 15
+layout: "coding"
+tier: 2
+codingSpecId: "code/two-pointers/move-zeroes"
+sections:
+  - id: "compaction-invariant"
+    eyebrow: "01 · Same-Direction Pointers"
+    title: "Stable In-Place Compaction & Read/Write Invariant"
+    simPresetId: "classic"
+    checkpoint:
+      prompt: "During the read/write swap loop in Move Zeroes, what invariant holds for indices `[0 .. write - 1]` and `[write .. read - 1]`?"
+      options:
+        - "[0 .. write - 1] contains zeroes and [write .. read - 1] contains non-zeroes."
+        - "[0 .. write - 1] contains all non-zero elements seen in [0 .. read - 1] in original order, and [write .. read - 1] contains only zeroes."
+        - "[write .. N - 1] is already sorted ascending."
+        - "read is always strictly greater than write."
+      correctIndex: 1
+      explanation: "Every time read sees a non-zero element, it swaps into write and advances write. Thus the prefix [0 .. write - 1] holds every non-zero seen so far in stable order, and the gap [write .. read - 1] consists purely of zeroes left behind."
+  - id: "swap-vs-overwrite"
+    eyebrow: "02 · Write Optimization"
+    title: "Single-Pass Swap vs Two-Pass Overwrite + Fill"
+    simPresetId: "no-zeroes"
+    checkpoint:
+      prompt: "When `nums = [1, 2, 3, 4, 5]` (no zeroes), how can you avoid unnecessary self-writes or redundant swaps?"
+      options:
+        - "Sort the array in descending order first."
+        - "Guard the swap with `if (read !== write)` (or use two-pass overwrite only when `write < N`)."
+        - "Use a temporary array of size N."
+        - "Skip every even index."
+      correctIndex: 1
+      explanation: "When no zeroes have been encountered yet, read === write. Guarding with `if (read !== write)` skips redundant self-swaps on all-non-zero prefixes, minimizing memory writes."
+  - id: "edge-cases"
+    eyebrow: "03 · Edge Cases & Tradeoffs"
+    title: "Write Minimization, Tradeoffs & Follow-Ups"
+    simPresetId: "all-zeroes"
+levelExpectations:
+  mid:
+    - "Moves all `0`s to the end in-place in O(N) time and O(1) space while preserving the relative order of non-zero elements."
+    - "Never calls `.sort()` (which destroys relative order of non-zero elements) or allocates an auxiliary output array."
+  senior:
+    - "Articulates the loop invariant on `[0..write)`, `[write..read)`, and `[read..N)` cleanly."
+    - "Compares single-pass swap (`if read !== write`) vs two-pass overwrite-and-zero-fill in terms of total memory writes."
+  staff:
+    - "Generalizes the read/write compaction pattern to arbitrary predicates (e.g., deduplication, stable stream compaction) and analyzes cache/write amplification across input distributions."
+---
+
+<Section id="compaction-invariant" eyebrow="01 · Same-Direction Pointers" title="Stable In-Place Compaction & Read/Write Invariant">
+
+Move Zeroes requires shifting every `0` in `nums` to the end of the array **in-place** while preserving the exact relative order of all non-zero elements.
+
+Two naive baselines fail one of the constraints:
+- **Auxiliary array**: Copy every non-zero into a fresh array and pad trailing zeroes. Clean, **O(N) time**, **but uses O(N) extra space**, violating the in-place requirement.
+- **In-place delete + append**: Whenever `nums[i] === 0`, splice it out and push `0` onto the tail. Each splice shifts up to `N` elements left, degrading worst-case time to **O(N²)**.
+
+To hit **O(N) time and O(1) space**, switch from opposite-end converging pointers to **same-direction read/write pointers** (also called slow/fast pointers):
+
+- **`read`** scans every index from `0` to `N - 1`.
+- **`write`** marks the leftmost index of the zero-gap—the exact slot where the next non-zero element belongs.
+
+State the **three-zone loop invariant** at the start of every iteration of `read`:
+
+1. **`[0 .. write - 1]`**: every non-zero element encountered in `[0 .. read - 1]`, in exact original order.
+2. **`[write .. read - 1]`**: strictly `0`s (the zeroes displaced so far).
+3. **`[read .. N - 1]`**: unexamined elements.
+
+At index `read`:
+- If `nums[read] === 0`, simply increment `read++`: the zero naturally extends `[write .. read - 1]`.
+- If `nums[read] !== 0`, swap `nums[write]` and `nums[read]` (when `read !== write`), then increment `write++` and `read++`. Because `nums[write]` was guaranteed to hold `0` (when `write < read`), swapping puts the non-zero into its stable position and moves the `0` into `read`'s slot, preserving all three zones!
+
+</Section>
+
+<Section id="swap-vs-overwrite" eyebrow="02 · Write Optimization" title="Single-Pass Swap vs Two-Pass Overwrite + Fill">
+
+Both standard O(N) / O(1)-space solutions are easy to write, yet interviewers—especially at Meta—frequently ask: *"Which one performs fewer array writes?"*
+
+1. **Single-Pass Swap (guarded with `if (read !== write)`)**:
+   Whenever `nums[read] !== 0` and `read !== write`, swapping performs **2 array writes**. If there are `K` non-zero elements after the first zero, total writes equal **`2K`**.
+   - On `[0, 0, 0, 0, 1]` (zeroes heavy): swaps `(0, 4)` once -> **2 writes total**.
+   - On `[0, 1, 2, 3, 4]` (one leading zero, non-zero heavy): swaps `(0,1), (1,2), (2,3), (3,4)` -> **8 writes**.
+2. **Two-Pass Overwrite + Zero-Fill**:
+   Pass 1 writes `if (read !== write) nums[write] = nums[read]` (1 write per shifted non-zero). Pass 2 fills `[write .. N - 1]` with `0` (1 write per trailing zero).
+   - On `[0, 1, 2, 3, 4]`: writes `1, 2, 3, 4, 0` -> **5 writes** (`<= N` writes always!).
+   - On `[0, 0, 0, 0, 1]`: writes `nums[0] = 1` then zeroes `nums[1..4]` -> **5 writes** (more than single-pass swap's 2 writes!).
+
+Neither dominates on all inputs: single-pass swap wins when zeroes vastly outnumber non-zeroes, while two-pass overwrite never exceeds `N` total writes. Guarding `if (read !== write)` ensures **0 writes** on already-clean arrays like `[1, 2, 3, 4]` in both approaches.
+
+<Callout tone="tip" title="Why opposite-end converging pointers fail here">
+If you started `L = 0, R = N - 1` and swapped zeroes at `L` with non-zeroes at `R`, `[0, 1, 0, 3, 12]` would become `[12, 1, 3, 0, 0]`—reversing the order of `12` and `3`! Whenever **stability** (preserving relative order) is required, use same-direction read/write pointers.
+</Callout>
+
+</Section>
+
+<Section id="edge-cases" eyebrow="03 · Edge Cases & Tradeoffs" title="Write Minimization, Tradeoffs & Follow-Ups">
+
+Walk through these edge cases before running the test suite:
+
+- **Empty or single-element array (`[]`, `[0]`, `[7]`)**: Loop executes 0 or 1 times; `read === write`, so zero swaps happen.
+- **All zeroes (`[0, 0, 0]`)**: `write` never advances from `0`, zero swaps execute, array stays `[0, 0, 0]`.
+- **No zeroes (`[1, 2, 3, 4]`)**: `read === write` on every iteration; the `if (read !== write)` guard performs zero array mutations.
+- **Leading zeroes (`[0, 0, 1]`)**: Swaps index `0` and `2`, producing `[1, 0, 0]`.
+- **Negative values (`[-1, 0, -5, 0, 2]`)**: Always test `nums[read] !== 0` (never `> 0`), so negative elements stay intact in order.
+
+<TradeoffTable
+  headers={["Approach", "Time", "Extra Space", "Preserves Order?", "Worst-Case Writes"]}
+  rows={[
+    ["Auxiliary Array", "O(N)", "O(N)", "Yes", "2N (build + copy back)"],
+    ["In-Place Splice/Shift", "O(N²)", "O(1)", "Yes", "Up to N²"],
+    ["Opposite-End Swap", "O(N)", "O(1)", "No (unstable)", "<= N"],
+    ["Same-Direction Swap (`read !== write`)", "O(N)", "O(1)", "Yes", "2N (wins when non-zeroes are sparse)"],
+    ["Two-Pass Overwrite + Zero Fill", "O(N)", "O(1)", "Yes", "N (never exceeds N)"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "What if the relative order of non-zero elements does NOT matter, and we want minimal writes?",
+      signal: "Use converging opposite-end pointers (L=0, R=N-1): advance L past non-zeroes, retreat R past zeroes, and swap when L < R (or even overwrite nums[L++] = nums[R--] if zeroes don't need to be preserved cleanly, else swap). This performs at most 2 * min(zeroes, non-zeroes) writes.",
+      redFlag: "Using the unstable opposite-end swap when stability IS required."
+    },
+    {
+      question: "How does this same pattern solve 'Remove Duplicates from Sorted Array' or 'Remove Element'?",
+      signal: "It's the exact same read/write invariant! Keep `write` at the boundary of accepted elements, advance `read` over every element, and copy/swap `nums[read]` into `nums[write++]` whenever the acceptance predicate holds (`nums[read] !== val` or `nums[read] !== nums[write - 1]`).",
+      redFlag: "Returning a new sliced array instead of modifying in-place and returning `write` when asked for the compacted length."
+    }
+  ]}
+/>
+
+</Section>

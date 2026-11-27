@@ -1,0 +1,9 @@
+node_modules/
+.next/
+data/
+public/pyodide/
+.env*
+*.tsbuildinfo
+
+.npmrc
+AGENTS.md

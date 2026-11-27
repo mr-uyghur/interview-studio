@@ -1,0 +1,269 @@
+---
+id: "system-design/problem-breakdowns/ticketmaster"
+subtitle: "Designing a zero-oversell, flash-sale resilient ticketing platform with bounded seat locks, virtual waiting rooms, and sub-50ms search."
+readingMinutes: 30
+layout: "editorial"
+tier: 2
+stagePluginId: "ticketmaster"
+sections:
+  - id: "requirements"
+    title: "Understanding the Problem"
+    eyebrow: "01 · Requirements & Scale"
+    simPresetId: "requirements"
+  - id: "setup"
+    title: "Set Up & API"
+    eyebrow: "02 · Core Entities & Contracts"
+    simPresetId: "setup"
+  - id: "hld"
+    title: "High-Level Design"
+    eyebrow: "03 · View, Search & Book Flows"
+    simPresetId: "hld"
+  - id: "dd-seat-lock"
+    title: "Deep Dives: Seat Locking & Contention"
+    eyebrow: "04 · Concurrency & Bad → Good → Great"
+    simPresetId: "dd-seat-lock"
+    checkpoint:
+      prompt: "18,000 QPS hits the Eras Tour drop while Seat Reservation uses a naive DB transaction (SELECT ... FOR UPDATE held open across payment entry). What breaks first?"
+      options:
+        - "The CDN runs out of TLS certificates"
+        - "Postgres connection pool (200 conns) exhausts immediately while users type credit cards, blocking all bookings"
+        - "Elasticsearch drops write sync"
+        - "DNS TTL expires and clients lose the domain"
+      correctIndex: 1
+      explanation: "Holding a DB row lock and connection open for 5–10 minutes during user payment entry caps throughput to pool_size / hold_time (< 1 booking/sec!). Connections exhaust instantly, p99 explodes past 10s, and client retries amplify the collapse."
+  - id: "dd-waiting-queue"
+    title: "Deep Dives: Virtual Waiting Room & Queueing"
+    eyebrow: "05 · Admission Control & SSE"
+    simPresetId: "dd-waiting-queue"
+    checkpoint:
+      prompt: "Redis locks and CDN caching are in place, yet 50,000 fans clicking Checkout at 10:00:00 AM still overwhelm Postgres writes and trigger retry storms. What architectural layer absorbs the burst?"
+      options:
+        - "Increase Postgres max_connections to 50,000"
+        - "A Virtual Waiting Room queue with signed admission tokens metering checkout concurrency + SSE seat updates"
+        - "Client-side setTimeout retry loops every 200 ms"
+        - "Switch from HTTPS to UDP"
+      correctIndex: 1
+      explanation: "A Virtual Waiting Room decouples fan arrival rate from checkout concurrency. Only users holding a short-lived signed admission JWT can enter the seat-lock and payment path, keeping DB utilization safely under ~0.85 while SSE pushes live seat updates."
+  - id: "dd-caching"
+    title: "Deep Dives: Caching, Search & Surge Resilience"
+    eyebrow: "06 · Read Scaling, Search & Stampedes"
+    simPresetId: "dd-caching"
+    checkpoint:
+      prompt: "Your event catalog grows to 1M events and users search by fuzzy artist name, city, and date range. Why does SQL LIKE '%taylor%' collapse at a few hundred QPS?"
+      options:
+        - "Leading wildcards prevent B-tree index prefix scans, forcing full sequential table scans on Postgres"
+        - "SQL databases cannot store UTF-8 strings"
+        - "LIKE queries acquire exclusive table locks"
+        - "TCP packets cannot carry % characters"
+      correctIndex: 0
+      explanation: "B-tree indexes require a known left prefix. Leading-wildcard LIKE '%term%' scans every row. Postgres GIN full-text indexes handle moderate traffic, while CDC/Outbox -> Elasticsearch + query cache scales fuzzy, geo, and faceted search to tens of thousands of QPS."
+  - id: "final-design"
+    title: "Final Design"
+    eyebrow: "07 · End-to-End Architecture & Calibration"
+    simPresetId: "final-design"
+levelExpectations:
+  mid:
+    - "Define core entities (`Event`, `Venue`, `Seat`, `Ticket`, `Booking`) and REST APIs (`GET /events`, `GET /events/:id/seats`, `POST /bookings/reserve`, `POST /bookings/:id/confirm`)."
+    - "Identify double-booking as the central correctness invariant and propose optimistic `status = RESERVED` + `reserved_until` expiration rather than long-lived DB row locks."
+    - "Separate read-heavy event browsing (CDN + Redis) from transactional ticket booking (ACID Postgres)."
+  senior:
+    - "Articulate the full Bad -> Good -> Great evolution for seat locking (long DB lock -> RESERVED + cron reaper -> Redis `SET NX EX 600` + Postgres `SKIP LOCKED` + `Idempotency-Key`)."
+    - "Design the Virtual Waiting Room (FIFO admission ring + short-lived signed queue token) and SSE seat-map diffs to eliminate 1-second polling amplification."
+    - "Split static venue SVG/metadata at the CDN edge from compact dynamic seat-status bitmaps in Redis, and route fuzzy/geo search via CDC/Outbox to Elasticsearch."
+  staff:
+    - "Reason rigorously about failure modes: Redis lock-node failover mid-drop (Postgres partial unique constraint as authoritative guardrail, fencing tokens, and single-flight + jittered cache rebuilds)."
+    - "Design event-level cell/shard isolation (`event_id` / `venue_id`) so one viral stadium drop cannot starve unrelated regional comedy shows."
+    - "Reconcile payment webhook races cleanly (PSP charge succeeds right as the 10-minute hold expires -> grace buffer, idempotent confirmation, or automated compensating refund)."
+---
+
+<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+
+Ticketmaster is a **bimodal distributed system**. For 99% of the week, it behaves like an ordinary read-heavy event marketplace (`~3,000–6,000 QPS`). Then at `10:00:00 AM`, a major stadium tour goes on sale: **50,000+ concurrent fans target the exact same event and the same handful of front-row seats within milliseconds**. Designing for average load fails completely; the architecture must stay fast and strictly consistent under extreme single-event write contention.
+
+### Functional Scope
+- **Discover & Search Events:** Search by artist, venue, city, and date range with typo tolerance and filters.
+- **View Live Seat Map:** Render an interactive venue layout showing real-time `AVAILABLE`, `RESERVED`, and `BOOKED` seats with pricing tiers.
+- **Reserve & Purchase Tickets:** Atomically hold selected seats for a **10-minute checkout window**, process payment via an external Payment Service Provider (Stripe/Adyen), and issue durable tickets.
+
+### Non-Functional Invariants
+- **Zero Oversell (Strong Consistency):** Two users can *never* successfully book the same seat. Correctness on the booking path beats availability (CP).
+- **Surge Resilience & Fairness:** Absorb `10x–50x` flash-sale spikes without cascading database meltdowns or rewarding aggressive scraper retry bots.
+- **Bounded Staleness on Reads (AP):** Event search and seat-map browsing tolerate sub-second eventual consistency (`100:1` read-to-write ratio normally, spiking even higher on drops).
+
+<BackOfEnvelope
+  title="Ticketmaster Capacity & Flash-Sale Math"
+  items={[
+    {
+      label: "Active Stadium Drop Scale",
+      formula: "80,000 seats/event * 200 bytes/seat row",
+      result: "~16 MB per event",
+      note: "Entire live seat map for one mega-concert fits inside 16 MB (or ~10 KB as a 1-bit availability bitmap) in Redis RAM!"
+    },
+    {
+      label: "Total Catalog Storage (5 Years)",
+      formula: "1M events * 5,000 avg seats * 200 B",
+      result: "~1 TB seat rows",
+      note: "Easily partitioned in Postgres by event_id / starts_at; old finished events archive cleanly."
+    },
+    {
+      label: "Flash-Sale Read QPS (Without Waiting Room)",
+      formula: "250,000 waiting fans polling every 5s (or 1s!)",
+      result: "50K–250K view QPS",
+      note: "Static venue SVG (~500 KB) MUST live on CDN: 50K QPS * 500 KB = 25 GB/s (200 Gbps) would melt origin NICs."
+    },
+    {
+      label: "Checkout Write Ceiling",
+      formula: "80,000 seats sold over ~15 minutes = ~90 bookings/sec sustained; burst 5K–15K lock attempts/sec",
+      result: "~15K lock QPS burst -> ~100 commits/sec",
+      note: "Contention—not sustained row volume—is the bottleneck: 99% of concurrent lock clicks on hot seats fail immediately."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="setup" title="Set Up & API" eyebrow="02 · Core Entities & Contracts">
+
+Model the transactional core cleanly in **PostgreSQL** so foreign keys, unique constraints, and ACID transitions enforce invariants even if every cache fails:
+
+- **`venues`** `(id, name, city, lat_lng, svg_layout_cdn_url, total_capacity)`
+- **`events`** `(id, venue_id, title, artist_id, starts_at, on_sale_at, status)`
+- **`seats`** `(id, event_id, section, row_label, seat_num, price_cents, status, reserved_until, booking_id)` — where `status` transitions strictly `AVAILABLE -> RESERVED -> BOOKED` (and `RESERVED -> AVAILABLE` on expiry/cancel). Add a composite index on `(event_id, status)` and a **partial unique constraint** on active ticket ownership so no seat can ever hold two confirmed bookings.
+- **`bookings`** `(id, user_id, event_id, idempotency_key, total_cents, payment_intent_id, status, expires_at)`
+- **`tickets`** `(id, booking_id, seat_id, barcode_hash)` — `UNIQUE (seat_id)` on issued tickets acts as the final unbreakable DB guardrail.
+
+### Core System API
+
+```text
+GET  /v1/events?q=taylor&city=sf&cursor=...         # Fuzzy/geo search (Elasticsearch)
+GET  /v1/events/:eventId/seats                      # Live seat availability (CDN + Redis)
+GET  /v1/events/:eventId/seats/stream               # SSE live seat-diff push
+POST /v1/queue/:eventId/enter                       # Join Virtual Waiting Room
+POST /v1/bookings/reserve                           # Headers: Idempotency-Key, X-Queue-Token
+POST /v1/bookings/:bookingId/confirm                # Finalize after PSP payment webhook
+```
+
+<Callout tone="interview" title="Two critical API security & correctness rules">
+1. Never accept `price_cents` or `user_id` from the client on `POST /bookings/reserve`—derive `user_id` from the authenticated session and look up authoritative `price_cents` from `seats`.
+2. Require `Idempotency-Key` on both `/reserve` and `/confirm` so mobile retries never create duplicate holds or double-charge cards.
+</Callout>
+
+</Section>
+
+<Section id="hld" title="High-Level Design" eyebrow="03 · View, Search & Book Flows">
+
+Separate the architecture into three decoupled execution paths so read floods and search queries never compete with transactional seat reservations:
+
+1. **View Flow (Read-Heavy Seat Map):** Client fetches the immutable venue shell (SVG geometry, section coordinates, artist art) directly from the **CDN Edge**, and fetches dynamic seat states (`seat_id -> status + price`) from a **Redis seat-map cache** behind the Ticket API (warmed via CDC/invalidation on state transitions).
+2. **Search Flow (Event Discovery):** Client queries the **Search Service**, backed by **Elasticsearch** plus a short-TTL Redis query cache for trending tours. Postgres commits domain changes + an `outbox` row atomically, and **Debezium CDC** relays changes asynchronously into Elasticsearch (`~100–500 ms` lag).
+3. **Book Flow (Zero-Oversell Write Path):** During a drop, clients enter the **Virtual Waiting Room** first and receive a signed, short-lived **`X-Queue-Token` (JWT)**. Only admitted users pass the API Gateway into `POST /bookings/reserve`, which acquires a bounded **Redis TTL seat lock**, writes `status = RESERVED` in **PostgreSQL** (`FOR UPDATE SKIP LOCKED`), initiates a Stripe PaymentIntent, and finalizes `BOOKED` atomically when payment completes.
+
+<InlineStageSlot
+  presetId="hld"
+  title="Interactive Ticketmaster Topology: View, Search & Book Flows"
+  caption="Filter between View, Search, and Book paths—or open Parameters to simulate flash-sale spikes and Redis cache failures."
+/>
+
+</Section>
+
+<Section id="dd-seat-lock" title="Deep Dives: Seat Locking & Contention" eyebrow="04 · Concurrency & Bad → Good → Great">
+
+Two thousand fans clicking `Seat A12` in the same 50 milliseconds is the signature engineering challenge of Ticketmaster. Walk through the **Bad -> Good -> Great** progression explicitly:
+
+- **Bad — Long-Lived Pessimistic DB Transaction (`SELECT ... FOR UPDATE` across checkout):** Opening a Postgres transaction when a user selects `Seat A12` and holding that row lock open for 5–10 minutes while they enter billing details pins a DB connection per shopper. With a 200-connection pool and 5-minute checkout, throughput collapses below **1 booking/sec**, connections exhaust immediately, and p99 explodes past 10 seconds.
+- **Good — Optimistic `status = RESERVED` + `reserved_until` + Cron Reaper:** Split reservation from payment into two short `<10 ms` ACID transactions. `POST /reserve` updates `SET status = 'RESERVED', reserved_until = NOW() + 10 min WHERE id IN (...) AND (status = 'AVAILABLE' OR (status = 'RESERVED' AND reserved_until < NOW()))`. A background reaper periodically resets expired holds. *Limitation:* under extreme flash-sale contention, thousands of doomed lock requests still slam Postgres simultaneously, and the cron interval creates a brief stale window.
+- **Great — Redis Distributed Seat Lease (`SET NX EX 600`) + Postgres `SKIP LOCKED`:** Front-load hot-seat rejection into **Redis** using an atomic Lua script or `SET lock:event:{id}:seat:{s} {userId} NX EX 600` (all-or-nothing multi-seat lock!). Losing contenders fail fast in **`<2 ms` inside Redis** without ever touching Postgres. The lone winner proceeds to a crisp Postgres transaction using **`FOR UPDATE SKIP LOCKED`** (and checks `reserved_until`) to durably record the hold. Postgres remains the **authoritative source of truth**—if Redis ever crashes mid-sale, Postgres constraints still guarantee **0% oversell**.
+
+<InlineStageSlot
+  presetId="dd-seat-lock"
+  title="Live Contention Simulator: Bad vs. Good vs. Great Seat Locking + M/M/c Curve"
+  caption="Inspect the Seat A12 race, Postgres connection pool saturation, and M/M/c p99 hockey-stick curve as locking tiers upgrade."
+/>
+
+<Callout tone="warn" title="Staff Edge Case: Payment succeeds right as the 10-minute hold expires">
+Suppose a user's hold expires at `10:10:00`, and Stripe's `payment_intent.succeeded` webhook arrives at `10:10:02`. Before confirming `BOOKED`, the webhook handler checks whether `seat` is still `RESERVED` by this `booking_id` OR still `AVAILABLE` (with a 60-second **grace window** after Redis TTL before re-listing the seat publicly!). If another user already claimed and paid for the seat, trigger an immediate automated compensating refund via Stripe and notify the user cleanly—never double-issue the ticket.
+</Callout>
+
+</Section>
+
+<Section id="dd-waiting-queue" title="Deep Dives: Virtual Waiting Room & Queueing" eyebrow="05 · Admission Control & SSE">
+
+Even with sub-2ms Redis seat locks, letting 50,000 browsers hammer the checkout flow at `10:00:00 AM` creates massive API queuing, fair-access frustration, and **polling amplification** (clients hammering `GET /seats` every second multiply read QPS by 3x right during peak writes).
+
+- **Bad — Unthrottled Checkout + 1-Second Short Polling:** Every browser polls the seat map every second and slams `/reserve`, saturating API workers and triggering retry cascades.
+- **Good — Server-Sent Events (SSE) Live Diffs:** Replace 1-second polling with an **SSE stream** (`/events/:id/seats/stream`) that pushes compact seat-state change events (`seat A12 -> RESERVED`) fanned out via Redis Pub/Sub across edge push gateways. Polling amplification drops to zero, *but* checkout bursts still overwhelm Postgres if unthrottled.
+- **Great — Virtual Waiting Room Token Gate + SSE:** For flagged high-demand drops (`on_sale_at`), users enter a **FIFO Redis Queue** (`ZADD` by arrival timestamp/random tiebreaker or Kafka admission partition) and receive an anonymized queue position pushed over SSE. A token-minting controller meters **signed short-lived admission JWTs** (`X-Queue-Token`, valid for `10–15 min` for a specific `event_id`) at the exact rate Postgres and the Payment Gateway can sustain comfortably (`rho <= 0.80`). Requests without a valid signed token are rejected cleanly at the L7 API Gateway before touching backend services.
+
+<InlineStageSlot
+  presetId="dd-waiting-queue"
+  title="Admission Control & M/M/c Queueing Telemetry"
+  caption="Compare unthrottled 38K QPS flash-sale collapse against Virtual Waiting Room token gating keeping DB utilization below 85%."
+/>
+
+</Section>
+
+<Section id="dd-caching" title="Deep Dives: Caching, Search & Surge Resilience" eyebrow="06 · Read Scaling, Search & Stampedes">
+
+### Scaling Event Views & Preventing Cache Meltdowns
+
+An event page blends **immutable venue assets** (SVG map, section polygons, parking info) with **hot mutable seat status**. Serve the static shell from the **CDN edge** (`Cache-Control: immutable`) and cache the live seat availability bitmap in **Redis** (`94%+` hit ratio).
+
+What happens if Redis crashes or a hot `event_id` cache key expires under 32,000 QPS? Without protection, 32,000 simultaneous misses stampede straight into Postgres. Layer three safeguards:
+1. **Single-Flight Request Coalescing:** Per API server (or Redis cluster), collapse concurrent cache-miss rebuilds for the same `event_id` into **one** database query while sibling requests await the shared promise.
+2. **Jittered TTLs + Stale-While-Revalidate:** Stagger cache expirations and serve slightly stale seat maps for `1–2 s` while refreshing asynchronously in the background (remember: Postgres still enforces authoritative seat state at `POST /reserve` time!).
+3. **Degraded-Mode Admission Tightening:** If Redis lock nodes go offline completely, fall back to Postgres `FOR UPDATE SKIP LOCKED` while automatically tightening the Virtual Waiting Room admission rate so Postgres never hits 100% connection saturation.
+
+### Low-Latency Search (SQL `LIKE` -> GIN -> Elasticsearch)
+
+Leading-wildcard SQL queries (`WHERE title LIKE '%taylor%'`) bypass B-tree indexes and force sequential table scans that saturate Postgres CPU at a few hundred QPS. Postgres **GIN full-text indexes** scale cleanly to moderate traffic without extra infrastructure, while production scale streams `events` + `venues` changes asynchronously via **Transactional Outbox + Debezium CDC** into **Elasticsearch** (for fuzzy artist typos, `geo_distance` radius filters, and date/price facets), fronted by a Redis query cache for popular searches.
+
+<InlineStageSlot
+  presetId="dd-caching"
+  title="Surge & Cache-Failure Resilience Topology"
+  caption="Inspect origin QPS amplification when Redis/edge caches go offline under a 32K QPS drop and how single-flight + fallback protects Postgres."
+/>
+
+</Section>
+
+<Section id="final-design" title="Final Design" eyebrow="07 · End-to-End Architecture & Calibration">
+
+Putting every subsystem at its **Great** tier yields a clean separation of concerns that holds sub-100ms `p99` for admitted buyers and **0% oversell** even during a 45,000 QPS celebrity tour drop:
+
+<TradeoffTable
+  headers={["Subsystem", "Core Design Choice", "Correctness / Scale Guarantee"]}
+  rows={[
+    ["Event & Venue Views", "CDN Edge (static SVG/metadata) + Redis seat-status cache + SSE diffs.", "Eliminates ~94% of origin reads and 1s polling amplification."],
+    ["Event Search", "Transactional Outbox -> Debezium CDC -> Elasticsearch + Redis query cache.", "Sub-20ms typo-tolerant & geo-radius search decoupled from OLTP DB."],
+    ["Flash-Sale Surge", "Virtual Waiting Room (Redis/Kafka FIFO) minting signed `X-Queue-Token` JWTs.", "Meters checkout arrivals to downstream Postgres capacity (rho < 0.85)."],
+    ["Seat Reservation", "Redis `SET NX EX 600` (Lua multi-seat lease) + Postgres `RESERVED` / `SKIP LOCKED`.", "Sub-2ms hot-seat rejection in Redis; zero oversell guaranteed by ACID Postgres."],
+    ["Payment & Webhooks", "Idempotency-Key + async Stripe PaymentIntent + grace buffer + compensating refund.", "Retry-safe checkout and clean handling of expiry-vs-webhook races."]
+  ]}
+/>
+
+<InlineStageSlot
+  presetId="final-design"
+  title="Final End-to-End Ticketmaster Architecture (45K QPS Drop)"
+  caption="Explore the fully upgraded pipeline under a 45K QPS flash sale—toggle between Architecture Flow and Seat Contention & M/M/c."
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "How do you prevent a single Taylor Swift stadium drop from slowing down ticket purchases for a 300-seat local jazz club?",
+      signal: "Applies tenant/event isolation: shards transactional Postgres and Redis seat-lock keys by `event_id`, deploys a dedicated Virtual Waiting Room pool per mega-event (bulkhead pattern), and routes flash-sale traffic through isolated edge/API worker pools.",
+      redFlag: "Puts all events in one unpartitioned queue and one shared unsharded DB connection pool."
+    },
+    {
+      question: "A user refreshes the seat map, sees Seat B4 green, clicks Reserve, and gets a 409 Conflict. Isn't Redis stale?",
+      signal: "Explains that brief visual staleness (~100–500 ms between another user locking Seat B4 and SSE/cache propagation) is an intentional AP tradeoff on the read path; Redis `SET NX` + Postgres `RESERVED` enforce strict CP exclusivity at lock time and trigger an immediate UI refresh.",
+      redFlag: "Proposes wrapping the entire seat-map render and user click in a distributed two-phase lock across all viewers."
+    },
+    {
+      question: "How do you stop scalper bots from buying 500 tickets in 2 seconds?",
+      signal: "Combines Edge WAF / Turnstile bot challenges before entering the Virtual Waiting Room, per-account and per-payment-instrument ticket caps enforced transactionally in Postgres, and rate-limited queue token issuance bound to authenticated user_id.",
+      redFlag: "Relies solely on IP-based rate limiting (easily bypassed via residential proxy pools)."
+    }
+  ]}
+/>
+
+</Section>

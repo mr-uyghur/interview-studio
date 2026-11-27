@@ -1,0 +1,139 @@
+---
+id: "system-design/in-a-hurry/key-technologies"
+subtitle: "A practical five-bucket taxonomy of production infrastructure—how Postgres, DynamoDB, Redis, Kafka, SQS, Elasticsearch, and S3 behave under load and when to reach for each."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+sections:
+  - id: "bucket-1-primary-databases"
+    title: "Relational ACID vs. Wide-Column and Key-Value Stores"
+    eyebrow: "01 · System of Record"
+    checkpoint:
+      prompt: "You are designing a multi-tenant SaaS billing and subscription ledger requiring multi-row atomic transactions, ad-hoc reporting joins, and ~2,500 QPS peak. Which primary store is the strongest default?"
+      options:
+        - "Elasticsearch, because it supports fast filtering across invoice attributes."
+        - "PostgreSQL, because it gives ACID transactions, relational integrity, and ample headroom at 2,500 QPS on a single primary with read replicas."
+        - "Cassandra, because wide-column stores offer strong multi-row ACID joins out of the box."
+        - "Redis without persistence, because in-memory stores have the lowest latency."
+      correctIndex: 1
+      explanation: "At 2,500 QPS with strict relational integrity and multi-row ACID transactions, PostgreSQL is an ideal fit. Cassandra sacrifices joins and multi-row ACID for massive distributed write scale you do not need here."
+  - id: "bucket-2-caches-and-coordination"
+    title: "In-Memory Caches and Distributed Coordination"
+    eyebrow: "02 · Memory & State"
+  - id: "bucket-3-logs-and-queues"
+    title: "Append-Only Event Logs vs. Managed Work Queues"
+    eyebrow: "03 · Async Backbone"
+  - id: "bucket-4-search-and-specialized"
+    title: "Search Indexes, Time-Series, and Vector Stores"
+    eyebrow: "04 · Query Engines"
+    checkpoint:
+      prompt: "Why should Elasticsearch almost never serve as your primary system of record?"
+      options:
+        - "Elasticsearch cannot scale horizontally across multiple nodes."
+        - "Elasticsearch cannot perform prefix or fuzzy text matching."
+        - "Near-real-time segment refreshes, distributed split-brain risks, and lack of multi-document ACID transactions make it fragile as a source of truth; sync it asynchronously via CDC or an outbox instead."
+        - "Elasticsearch only supports key-value lookups by integer ID."
+      correctIndex: 2
+      explanation: "Search engines optimize inverted-index retrieval, not transactional durability. Keep authoritative writes in Postgres or DynamoDB and project changes into Elasticsearch asynchronously."
+  - id: "bucket-5-blobs-and-edge"
+    title: "Object Storage, CDNs, and API Gateways"
+    eyebrow: "05 · Edge & Media"
+levelExpectations:
+  mid:
+    - "Selects standard components (SQL vs. NoSQL, Redis, S3, CDN, Queue) for clear functional roles."
+    - "Understands why binary media belongs in object storage rather than relational rows."
+  senior:
+    - "Distinguishes DynamoDB/Cassandra partition-key access modeling from relational joins and transactions."
+    - "Contrasts Kafka's ordered replayable log against SQS's per-message work queue and DLQ semantics."
+    - "Uses Redis data structures (ZSETs, Lua/atomic leases) purposefully while guarding memory limits and eviction."
+  staff:
+    - "Addresses operational failure modes per bucket: Postgres connection exhaustion (PgBouncer), Kafka consumer rebalance storms, and CDC outbox ordering."
+    - "Avoids unnecessary technology sprawl by justifying when a single Postgres + Redis stack outperforms a five-store mesh."
+---
+
+<Section id="bucket-1-primary-databases" title="Relational ACID vs. Wide-Column and Key-Value Stores" eyebrow="01 · System of Record">
+
+You do not need to memorize thirty database logos. Nearly every primary storage choice in an interview comes down to matching your **access patterns, consistency boundary, and write/read scale** against three core archetypes: **PostgreSQL** (Relational ACID), **DynamoDB** (Managed Key-Value / Document), and **Cassandra / ScyllaDB** (Distributed Wide-Column).
+
+<TradeoffTable
+  headers={["Store", "Data Model & Queries", "Scaling & Consistency", "Reach For It When..."]}
+  rows={[
+    ["PostgreSQL", "Normalized tables, foreign keys, rich joins, secondary B-Tree/GIN indexes.", "Vertical + read replicas (~10K writes/s, ~50K reads/s); strict single-node ACID; sharding adds complexity.", "You need multi-row transactions, complex ad-hoc filters, or default OLTP simplicity under ~10K writes/s."],
+    ["DynamoDB", "Key-value / wide-row keyed by (PK, SK); GSIs for alternate lookups.", "Auto-partitioned horizontal scale; single-digit ms p99; eventual or strong per-partition reads.", "Predictable access patterns at massive QPS/storage where joins are unnecessary and partition keys distribute well."],
+    ["Cassandra / ScyllaDB", "Partitioned wide-column tables modeled strictly per query.", "Masterless ring with tunable quorums (W + R > N); linear write scale; no cross-partition ACID.", "Write-heavy ingestion (telemetry, chat history, time-series) exceeding 50K–100K+ writes/s across regions."]
+  ]}
+/>
+
+In Postgres, remember **connection pooling (`PgBouncer`)**: each raw Postgres backend process consumes several megabytes of RAM and context-switching overhead. Putting 500 stateless app pods directly against Postgres exhausts `max_connections` long before CPU saturates. In DynamoDB or Cassandra, design tables **query-first**—choose a high-cardinality partition key (`user_id` or `(tenant_id, bucket_day)`) and sort key (`created_at` or `message_id`) so hot queries read contiguous slices without full-cluster scatter-gather.
+
+</Section>
+
+<Section id="bucket-2-caches-and-coordination" title="In-Memory Caches and Distributed Coordination" eyebrow="02 · Memory & State">
+
+**Redis** and **Memcached** both hold hot state in RAM for sub-millisecond reads, but they solve different problems:
+- **Memcached** is multi-threaded, dead-simple key-value string caching with minimal memory overhead—great for pure look-aside HTML/object caching.
+- **Redis** gives rich atomic in-memory data structures: **Sorted Sets (`ZSET`)** for real-time leaderboards, sliding-window rate limiters, and delayed retry queues; **Hashes** for compact user/session structs; **HyperLogLog** for approximate unique counts (`~12 KB` per counter); and **Lua scripts / `SET NX EX`** for atomic compare-and-set leases.
+
+Keep in mind that classic Redis executes commands on a **single-threaded event loop** (~100K+ ops/sec per shard). Never run `O(N)` blocking commands (`KEYS *`, huge `LRANGE` scans) on a production shard, and partition large datasets with Redis Cluster (16,384 hash slots). For **cache eviction**, pair TTLs with `allkeys-lru` or `allkeys-lfu`, and accept that Redis is ephemeral unless configured with AOF `appendfsync always` (which sacrifices RAM-speed writes).
+
+For **hard coordination metadata**—leader election, distributed configuration, service discovery, and shard maps—use a Raft/Paxos consensus store like **`etcd` or ZooKeeper**, not Redis. Consensus stores write tiny metadata (`KB`, not `TB`) synchronously across a `3–5` node quorum so split-brain cannot grant two active leaders simultaneously.
+
+</Section>
+
+<Section id="bucket-3-logs-and-queues" title="Append-Only Event Logs vs. Managed Work Queues" eyebrow="03 · Async Backbone">
+
+Candidates often treat **Kafka** and **SQS** as interchangeable "queues." Interviewers expect you to separate **ordered replayable event logs** from **stateless task queues**.
+
+<TradeoffTable
+  headers={["Dimension", "Kafka / Kinesis (Event Log)", "SQS / RabbitMQ (Work Queue)"]}
+  rows={[
+    ["Retention & Replay", "Retains ordered events on disk for days/weeks; consumers track offsets and can replay history.", "Deletes message once acknowledged; no historical replay for new consumers."],
+    ["Fan-Out Semantics", "Multiple independent consumer groups read the exact same topic stream without duplicating writes.", "Competes per message; fan-out requires pairing with SNS or exchange bindings."],
+    ["Ordering & Parallelism", "Strict ordering within a partition; max parallelism equals partition count.", "Standard queues trade order for unbounded workers; FIFO queues limit throughput per MessageGroupId."],
+    ["Failure Handling", "Poison pills can stall a partition unless routed to a dead-letter topic.", "Per-message visibility timeout + maxReceiveCount automatically moves poison jobs to a DLQ."]
+  ]}
+/>
+
+Use **SQS** when you just need background workers to process independent jobs (thumbnail generation, welcome emails, webhook retries) with minimal ops overhead. Use **Kafka** when multiple downstream services subscribe to the same stream (billing + analytics + search indexer + audit log), when ordering per entity key matters, or when stream processors like **Flink** aggregate rolling windows directly off the log.
+
+</Section>
+
+<Section id="bucket-4-search-and-specialized" title="Search Indexes, Time-Series, and Vector Stores" eyebrow="04 · Query Engines">
+
+When `WHERE col LIKE '%term%'` or multi-dimensional filtering enters the requirements, relational B-Trees stall because wildcard prefixes break sorted traversal. Specialized Bucket-4 engines step in as **derived secondary views**—never as your primary source of truth:
+
+- **Elasticsearch / OpenSearch:** Tokenizes text into an **inverted index** (`term → posting list of doc IDs`) with BM25 relevance scoring, fuzzy typo tolerance, faceted aggregations, and geo-bounding queries. Feed it asynchronously via **Change Data Capture (CDC)** (e.g., Debezium reading Postgres WAL) or a transactional outbox so search index lag never blocks user writes.
+- **Time-Series & Columnar Analytics (TimescaleDB, InfluxDB, ClickHouse):** Optimize append-heavy timestamped metrics using time-chunked partitions, columnar compression (delta/gorilla encoding), and pre-aggregated continuous rollups (`1m → 1h → 1d`).
+- **Vector Databases (pgvector, Pinecone, Qdrant, Milvus):** Index high-dimensional embeddings (`768–3072` floats) using **HNSW** (hierarchical navigable small-world graphs) or **IVF-PQ** for sub-50 ms Approximate Nearest Neighbor (ANN) semantic retrieval in RAG and recommendation pipelines.
+
+<Callout tone="tip" title="Do Not Over-Fragment Small Workloads">
+If you only need basic full-text search or modest vector similarity (`< 5–10M` rows) alongside ACID transactions, Postgres extensions (`GIN` tsvector indexes and `pgvector`) eliminate cross-store sync lag entirely until scale forces a split.
+</Callout>
+
+</Section>
+
+<Section id="bucket-5-blobs-and-edge" title="Object Storage, CDNs, and API Gateways" eyebrow="05 · Edge & Media">
+
+Never route multi-megabyte images, videos, or documents through your application fleet. Let **Object Storage (S3 / GCS)** and **CDNs (CloudFront / Cloudflare)** absorb binary I/O:
+
+1. **Direct Presigned Uploads:** Client requests upload permission from your API service; the service authorizes the user, creates a `PENDING` metadata row in SQL, and returns a short-lived **presigned `PUT` URL** (or multipart upload session). The client streams bytes directly to S3, which fires an `ObjectCreated` event (or client completion ping) to trigger async validation and transcoding.
+2. **CDN Edge Offload:** Static and immutable media assets (content-addressed or versioned keys like `img/v3/<sha256>.webp`) receive `Cache-Control: public, max-age=31536000, immutable` so edge PoPs serve 95%+ of traffic near the user (`10–30 ms` RTT) without touching origin. For private blobs, issue short-lived **signed CDN URLs or cookies**.
+3. **API Gateway:** Centralize TLS termination, JWT verification, schema validation, and token-bucket rate limiting at the edge gateway so downstream microservices stay focused on domain logic.
+
+<FollowUps
+  title="Technology Selection Questions to Expect"
+  items={[
+    {
+      question: "Why use presigned S3 URLs instead of proxying uploads through an API server?",
+      signal: "Explains that proxying doubles network bandwidth, ties up web worker threads/sockets for slow mobile uploads, and risks OOM/disk exhaustion under spikes.",
+      redFlag: "Says 'presigned URLs make the bytes transfer faster over fiber' (the speed gain is avoiding the extra hop and protecting origin compute)."
+    },
+    {
+      question: "How do you guarantee Kafka processes events in order for a given user without capping total cluster throughput at 1 consumer?",
+      signal: "Partitions the topic by user_id (or entity_id), guaranteeing per-key ordering within a partition while scaling consumers horizontally up to partition count.",
+      redFlag: "Says 'Kafka orders all messages globally across every partition.'"
+    }
+  ]}
+/>
+
+</Section>

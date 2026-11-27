@@ -1,0 +1,173 @@
+---
+id: "system-design/core-concepts/api-design"
+subtitle: "Designing evolvable, idempotent, and abuse-resistant contracts across REST, GraphQL, gRPC, pagination, and rate limiting."
+readingMinutes: 12
+layout: "editorial"
+tier: 1
+sections:
+  - id: "protocol-styles"
+    title: "REST, GraphQL, and gRPC: Picking the Right Contract"
+    eyebrow: "01 · Interface Paradigms"
+  - id: "pagination-strategies"
+    title: "Offset vs. Cursor Pagination at Scale"
+    eyebrow: "02 · Listing & Feeds"
+    checkpoint:
+      prompt: "You are building an infinite-scroll activity feed backed by a Postgres table with 200 million rows sorted by (created_at DESC, id DESC). Why does OFFSET 1000000 LIMIT 20 degrade severely while cursor pagination stays fast?"
+      options:
+        - "OFFSET forces the database to scan and discard 1,000,000 index entries before returning 20 rows, and concurrent inserts shift offsets causing duplicate/skipped items"
+        - "OFFSET locks the entire table exclusively during reads"
+        - "Cursor pagination avoids using indexes altogether"
+        - "OFFSET only works with GraphQL, not REST"
+      correctIndex: 0
+      explanation: "OFFSET N requires walking N+K rows to count and discard the first N, turning deep pages into O(N) scans. Concurrent writes also shift page boundaries, causing duplicates. Keyset/cursor pagination uses a WHERE (created_at, id) < ($ts, $id) index seek in O(log N + K)."
+  - id: "idempotency-safety"
+    title: "Idempotency Keys, Retries, and Concurrency Headers"
+    eyebrow: "03 · Safe Mutations"
+  - id: "rate-limiting"
+    title: "Rate Limiting, Versioning, and Error Semantics"
+    eyebrow: "04 · API Governance & Protection"
+    checkpoint:
+      prompt: "A user clicks 'Confirm Payment' on a spotty mobile network; the request succeeds on the server, but the HTTP 200 response drops before reaching the phone. The client retries automatically. How do you guarantee the card is charged exactly once?"
+      options:
+        - "Use GET instead of POST for payments"
+        - "Require a client-generated Idempotency-Key header stored atomically with the payment state in the database, returning the cached response on duplicate keys"
+        - "Disable retries on the mobile client"
+        - "Set a 1-second TTL in Nginx cache"
+      correctIndex: 1
+      explanation: "An Idempotency-Key (UUIDv4 generated per user checkout attempt) lets the server persist the key alongside the transaction status inside an atomic DB transaction. Replays with the same key return the stored result instead of executing a second charge."
+  - id: "interview-checklist"
+    title: "Structuring the API Section in 5 Minutes"
+    eyebrow: "05 · Practical Delivery"
+levelExpectations:
+  mid:
+    - "Define clear noun-oriented REST endpoints with accurate HTTP verbs, status codes (200/201/400/401/403/404/409/429), and request/response bodies."
+    - "Use cursor pagination for feeds and explain why OFFSET breaks on shifting datasets."
+    - "Never trust client-supplied user_id or price fields; derive identity from the verified auth token."
+  senior:
+    - "Specify Idempotency-Key semantics on all non-idempotent POST mutations and use ETags / If-Match for optimistic concurrency updates."
+    - "Select REST vs GraphQL vs gRPC deliberately based on caller diversity, mobile bandwidth constraints, and internal vs external boundaries."
+    - "Include rate-limiting headers (Retry-After, X-RateLimit-Remaining) and structured error envelopes with correlation IDs."
+  staff:
+    - "Design webhook delivery contracts with HMAC-SHA256 signatures, timestamp replay windows, exponential backoff, and consumer-side idempotency."
+    - "Address backwards-compatible schema evolution (additive fields, Protobuf field numbering, API gateway adapters, deprecation headers)."
+    - "Prevent over-fetching and N+1 amplification in BFF/GraphQL gateways via persisted queries, depth/cost limits, and DataLoader batching."
+---
+
+<Section id="protocol-styles" title="REST, GraphQL, and gRPC: Picking the Right Contract" eyebrow="01 · Interface Paradigms">
+
+An API is a long-lived promise between clients and backend teams. In interviews, candidates often write endpoints by habit (`POST /createPost`) instead of choosing the paradigm that fits the caller, payload shape, and evolution velocity.
+
+<TradeoffTable
+  headers={["Dimension", "REST (HTTP + JSON)", "GraphQL", "gRPC (HTTP/2 + Protobuf)"]}
+  rows={[
+    ["Primary Fit", "Public APIs, external webhooks, CRUD resources, CDN-cacheable GETs.", "Complex UI screens aggregating many resources across web & mobile clients.", "Internal microservice-to-microservice RPCs, streaming, polyglot backends."],
+    ["Over/Under-Fetching", "Fixed resource payloads; often leads to extra round trips or bloated DTOs.", "Client specifies exact fields; eliminates over-fetching on constrained mobile networks.", "Strict method-specific messages; compact binary payloads."],
+    ["HTTP Caching", "Native CDN & browser caching via URL + Cache-Control + ETag.", "Poor out-of-the-box HTTP caching (mostly POST); needs persisted GET queries or client normalized caches.", "No browser/CDN HTTP caching; relies on application-level Redis caching."],
+    ["Key Operational Risk", "Version sprawl across /v1, /v2 endpoints.", "N+1 backend queries and expensive nested query DoS attacks without depth/complexity limits.", "Browser incompatibility without an Envoy / gRPC-Web translation layer."]
+  ]}
+/>
+
+A clean modern pattern is **REST/JSON or GraphQL at the public edge** (behind an API Gateway / Backend-for-Frontend) paired with **gRPC internally** between microservices. Even inside REST, keep resources noun-based (`/events/{id}/bookings`), avoid RPC verbs in URLs unless modeling a state transition (`/bookings/{id}/confirm`), and distinguish `PUT` (full idempotent replacement), `PATCH` (partial update), and `POST` (create or non-idempotent action).
+
+<Callout tone="warn" title="Security Rule: Never trust client-provided identity or pricing">
+In `POST /bookings`, never accept `user_id` or `total_price_cents` from the JSON request body. Extract `user_id` strictly from the verified JWT/session context at the gateway, and compute `total_price_cents` server-side from the authoritative database catalog.
+</Callout>
+
+</Section>
+
+<Section id="pagination-strategies" title="Offset vs. Cursor Pagination at Scale" eyebrow="02 · Listing & Feeds">
+
+Every list endpoint—tweets, search results, order history, audit logs—must be bounded (`limit` capped server-side, e.g., max `100`). Unbounded list calls are an instant outage waiting for a power user with 500,000 rows.
+
+The fork is **Offset Pagination** (`?page=4&limit=20` or `OFFSET 60 LIMIT 20`) versus **Cursor (Keyset) Pagination** (`?cursor=eyJ0cyI6MTcw...&limit=20`).
+
+Offset pagination fails at scale for two independent reasons:
+1. **Linear Scan Cost:** To return rows 1,000,001 to 1,000,020, the database still walks and counts the first 1,000,000 rows inside the index before discarding them. Latency degrades linearly with page depth.
+2. **Page Drift:** If three new items are inserted at the top while a user reads Page 1, requesting Page 2 (`OFFSET 20`) returns the last three items from Page 1 all over again.
+
+**Cursor pagination** encodes the sort key of the last seen item (e.g., `(created_at, id)` Base64-encoded into an opaque string) and issues:
+
+```sql
+SELECT id, author_id, body, created_at
+FROM posts
+WHERE (created_at, id) < ('2026-11-26T08:00:00Z', 9841203)
+ORDER BY created_at DESC, id DESC
+LIMIT 21; -- fetch limit + 1 to detect has_more cheaply without COUNT(*)
+```
+
+Including a unique tie-breaker (`id`) guarantees deterministic ordering when two rows share an identical millisecond timestamp, and fetching `limit + 1` avoids running an expensive `SELECT COUNT(*)` just to render a "Next Page" button. Reserve offset pagination strictly for small, static admin tables where jumping directly to "Page 47" is required.
+
+### Designing Opaque Cursors Without Leaking Internals
+
+Avoid exposing raw SQL column names or internal integer IDs directly in query strings like `?after_ts=2026-11-26&after_id=9841`. Instead, serialize a small JSON tuple (`{"t":1764144000,"id":9841}`), Base64url-encode it, and optionally sign it with an HMAC tag if exposing sorting fields reveals sensitive tenant volume. If you ever change your underlying sort order or migrate from numeric IDs to UUIDv7, the opaque `?cursor=...` contract remains untouched for mobile and third-party callers.
+
+</Section>
+
+<Section id="idempotency-safety" title="Idempotency Keys, Retries, and Concurrency Headers" eyebrow="03 · Safe Mutations">
+
+Distributed networks fail ambiguously: when a client times out waiting on `POST /payments` or `POST /bookings/reserve`, it cannot tell whether the request never arrived, crashed mid-flight, or committed right before the TCP connection reset. Retrying without protection creates duplicate orders, double charges, or orphaned resources.
+
+HTTP classifies `GET`, `HEAD`, `PUT`, and `DELETE` as logically idempotent, but `POST` is **not** idempotent by default. To make state-changing `POST` endpoints retry-safe:
+
+1. **Client generates an `Idempotency-Key` (UUIDv4)** tied to the specific user intent (generated when the checkout screen loads, *not* per network retry).
+2. **Server records `(user_id, idempotency_key)`** in a transactional table (or Redis + DB unique constraint) inside the **same database transaction** that creates the booking or charge, or uses an explicit `IN_PROGRESS` lock row to reject concurrent identical requests with `409 Conflict` / `425 Too Early`.
+3. **Verify Payload Hash:** Store a SHA-256 hash of the request payload alongside the key. If a buggy client reuses the same `Idempotency-Key` with a different amount or seat ID, return `422 Unprocessable Entity` instead of silently returning the old receipt.
+4. **Reconcile External Side Effects:** If your server calls Stripe *inside* a transaction window, never hold a DB lock open during the HTTP call to Stripe. Persist a `PENDING` ledger row with the idempotency key first, call Stripe passing the exact same `Idempotency-Key` downstream, and transition the local state via atomic update or webhook reconciliation.
+
+For concurrent updates on an existing resource (`PATCH /documents/{id}`), pair `GET` responses with an **`ETag`** header (`"v14"`) and require **`If-Match: "v14"`** on writes. If another editor bumped the document to `"v15"` first, the server rejects the stale overwrite with **`412 Precondition Failed`** instead of silently clobbering changes (the Lost Update problem).
+
+</Section>
+
+<Section id="rate-limiting" title="Rate Limiting, Versioning, and Error Semantics" eyebrow="04 · API Governance & Protection">
+
+Public and internal APIs need guardrails against both malicious abuse and buggy client retry loops:
+
+- **Rate-Limiting Algorithms:** **Token Bucket** allows short controlled bursts while capping sustained rate (ideal for interactive APIs); **Sliding Window Counter** blends weighted current/previous window buckets in O(1) memory to eliminate the boundary-burst flaw of fixed windows (where a client fires 100 requests at `00:59` and 100 more at `01:01`). Return **`429 Too Many Requests`** with standard `Retry-After` and `X-RateLimit-Remaining` headers so well-behaved SDKs back off cleanly.
+- **API Versioning & Backward Compatibility:** Use URI versioning (`/v1/orders`) or date-pinned header versions (`Stripe-Version: 2026-11-01`) for breaking public contract shifts, and avoid breaking changes altogether through **additive evolution**—add new optional fields, never repurpose or remove existing fields, and ensure clients ignore unrecognized fields.
+- **Structured Error Envelopes:** Return consistent machine-readable JSON on `4xx`/`5xx` (`{ "error": { "code": "SEAT_ALREADY_HELD", "message": "...", "request_id": "req_9f2a" } }`) rather than plain HTML or naked strings, so clients can branch reliably on `code` and support teams can correlate `request_id` across distributed traces.
+- **Webhooks & Async Callbacks:** When notifying external integrators asynchronously (`payment.succeeded`), sign every payload with **`HMAC-SHA256`** plus a `timestamp` header (reject replays older than 5 minutes), deliver with exponential backoff to a Dead-Letter Queue, and instruct receivers to deduplicate on `event_id`.
+
+<BackOfEnvelope
+  title="API Payload & Rate-Limit Overhead Check"
+  items={[
+    {
+      label: "Token Bucket State in Redis",
+      formula: "10M active API keys * ~100 B (tokens + timestamp + key overhead)",
+      result: "~1 GB RAM",
+      note: "Fits effortlessly inside a single small Redis shard with sub-millisecond Lua script checks."
+    },
+    {
+      label: "Idempotency Key Table (30-day TTL)",
+      formula: "500 writes/s * 86,400 * 30d * 256 B",
+      result: "~330 GB / month",
+      note: "Partition by day and drop partitions after 24h–7d once retry windows close."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="interview-checklist" title="Structuring the API Section in 5 Minutes" eyebrow="05 · Practical Delivery">
+
+In a 45-minute system design interview, your API design block should take **3 to 5 minutes**—just enough to nail the contract without bogging down in boilerplate CRUD fields:
+
+1. **Map one endpoint per core functional requirement** (e.g., Search, View, Reserve, Confirm).
+2. **State the transport choice** in one sentence (REST/JSON for public web, SSE for live diffs, gRPC between internal services).
+3. **Call out 2–3 production contract details proactively:** cursor pagination on lists, `Idempotency-Key` on mutations, `user_id` derived from auth context, and `limit` bounds.
+
+<FollowUps
+  items={[
+    {
+      question: "How do you prevent a client from bypassing idempotency or exhausting your idempotency table?",
+      signal: "Scopes keys by (tenant_id, idempotency_key), validates request payload hash on replay, uses a time-bounded retention window (e.g., 24 hours via partitioned tables or Redis TTL), and rejects concurrent in-flight duplicates with 409/425.",
+      redFlag: "Keeps idempotency keys forever in an unindexed table or generates the key on the server instead of the client."
+    },
+    {
+      question: "When would you choose GraphQL over REST, and how do you protect the GraphQL server?",
+      signal: "Picks GraphQL for multi-client BFF aggregation with varied screen payloads; mitigates N+1 queries with per-request DataLoader batching and prevents adversarial deep queries via persisted queries, depth limits, and query-cost analysis.",
+      redFlag: "Claims GraphQL automatically reduces backend DB load without mentioning resolver N+1 fan-out."
+    }
+  ]}
+/>
+
+</Section>
