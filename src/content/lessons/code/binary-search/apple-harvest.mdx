@@ -86,7 +86,7 @@ A tree of a billion apples needs about 30 tests, not a billion.
 
 <Section id="slips" title="Slips to avoid" eyebrow="03 · Interview">
 
-- **Rounding.** Use `(count + k - 1) // k`. It rounds up using integers only.
+- **Rounding.** Use `(count + k - 1) // k`. It rounds up using integers only. In 32-bit languages, keep the hour total in 64 bits.
 - **Lower bound.** Start at 1. A speed of 0 divides by zero.
 - **Time limit below the tree count.** Then no speed works. Confirm that the input rules this out.
 

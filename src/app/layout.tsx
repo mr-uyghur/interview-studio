@@ -26,7 +26,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Interview Studio — Interactive Technical Interview Workspace',
+  title: 'Interview Studio: visual interview preparation',
   description:
     'Interactive engineering interview workspace: editorial lessons, simulations, WASM coding sandboxes, spaced repetition, and company-calibrated guides.',
 };

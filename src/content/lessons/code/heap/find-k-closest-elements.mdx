@@ -49,7 +49,7 @@ levelExpectations:
 
 <Section id="question" title="Neighbours of x" eyebrow="01 · Understand">
 
-Given a **sorted** array, return the `k` values closest to `x`, in ascending order. On a tie in distance, the smaller value wins.
+Given a **sorted** array, return the `k` values closest to `x`, in ascending order. On a tie in distance, the smaller value wins. `k` is at least 1 and at most the array length.
 
 In `[2, 5, 6, 9, 11]` with `k = 2` and `x = 8`, the gaps are 6, 3, 2, 1, 3. The answer is `[6, 9]`.
 
@@ -66,7 +66,7 @@ Compare the block at `mid` with the block one step right. They differ in two val
 
 Keep the gaps signed, without `abs`.
 
-The answer to that question is "yes, go right" for every start up to some point and "no" after it, which is exactly what binary search needs.
+The test "go right?" says yes for every start up to some point and no after it, which is exactly what binary search needs.
 
 </Section>
 

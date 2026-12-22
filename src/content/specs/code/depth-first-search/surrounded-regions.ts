@@ -153,7 +153,7 @@ const spec: CodingSpec = {
     ],
   },
   testCases: [
-    { id: 'mix', name: 'One pocket, one leak', inputDisplay: '5×5', args: [x('XXXXX', 'XOOXX', 'XXXOX', 'XOXOX', 'XOXXX')], expected: x('XXXXX', 'XXXXX', 'XXXXX', 'XOXXX', 'XOXXX'), inPlaceArgIndex: 0 },
+    { id: 'mix', name: 'Two pockets, one exit', inputDisplay: '5×5', args: [x('XXXXX', 'XOOXX', 'XXXOX', 'XOXOX', 'XOXXX')], expected: x('XXXXX', 'XXXXX', 'XXXXX', 'XOXXX', 'XOXXX'), inPlaceArgIndex: 0 },
     { id: 'open', name: 'Everything escapes', inputDisplay: '[["O","O"],["O","X"]]', args: [x('OO', 'OX')], expected: x('OO', 'OX'), inPlaceArgIndex: 0 },
     { id: 'one', name: 'Single O', inputDisplay: '[["O"]]', args: [x('O')], expected: x('O'), inPlaceArgIndex: 0 },
     { id: 'centre', name: 'Trapped centre', inputDisplay: '3×3', args: [x('XXX', 'XOX', 'XXX')], expected: x('XXX', 'XXX', 'XXX'), inPlaceArgIndex: 0 },

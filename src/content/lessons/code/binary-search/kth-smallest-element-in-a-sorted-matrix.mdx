@@ -79,18 +79,16 @@ Each step leaves a row or a column for good, so at most `2n` steps. With about `
 
 <Section id="choose" title="Or use a heap" eyebrow="03 · Interview">
 
-Treat each row as a sorted list and merge them: push each row's first entry, pop the smallest `k` times, and push that entry's right neighbour after each pop.
+Treat each row as a sorted list and merge them: push the first entry of each of the first `min(n, k)` rows (lower rows cannot matter), pop the smallest `k` times, and push that entry's right neighbour after each pop.
 
 <TradeoffTable
   headers={["Approach", "Time", "Extra space", "Best when"]}
   rows={[
     ["Sort everything", "O(n² log n)", "O(n²)", "The grid is tiny"],
-    ["Heap merge", "O(n + k log n)", "O(n)", "k is small"],
+    ["Heap merge", "O(k log min(n, k))", "O(min(n, k))", "k is small"],
     ["Value search", "O(n log R)", "O(1)", "k is large"]
   ]}
 />
-
-The heap bound assumes you start it with one `heapify`.
 
 <FollowUps
   items={[

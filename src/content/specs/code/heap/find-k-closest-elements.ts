@@ -11,7 +11,7 @@ interface Input {
 const trace: AlgoTrace<Input> = {
   presets: [
     { label: 'Target between values', input: { arr: [2, 5, 6, 9, 11, 14, 20, 23], k: 3, x: 12 } },
-    { label: 'Tie goes left', input: { arr: [1, 3, 5, 7, 9], k: 2, x: 6 } },
+    { label: 'Tie goes left', input: { arr: [1, 3, 5, 7, 9], k: 1, x: 6 } },
     { label: 'Target past the end', input: { arr: [4, 4, 4, 8, 9], k: 2, x: 30 } },
   ],
   validate: ({ arr, k, x }) =>

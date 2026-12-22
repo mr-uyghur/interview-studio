@@ -33,7 +33,7 @@ sections:
         - "`i`"
         - "`i - top + 1`"
       correctIndex: 1
-      explanation: "Both `L` and `i` are too short to include, so the width is the gap strictly between them."
+      explanation: "`L` is shorter and `i` ends the stretch, so the width is the gap strictly between them."
   - id: "traps"
     title: "Traps"
     eyebrow: "03 · Interview"
@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="shape" title="Under the skyline" eyebrow="01 · Understand">
 
-Bars of width 1 stand side by side. Find the largest rectangle that fits entirely under them.
+Bars of width 1 and whole heights, zero or more, stand side by side. With no bars the area is 0. Find the largest rectangle that fits entirely under them.
 
 For `[2, 5, 6, 5, 1, 4]` the answer is **15**: height 5 across three bars. The tallest bar gives only 6, and the widest rectangle, height 1, also gives 6.
 

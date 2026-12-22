@@ -57,7 +57,7 @@ const trace: AlgoTrace<Input> = {
         tones[id] = 'bad';
         show(
           `${value} is outside ${show_(low)}..${show_(high)}`,
-          value <= low ? `An ancestor on the left side of this path demands something larger than ${show_(low)}.` : `An ancestor higher up demands something smaller than ${show_(high)}.`,
+          value <= low ? `This node is in the right subtree of ${show_(low)}, so it must be larger than ${show_(low)}.` : `This node is in the left subtree of ${show_(high)}, so it must be smaller than ${show_(high)}.`,
           { ts: 'if (node.val <= low || node.val >= high) return false;', py: 'if not (low < node.val < high):' }
         );
         stack.pop();
@@ -71,7 +71,7 @@ const trace: AlgoTrace<Input> = {
       tones[id] = ok ? 'done' : 'bad';
       show(
         `The subtree at ${value} returns ${ok}`,
-        ok ? 'Both sides respected every limit.' : 'A false below ends the search: and skips whatever has not been checked.',
+        ok ? 'Both sides respected every limit.' : 'One false below is enough, so the and operator skips whatever has not been checked.',
         { ts: 'return check(node.left, low, node.val) && check(node.right, node.val, high);', py: 'return check(node.left, low, node.val) and check(node.right, node.val, high)' }
       );
       return ok;

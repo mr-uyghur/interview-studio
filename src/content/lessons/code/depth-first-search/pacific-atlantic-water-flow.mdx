@@ -52,7 +52,7 @@ levelExpectations:
 
 `heights` is a map of land. The Pacific lies along the **top and left** edges, the Atlantic along the **bottom and right**. Water moves to a side neighbour that is **equal or lower**, and off the map into the ocean on that edge.
 
-Return every cell `[r, c]` whose rain can reach **both**, listed row by row.
+Return every cell `[r, c]` whose rain can reach **both**, listed row by row. The map has at least one cell.
 
 <TryFirst question="The direct plan is to search downhill from every cell. On a 200 × 200 map, how much work is that in the worst case?">
 

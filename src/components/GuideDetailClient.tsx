@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useStudyActions, useStudyData } from '@/components/AppProvider';
 import { MasteryChip } from '@/components/MasteryChip';
-import { getCuratedModules, normalizeGuide } from '@/content/curriculum';
+import { getCuratedModules, getTrackSummary, normalizeGuide } from '@/content/curriculum';
 import type { CuratedModuleRef, GuidePlaybook } from '@/content/types';
 
 const TIER_LABEL: Record<CuratedModuleRef['tier'], string> = {
@@ -130,7 +130,7 @@ export function GuideDetailClient({ guide: rawGuide }: { guide: GuidePlaybook })
 
           <div>
             <h2 className="text-xs font-semibold text-ink-muted">
-              Priority Tracks
+              Tracks to study first
             </h2>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {guide.priorityTracks.map((track) => (
@@ -139,7 +139,7 @@ export function GuideDetailClient({ guide: rawGuide }: { guide: GuidePlaybook })
                   href={`/learn/${track}`}
                   className="rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent hover:opacity-85"
                 >
-                  {track.replace(/-/g, ' ')}
+                  {getTrackSummary(track)?.title ?? track}
                 </Link>
               ))}
             </div>
@@ -180,8 +180,8 @@ export function GuideDetailClient({ guide: rawGuide }: { guide: GuidePlaybook })
           <div className="divide-y divide-hairline rounded-xl border border-hairline bg-surface">
             {guide.loopStages.map((stage) => (
               <article key={stage.name} className="p-6 space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <div className="space-y-1">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+                  <div className="min-w-0 space-y-1">
                     <h3 className="font-serif text-xl font-medium text-ink">
                       {stage.name}
                     </h3>

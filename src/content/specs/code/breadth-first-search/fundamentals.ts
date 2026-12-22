@@ -110,7 +110,8 @@ export function levelFrames(tree: (number | null)[], hooks: LevelHooks): Frame[]
 /** "queued 3 and 10" for the children of a node. */
 export function childText(node: TreeShape, tree: (number | null)[]): string {
   const kids = [node.left, node.right].filter(Boolean).map((id) => tree[Number(id!.slice(1))]);
-  return kids.length ? `Its children ${kids.join(' and ')} join the back.` : 'It has no children.';
+  if (kids.length === 0) return 'It has no children.';
+  return kids.length === 1 ? `Its child ${kids[0]} joins the back.` : `Its children ${kids.join(' and ')} join the back.`;
 }
 
 const trace: AlgoTrace<TreeInput> = {

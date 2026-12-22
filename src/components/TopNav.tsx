@@ -90,7 +90,7 @@ export function TopNav() {
             >
               {allGuides.map((guide) => (
                 <option key={guide.slug} value={guide.slug} className="bg-surface text-ink">
-                  {guide.company} — {guide.level}
+                  {guide.company}: {guide.level}
                 </option>
               ))}
             </select>
@@ -178,7 +178,7 @@ export function TopNav() {
             >
               {allGuides.map((guide) => (
                 <option key={guide.slug} value={guide.slug} className="bg-surface text-ink">
-                  {guide.company} — {guide.level}
+                  {guide.company}: {guide.level}
                 </option>
               ))}
             </select>

@@ -32,7 +32,7 @@ const trace: AlgoTrace<TreeInput> = {
       finish: () => ({
         title: 'One value per level',
         note: 'This is what you would see looking at the tree from the right.',
-        code: { ts: 'return view;', py: 'return view' },
+        code: { ts: 'return view;', py: 'return view@@2' },
         result: view,
       }),
     });

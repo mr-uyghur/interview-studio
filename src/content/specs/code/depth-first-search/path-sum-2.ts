@@ -137,7 +137,7 @@ const spec: CodingSpec = {
     { id: 'inner', name: 'Sum ends at an inner node', inputDisplay: 'root=[1,2], target=1', args: [[1, 2], 1], expected: [] },
     { id: 'negative', name: 'Negative values', inputDisplay: 'root=[-2,null,-3], target=-5', args: [[-2, null, -3], -5], expected: [[-2, -3]] },
   ],
-  complexity: { bruteForce: 'O(n · h) time, O(n · h) space', optimal: 'O(n²) worst case time, O(h) space besides the output' },
+  complexity: { bruteForce: 'O(n · h) time, O(h²) space besides the output (new list at every call)', optimal: 'O(n + matches × h) time, O(n²) worst; O(h) space besides the output' },
   trace,
 };
 

@@ -40,7 +40,7 @@ const trace: AlgoTrace<TreeInput> = {
       finish: () => ({
         title: 'Every level is summed',
         note: 'The queue is empty, so there is no deeper level.',
-        code: { ts: 'return sums;', py: 'return sums' },
+        code: { ts: 'return sums;', py: 'return sums@@2' },
         result: sums,
       }),
     });

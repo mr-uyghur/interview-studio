@@ -14,7 +14,7 @@ sections:
     title: "What counts as valid"
     eyebrow: "01 · Understand"
     checkpoint:
-      prompt: "`([)]` has two of each bracket in matching kinds. Why is it invalid?"
+      prompt: "`([)]` has one opener and one closer of each kind it uses. Why is it invalid?"
       options:
         - "The counts are odd"
         - "`(` closes while `[`, opened after it, is still open"
@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="problem" title="What counts as valid" eyebrow="01 · Understand">
 
-You are writing the bracket check for a small editor. The input holds only `()[]{}`. It is valid when every opener is closed by the **same kind**, in the **reverse order** of opening, and no closer is left without a partner.
+You are writing the bracket check for a small editor. The input holds only `()[]{}`. It is valid when every opener is closed by the **same kind**, in the **reverse order** of opening, and no closer is left without a partner. An empty input is valid.
 
 | Input | Valid? | Reason |
 | --- | --- | --- |

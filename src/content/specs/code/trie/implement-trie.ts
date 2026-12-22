@@ -96,7 +96,7 @@ const trace: AlgoTrace<Input> = {
       } else {
         results.push(null);
         if (!reached || !ends.has(text)) {
-          show(`delete "${text}": not stored`, 'Nothing to unmark, so nothing changes.', { ts: 'if (!path[word.length].isWord) return;', py: 'if len(path) <= len(word) or not path[-1].is_word:' }, path, 'bad');
+          show(`delete "${text}": not stored`, 'Nothing to unmark, so nothing changes.', { ts: reached ? 'if (!path[word.length].isWord) return;' : 'if (!next) return;', py: 'if len(path) <= len(word) or not path[-1].is_word:' }, path, 'bad');
           continue;
         }
         ends.delete(text);

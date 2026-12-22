@@ -11,15 +11,14 @@ const trace: AlgoTrace<Input> = {
     { label: 'Two zeros', input: { mat: [[0, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 0]] } },
     { label: 'One zero in a corner', input: { mat: [[1, 1, 1], [1, 1, 1], [1, 1, 0]] } },
     { label: 'All zeros', input: { mat: [[0, 0], [0, 0]] } },
+    { label: 'No zero at all', input: { mat: [[1, 1], [1, 1]] } },
   ],
   validate: ({ mat }) =>
     !Array.isArray(mat) || mat.length < 1 || mat.length > 4 || !mat.every((r) => Array.isArray(r) && r.length === mat[0].length && r.length >= 1 && r.length <= 5)
       ? 'Use a rectangle of up to 4 rows and 5 columns.'
       : mat.some((r) => r.some((v) => v !== 0 && v !== 1))
         ? 'Cells must be 0 or 1.'
-        : mat.every((r) => r.every((v) => v === 1))
-          ? 'Include at least one 0.'
-          : null,
+        : null,
   frames: ({ mat }) => {
     const frames: Frame[] = [];
     const rows = mat.length;
@@ -55,10 +54,11 @@ const trace: AlgoTrace<Input> = {
       });
     };
 
-    show(`Queue all ${queue.length} zeros at once`, 'Each is at distance 0. Searching from all of them together means the first wave to reach a cell came from its closest zero.', {
+    show(queue.length ? `Queue all ${queue.length} zero${queue.length > 1 ? 's' : ''} at once` : 'No zero to start from', queue.length ? 'Each is at distance 0. Searching from all of them together means the first wave to reach a cell came from its closest zero.' : 'The queue starts empty, so the loop never runs and every cell stays -1.', {
       ts: 'if (mat[r][c] === 0) {',
       py: 'if mat[r][c] == 0:',
     });
+    if (!queue.length) show('The loop never starts', 'With no zero there is no wave, so no cell is ever given a distance.', { ts: 'while (queue.size > 0) {', py: 'while queue:' });
     while (queue.length > 0) {
       const [r, c] = queue.shift()!;
       if (dist[r][c] > level) {
@@ -86,7 +86,7 @@ const trace: AlgoTrace<Input> = {
       done.push(current);
     }
     current = null;
-    show('Every cell has its distance', 'The queue is empty. Each cell was set once and expanded once.', { ts: 'return dist;', py: 'return dist' }, [], { result: dist });
+    show(dist[0][0] < 0 ? 'No cell can reach a zero' : 'Every cell has its distance', dist[0][0] < 0 ? 'The answer is -1 everywhere (shown as ?).' : 'The queue is empty. Each cell was set once and expanded once.', { ts: 'return dist;', py: 'return dist' }, [], { result: dist });
     return frames;
   },
 };
@@ -162,6 +162,7 @@ const spec: CodingSpec = {
     { id: 'single', name: 'Single cell', inputDisplay: '[[0]]', args: [[[0]]], expected: [[0]] },
     { id: 'corner', name: 'One zero in a corner', inputDisplay: '3×3', args: [[[1, 1, 1], [1, 1, 1], [1, 1, 0]]], expected: [[4, 3, 2], [3, 2, 1], [2, 1, 0]] },
     { id: 'zeros', name: 'All zeros', inputDisplay: '2×2', args: [[[0, 0], [0, 0]]], expected: [[0, 0], [0, 0]] },
+    { id: 'none', name: 'No zero', inputDisplay: '[[1,1],[1,1]]', args: [[[1, 1], [1, 1]]], expected: [[-1, -1], [-1, -1]] },
     { id: 'row', name: 'One row', inputDisplay: '[[1,1,0,1,1,1]]', args: [[[1, 1, 0, 1, 1, 1]]], expected: [[2, 1, 0, 1, 2, 3]] },
   ],
   complexity: { bruteForce: 'O((R·C)²) time: a separate search from every 1', optimal: 'O(R·C) time, O(R·C) space' },

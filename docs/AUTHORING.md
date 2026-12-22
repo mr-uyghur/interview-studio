@@ -160,7 +160,7 @@ values. Tell the reader what to try.
 | `BarCompare` | comparing a few numbers | `title, unit?, log?, items: {label, value, note?, tone?}` |
 | `BackOfEnvelope` | a fixed calculation | `items: {label, formula?, result, note?}` |
 | `TradeoffTable` | a small comparison grid | `headers[], rows[][]` |
-| `Steps` | an ordered procedure, with timings | `items: {title ≤60, text ≤320, time?}` (2–8) |
+| `Steps` | an ordered procedure, with timings | `items: {title ≤60, text ≤320, time? ≤16}` (2–8) |
 | `FlipCards` | recall: question front, answer back | `items` is called `cards: {front ≤140, back ≤280}` (2–9) |
 | `TryFirst` | make the reader think before an answer | `question`, children |
 | `FollowUps` | interviewer follow-ups | `items: {question, signal, redFlag?}` |
@@ -220,7 +220,7 @@ frames.push({
 - `values` must be copied when the array changes (`values: [...nums]`). Give moving items stable `ids` so swaps slide.
 - `items` of a stack or queue are objects: `{ value, tone? }`.
 - Name the decision, not the syntax: "7 beats the best so far", not "update best".
-- 8 to 25 frames for the first preset; the limit is 90. Two or three presets, one of them an edge case. Small inputs.
+- 8 to 25 frames for the first preset; at least 3, at most 90. Two or three presets, one of them an edge case. Small inputs.
 - The last frame has `result`, equal to what the solution returns (for in-place problems, the final array).
 - `validate(input)` returns a friendly message for bad custom input (wrong type, too long to draw), else `null`.
 - Recursion: show the call stack as a `stack` panel or badges on the tree. DP: show the table filling, with `arrows`

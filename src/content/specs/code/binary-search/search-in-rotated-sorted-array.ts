@@ -165,6 +165,7 @@ const spec: CodingSpec = {
     { id: 'miss', name: 'Not there', inputDisplay: '[30,35,41,52,8,13,21], 10', args: [[30, 35, 41, 52, 8, 13, 21], 10], expected: -1 },
     { id: 'plain', name: 'Not rotated', inputDisplay: '[2,4,6,8,10], 8', args: [[2, 4, 6, 8, 10], 8], expected: 3 },
     { id: 'two', name: 'Two values', inputDisplay: '[9,4], 4', args: [[9, 4], 4], expected: 1 },
+    { id: 'empty', name: 'Empty list', inputDisplay: '[], 5', args: [[], 5], expected: -1 },
     { id: 'one', name: 'One value', inputDisplay: '[7], 7', args: [[7], 7], expected: 0 },
     { id: 'end', name: 'Target at the right end', inputDisplay: '[5,6,1,2,3], 3', args: [[5, 6, 1, 2, 3], 3], expected: 4 },
   ],

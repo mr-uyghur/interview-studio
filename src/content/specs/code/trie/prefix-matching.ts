@@ -197,7 +197,7 @@ export function prefixMatch(words: string[], prefix: string): string[] {
     { id: 'dupes', name: 'Duplicate words listed once', inputDisplay: '["ox","ox"], "o"', args: [['ox', 'ox'], 'o'], expected: ['ox'], unorderedArray: true },
     { id: 'long', name: 'Prefix longer than any word', inputDisplay: '["at"], "atom"', args: [['at'], 'atom'], expected: [], unorderedArray: true },
   ],
-  complexity: { bruteForce: 'O(n · L) time per query', optimal: 'O(P + S + output) per query, S = nodes under the prefix' },
+  complexity: { bruteForce: 'O(n · L) time per query', optimal: 'O(total characters) to build once, then O(P + S + output) per query (P prefix length, S nodes under it)' },
   trace,
 };
 

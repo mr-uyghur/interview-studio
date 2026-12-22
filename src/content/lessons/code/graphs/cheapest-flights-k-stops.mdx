@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="fare" title="Cheap, but not too many hops" eyebrow="01 · Understand">
 
-Cities are `0` to `n − 1` and each flight is `[from, to, price]`, one way. Find the cheapest fare from `src` to `dst` with **at most `k` stops**, or `-1`.
+Cities are `0` to `n − 1` and each flight is `[from, to, price]`, one way. Find the cheapest fare from `src` to `dst` with **at most `k` stops**, or `-1`. Prices are not negative, and if `src` is `dst` the fare is 0.
 
 A stop is a city in the middle, so `k` stops means up to `k + 1` flights. In the first example, `0→1→2→3` costs only 150 but has two stops. With one stop, the best is `0→2→3` at 250.
 

@@ -725,9 +725,20 @@ function IntervalView({ p }: { p: IntervalPanel }) {
   const fits = (it: (typeof p.items)[number]) => textW(text(it), 11) + 8 < width(it);
   // A label beside a short bar can run into the next bar of the row. Then such labels go above their bars.
   const above = p.items.some((a, i) => !fits(a) && p.items.some((b, j) => i !== j && rows[i] === rows[j] && b.start >= a.end && x(b.start) < x(a.end) + textW(text(a), 11) + 8));
-  const rowH = above ? 44 : 30;
-  const lift = above ? 14 : 0;
   const clampX = (at: number, s: string) => Math.min(W - textW(s, 11) / 2 - 2, Math.max(textW(s, 11) / 2 + 2, at));
+  // Labels above that would touch each other move up a level.
+  const levels = new Map<number, number>();
+  if (above) {
+    const mid = (i: number) => clampX(x(p.items[i].start) + width(p.items[i]) / 2, text(p.items[i]));
+    const order = p.items.map((_, i) => i).filter((i) => !fits(p.items[i])).sort((a, b) => mid(a) - mid(b));
+    for (const i of order) {
+      let level = 0;
+      while ([...levels].some(([j, l]) => l === level && rows[j] === rows[i] && Math.abs(mid(i) - mid(j)) < (textW(text(p.items[i]), 11) + textW(text(p.items[j]), 11)) / 2 + 4)) level++;
+      levels.set(i, level);
+    }
+  }
+  const lift = above ? 14 * (Math.max(0, ...levels.values()) + 1) : 0;
+  const rowH = 30 + lift;
   const H = top + (Math.max(...rows) + 1) * rowH + 24;
   const stepRaw = span / 10;
   const mag = 10 ** Math.floor(Math.log10(Math.max(stepRaw, 0.1)));
@@ -761,7 +772,7 @@ function IntervalView({ p }: { p: IntervalPanel }) {
               strokeDasharray={toneDash(it.tone)}
               style={{ fill: toneFill(it.tone), stroke: TONE_VAR[it.tone ?? 'idle'], transition: 'width 380ms, fill 250ms' }}
             />
-            <Txt x={over ? clampX(x(it.start) + w / 2, label) - x(it.start) : inside ? w / 2 : flip ? -5 : w + 5} y={over ? -4 : 14.5} size={11} anchor={inside || over ? 'middle' : flip ? 'end' : 'start'} color={toneInk(it.tone)}>
+            <Txt x={over ? clampX(x(it.start) + w / 2, label) - x(it.start) : inside ? w / 2 : flip ? -5 : w + 5} y={over ? -4 - 14 * (levels.get(i) ?? 0) : 14.5} size={11} anchor={inside || over ? 'middle' : flip ? 'end' : 'start'} color={toneInk(it.tone)}>
               {label}
             </Txt>
           </g>

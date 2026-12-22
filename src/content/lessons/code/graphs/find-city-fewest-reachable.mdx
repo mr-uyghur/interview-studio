@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="remote" title="Which town is most cut off?" eyebrow="01 · Understand">
 
-Towns `0` to `n − 1` are joined by two-way roads `[a, b, length]`. A town **reaches** another if the shortest route between them is at most `distanceThreshold`.
+Towns `0` to `n − 1` are joined by two-way roads `[a, b, length]` with positive lengths. A pair may have more than one road. A town **reaches** another if the shortest route between them is at most `distanceThreshold`.
 
 Return the town that reaches the **fewest** others. If several tie, return the **largest** number. The tie rule is why the final comparison is `<=` while scanning upwards.
 

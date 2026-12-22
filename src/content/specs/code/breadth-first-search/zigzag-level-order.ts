@@ -41,7 +41,7 @@ const trace: AlgoTrace<TreeInput> = {
       finish: () => ({
         title: 'All levels written',
         note: 'The traversal was plain BFS throughout. Only the writing position alternated.',
-        code: { ts: 'return result;', py: 'return result' },
+        code: { ts: 'return result;', py: 'return result@@2' },
         result: out,
       }),
     });

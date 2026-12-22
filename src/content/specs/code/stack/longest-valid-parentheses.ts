@@ -130,7 +130,7 @@ const spec: CodingSpec = {
     { id: "open", name: "Extra opener first", inputDisplay: "\"(()\"", args: ["(()"], expected: 2 },
     { id: "nest", name: "Fully nested", inputDisplay: "\"((()))\"", args: ["((()))"], expected: 6 },
   ],
-  complexity: { bruteForce: 'O(n³) time, O(n) space (check every substring)', optimal: 'O(n) time, O(n) space' },
+  complexity: { bruteForce: 'O(n³) time, O(1) space (check every substring)', optimal: 'O(n) time, O(n) space' },
   trace,
 };
 

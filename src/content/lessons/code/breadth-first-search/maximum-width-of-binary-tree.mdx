@@ -48,7 +48,7 @@ levelExpectations:
 
 <Section id="problem" title="Holes count" eyebrow="01 · Understand">
 
-The **width** of a level is the distance from its leftmost node to its rightmost node, both included, counting the empty places between them as if the tree were full. Return the largest width.
+The **width** of a level is the distance from its leftmost node to its rightmost node, both included, counting the empty places between them as if the tree were full. Return the largest width, or 0 for an empty tree.
 
 For `[1,2,3,4,null,null,5]` the bottom level has two nodes, 4 and 5, but they occupy slots 0 and 3. Its width is **4**, not 2.
 
@@ -70,7 +70,7 @@ A level leaves the queue left to right, so:
   ]}
 />
 
-In the animation, each badge and `@` number is a slot. Watch 4 and 7 end up far apart although nothing sits between them.
+In the animation, each badge and `@` number is a slot. Watch 6 and 7 end up far apart although no node sits between them.
 
 </Section>
 

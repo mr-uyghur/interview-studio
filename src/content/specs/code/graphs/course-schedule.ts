@@ -98,11 +98,11 @@ const trace: AlgoTrace<Input> = {
     for (let course = 0; course < n; course++) {
       if (state[course] !== 0) continue;
       if (visit(course, null)) {
-        show('The courses cannot all be finished', 'Each course on the loop needs another one on it first.', { ts: 'if (hasCycle(course)) return false;', py: 'return False' }, { result: false });
+        show('The courses cannot all be finished', 'Each course on the loop needs another one on it first.', { ts: 'if (hasCycle(course)) return false;', py: 'return False@@3' }, { result: false });
         return frames;
       }
     }
-    show('No search ran into its own path', 'No cycle exists, so every course can be finished.', { ts: 'return true;', py: 'return True@@2' }, { result: true });
+    show('No search ran into its own path', 'No cycle exists, so every course can be finished.', { ts: 'return true;', py: 'return True@@3' }, { result: true });
     return frames;
   },
 };

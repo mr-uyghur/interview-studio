@@ -118,7 +118,7 @@ export function MasteryCheckIn({
           <span>
             {formattedNextReview
               ? `Next scheduled review: ${formattedNextReview}`
-              : 'Not scheduled yet — choose a rating above.'}
+              : 'Not scheduled yet. Choose a rating above.'}
           </span>
         </div>
 

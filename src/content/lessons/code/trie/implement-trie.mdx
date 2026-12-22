@@ -54,6 +54,8 @@ Write a class that stores words:
 - `startsWith(prefix)` is true if any stored word begins that way.
 - `delete(word)` removes it and leaves the others intact.
 
+Words are non-empty lowercase strings. Inserting one twice stores one copy, and deleting a word that is not stored changes nothing.
+
 Each node needs two things: a map from letter to child, and a flag saying **a word ends here**. A list of words would answer the queries too, but it scans every word each time.
 
 </Section>

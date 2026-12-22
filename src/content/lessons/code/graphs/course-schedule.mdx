@@ -30,12 +30,12 @@ sections:
     checkpoint:
       prompt: "You remove the line that marks a course as cleared (state 2). What happens?"
       options:
-        - "Valid diamonds get reported as cycles"
+        - "Valid course lists get reported as cycles"
         - "Real cycles are missed"
         - "Nothing changes at all"
         - "The search never ends"
       correctIndex: 0
-      explanation: "The course stays marked as on the path after you leave it, so reaching it a second way looks like a loop."
+      explanation: "The course stays marked as on the path after you leave it, so reaching it again, by a second route or from the outer loop, looks like a loop."
 levelExpectations:
   mid:
     - "Models courses as nodes and rules as directed edges, and picks the edge direction on purpose."

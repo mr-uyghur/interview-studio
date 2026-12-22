@@ -51,7 +51,7 @@ levelExpectations:
 
 <Section id="signal" title="When does the last one hear?" eyebrow="01 · Understand">
 
-Stations `1` to `n` are joined by one-way links `[from, to, delay]`. Station `k` sends an alert, and every station passes it on the moment it arrives. After how long have **all** stations received it? Return `-1` if some never do.
+Stations `1` to `n` are joined by one-way links `[from, to, delay]`, with delays of zero or more. Station `k` sends an alert, and every station passes it on the moment it arrives. After how long have **all** stations received it? Return `-1` if some never do.
 
 Each station hears the alert along its **fastest** route. The broadcast is finished at the **slowest** of those fastest times. So: shortest paths from `k` to everyone, then take the maximum.
 

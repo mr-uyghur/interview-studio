@@ -47,7 +47,7 @@ levelExpectations:
 
 <Section id="problem" title="A board with no edges" eyebrow="01 · Understand">
 
-A knight starts at (0, 0) on an infinite chessboard. It moves two squares along one axis and one along the other. Return the fewest moves to reach (x, y).
+A knight starts at (0, 0) on an infinite chessboard. It moves two squares along one axis and one along the other. Return the fewest moves to reach (x, y). Both are integers, here assumed within ±200, and every square is reachable.
 
 Squares are nodes, the eight jumps are edges, and every move costs 1. That is a shortest path in an unweighted graph, built as you go.
 
@@ -66,7 +66,7 @@ Now there is no reason to roam the other three quadrants. Allow only a thin marg
       { kind: "queue", label: "Queue · level 0", items: [{ value: "0,0", tone: "alt" }] }
     ] },
     { title: "Level 1 includes (2, -1)", note: "This square has a negative coordinate.", panels: [
-      { kind: "queue", label: "Queue · level 1", items: [{ value: "1,2" }, { value: "2,1" }, { value: "2,-1", tone: "active" }, { value: "-1,2" }] }
+      { kind: "queue", label: "Queue · part of level 1", items: [{ value: "1,2" }, { value: "2,1" }, { value: "2,-1", tone: "active" }, { value: "-1,2" }] }
     ] },
     { title: "Level 2 reaches (1, 1)", note: "From (2, -1), jump (-1, +2). Without the margin, this route would be lost.", panels: [
       { kind: "queue", label: "Queue · part of level 2", items: [{ value: "1,1", tone: "done" }] }

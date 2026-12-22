@@ -66,7 +66,7 @@ const trace: AlgoTrace<Input> = {
       m.forEach((row) => (row[0] = 0));
       show('Clear the first column', 'It had a zero at the start.', { ts: 'for (const row of matrix) row[0] = 0;', py: 'row[0] = 0' }, toneMap(colCells(0), 'active'));
     }
-    show('Every marked line is zero', 'The work used two booleans besides the grid itself.', { ts: 'if (firstRow) matrix[0].fill(0);', py: 'if first_col:' }, {}, true);
+    show('Every marked line is zero', 'The work used two booleans besides the grid itself.', { ts: 'if (firstCol) {', py: 'if first_col:' }, {}, true);
     return frames;
   },
 };
