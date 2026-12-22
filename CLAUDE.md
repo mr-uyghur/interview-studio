@@ -75,7 +75,7 @@ src/visuals/                      Everything lessons draw with (see /dev/visuals
   scenes/                         <Concept3D>: ready-made 3D experiments (B-tree, quorum, Kafka log…)
   widgets/                        Estimator, Approaches, SequencePlayer, StateFlow, FlipCards…
   kit3d.tsx                       3D building blocks, labels, automatic camera framing
-  Inline.tsx                      Renders `code` and **bold** inside plain text props
+  Inline.tsx                      Renders `code`, **bold** and internal links in text props
 src/sandbox/                      Monaco workspace, worker client, transpile step, test harness, blank exercises
 src/test/                         Test helpers: run a spec through the real worker code and python3
 src/simulations/                  Consistent-hashing stage and its math, shared 3D canvas, stage chrome

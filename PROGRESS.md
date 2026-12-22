@@ -65,7 +65,13 @@ the next open item below. The table is generated from the files on disk, so it i
 - [x] Behavioral story bank: screen, API, and inside the lesson
 - [x] Study paths for system design and DSA (`/paths/system-design`, `/paths/dsa`)
 - [x] Quick references for the new lessons
-- [ ] Final review: originality check against source pages, both themes, phone width, build
+- [x] Articles track: our own short versions of the source's blog topics
+- [x] Company guides rewritten and checked against the public guide pages
+- [x] Every lesson compared with the public text of its source page; what could not be seen is in its `provenance`
+- [x] Final review: shared-wording check against source pages, every lesson opened in a browser, samples in the light
+      theme and at phone width, tests and build
+
+Nothing is open. When Hello Interview adds pages, compare its sitemap with `scripts/generate-curriculum.mjs`.
 
 ## Decisions
 

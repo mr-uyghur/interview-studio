@@ -4,6 +4,7 @@ import {
   Bell, Box, CalendarClock, Cpu, Cylinder, Database, Globe, HardDrive, Layers, Monitor, Network, Scale, Search, Server,
   Smartphone, Waves, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { KIND_COLOR, STEP_COLOR, placeEdgeLabels, type ArchEdge, type ArchNode, type ArchStep, type NodeKind } from './types';
 
 export const KIND_ICON: Record<NodeKind, LucideIcon> = {
@@ -40,6 +41,15 @@ export function Arch2D({
 
   const spots = placeEdgeLabels(nodes, edges);
 
+  // On a narrow screen the diagram scrolls sideways, so keep the moving request in view.
+  const scroller = useRef<HTMLDivElement>(null);
+  const ends = step ? [byId.get(step.from), byId.get(step.to)] : [];
+  const focus = ends[0] && ends[1] ? (at(ends[0]).x + at(ends[1]).x) / 2 / W : null;
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && focus !== null && el.scrollWidth > el.clientWidth) el.scrollTo({ left: focus * el.scrollWidth - el.clientWidth / 2, behavior: 'smooth' });
+  }, [focus]);
+
   /** Trims a segment so it stops at the box border. */
   const clip = (a: { x: number; y: number }, b: { x: number; y: number }, pad: number) => {
     const dx = b.x - a.x;
@@ -49,7 +59,7 @@ export function Arch2D({
   };
 
   return (
-    <div className="overflow-x-auto bg-surface p-3">
+    <div ref={scroller} className="overflow-x-auto bg-surface p-3">
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%', height: 'auto', minWidth: Math.min(W, Math.max(560, W * 0.66)), margin: '0 auto', display: 'block' }} role="img" aria-label="Architecture diagram">
         <defs>
           <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">

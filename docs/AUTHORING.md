@@ -86,7 +86,7 @@ Vary `correctIndex`, and do not make the right answer the longest. Quote YAML st
 
 Wrap everything in `<Section id="…" title="…" eyebrow="…">`. Leave a blank line between a tag and markdown. MDX
 treats `<` and `{` as code: write `&lt;` or use backticks. Component props are plain data (strings, numbers, arrays,
-objects), never functions. No imports. Never draw diagrams in text.
+objects), never functions. Text props accept `code`, **bold** and [links](/learn/…), but no links in FlipCards. No imports. Never draw diagrams in text.
 
 ## 3. Components
 
