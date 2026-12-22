@@ -1,4 +1,4 @@
-﻿import type { MasteryLevel } from '@/content/types';
+import type { MasteryLevel } from '@/content/types';
 
 export interface ModuleProgressRecord {
   moduleId: string;

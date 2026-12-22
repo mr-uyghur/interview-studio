@@ -20,6 +20,7 @@ export interface StageCanvasProps {
   animate?: boolean;
   cameraPosition?: [number, number, number];
   cameraTarget?: [number, number, number];
+  fov?: number;
   className?: string;
   overlay?: ReactNode;
 }
@@ -29,6 +30,7 @@ export function StageCanvas({
   animate = false,
   cameraPosition = [0, 7.6, 10.2],
   cameraTarget = [0, 0.3, 0],
+  fov,
   className = '',
   overlay,
 }: StageCanvasProps) {
@@ -40,6 +42,7 @@ export function StageCanvas({
         animate={animate}
         cameraPosition={cameraPosition}
         cameraTarget={cameraTarget}
+        fov={fov}
       >
         {children}
       </StageCanvasInner>

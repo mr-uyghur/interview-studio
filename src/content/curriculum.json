@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "totalModules": 269,
+  "totalModules": 280,
   "tracks": [
     {
       "id": "system-design",
@@ -38,17 +38,24 @@
       "expectedCount": 9
     },
     {
+      "id": "agentic-system-design",
+      "title": "Agentic System Design",
+      "description": "LLM fundamentals, agent loops, context, retrieval and evals, plus 4 agent problem breakdowns.",
+      "order": 6,
+      "expectedCount": 11
+    },
+    {
       "id": "behavioral",
       "title": "Behavioral",
       "description": "10-part hiring committee course and interactive CARL Story Builder matrix.",
-      "order": 6,
+      "order": 7,
       "expectedCount": 11
     },
     {
       "id": "salary-negotiation",
       "title": "Salary Negotiation",
       "description": "Compensation structure, leveling leverage, and multi-year offer modeling.",
-      "order": 7,
+      "order": 8,
       "expectedCount": 4
     }
   ],
@@ -1117,7 +1124,7 @@
       "status": "live",
       "tier": 1,
       "layout": "editorial",
-      "readingMinutes": 16,
+      "readingMinutes": 9,
       "modality": "hybrid",
       "companyTags": [],
       "levelFocus": [
@@ -2208,7 +2215,7 @@
       "status": "live",
       "tier": 2,
       "layout": "coding",
-      "readingMinutes": 17,
+      "readingMinutes": 5,
       "modality": "code-sandbox",
       "companyTags": [],
       "levelFocus": [
@@ -6345,6 +6352,259 @@
         "Offline/Online Evaluation, Serving Latency & Feedback Loops"
       ],
       "sourceUrl": "https://www.hellointerview.com/learn/ml-system-design/problem-breakdowns/video-recommendations",
+      "estimatedMinutes": 35
+    },
+    {
+      "id": "agentic-system-design/in-a-hurry/introduction",
+      "track": "agentic-system-design",
+      "section": "in-a-hurry",
+      "slug": "introduction",
+      "title": "Introduction",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/in-a-hurry/delivery",
+      "track": "agentic-system-design",
+      "section": "in-a-hurry",
+      "slug": "delivery",
+      "title": "Delivery",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/delivery",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/core-concepts/llm-fundamentals",
+      "track": "agentic-system-design",
+      "section": "core-concepts",
+      "slug": "llm-fundamentals",
+      "title": "LLM Fundamentals",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/core-concepts/llm-fundamentals",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/core-concepts/agents-and-harnesses",
+      "track": "agentic-system-design",
+      "section": "core-concepts",
+      "slug": "agents-and-harnesses",
+      "title": "Agents and Harnesses",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/core-concepts/agents-and-harnesses",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/core-concepts/context-engineering",
+      "track": "agentic-system-design",
+      "section": "core-concepts",
+      "slug": "context-engineering",
+      "title": "Context Engineering",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/core-concepts/context-engineering",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/core-concepts/rag",
+      "track": "agentic-system-design",
+      "section": "core-concepts",
+      "slug": "rag",
+      "title": "Retrieval (RAG)",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/core-concepts/rag",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/core-concepts/evals",
+      "track": "agentic-system-design",
+      "section": "core-concepts",
+      "slug": "evals",
+      "title": "Evals",
+      "status": "indexed",
+      "modality": "2d",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/evals",
+      "estimatedMinutes": 15
+    },
+    {
+      "id": "agentic-system-design/problem-breakdowns/support-agent",
+      "track": "agentic-system-design",
+      "section": "problem-breakdowns",
+      "slug": "support-agent",
+      "title": "Support Agent",
+      "status": "indexed",
+      "modality": "hybrid",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/problem-breakdowns/support-agent",
+      "estimatedMinutes": 35
+    },
+    {
+      "id": "agentic-system-design/problem-breakdowns/code-review-bot",
+      "track": "agentic-system-design",
+      "section": "problem-breakdowns",
+      "slug": "code-review-bot",
+      "title": "Code Review Bot",
+      "status": "indexed",
+      "modality": "hybrid",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/problem-breakdowns/code-review-bot",
+      "estimatedMinutes": 35
+    },
+    {
+      "id": "agentic-system-design/problem-breakdowns/incident-investigation-agent",
+      "track": "agentic-system-design",
+      "section": "problem-breakdowns",
+      "slug": "incident-investigation-agent",
+      "title": "Incident Investigation Agent",
+      "status": "indexed",
+      "modality": "hybrid",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/problem-breakdowns/incident-investigation-agent",
+      "estimatedMinutes": 35
+    },
+    {
+      "id": "agentic-system-design/problem-breakdowns/personal-assistant",
+      "track": "agentic-system-design",
+      "section": "problem-breakdowns",
+      "slug": "personal-assistant",
+      "title": "Personal Assistant",
+      "status": "indexed",
+      "modality": "hybrid",
+      "companyTags": [],
+      "levelFocus": [
+        "mid",
+        "senior"
+      ],
+      "prerequisites": [],
+      "publicOutline": [
+        "What the Agent Must Do and Never Do",
+        "Loop, Tools and Permissions",
+        "Context, Retrieval and Memory",
+        "Evals, Cost and Failure Recovery"
+      ],
+      "sourceUrl": "https://www.hellointerview.com/learn/agentic-system-design/problem-breakdowns/personal-assistant",
       "estimatedMinutes": 35
     },
     {

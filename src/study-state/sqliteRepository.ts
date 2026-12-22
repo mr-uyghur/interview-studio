@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -108,7 +108,7 @@ async function writeFileAtomicAsync(targetPath: string, content: string): Promis
 
 function formatNotesRollupMarkdown(snapshot: StudySnapshot): string {
   const lines: string[] = [
-    '# Interview Studio â€” Personal Notes Rollup',
+    '# Interview Studio — Personal Notes Rollup',
     '',
     `Generated: ${new Date().toISOString()}`,
     `Active Lens: \`${snapshot.preferences.activeGuideSlug}\` | Preferred Language: \`${snapshot.preferences.preferredLang}\``,

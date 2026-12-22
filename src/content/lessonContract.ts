@@ -1,4 +1,4 @@
-﻿import type { ComponentType, ReactElement, ReactNode } from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
 import type {
   CurriculumNode,
   LessonFrontmatter,

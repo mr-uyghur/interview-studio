@@ -15,6 +15,8 @@ export interface StageCanvasInnerProps {
   animate?: boolean;
   cameraPosition?: [number, number, number];
   cameraTarget?: [number, number, number];
+  /** A narrow lens (20) keeps shapes upright; it needs a camera further away. */
+  fov?: number;
 }
 
 interface ErrorBoundaryState {
@@ -62,7 +64,13 @@ function CameraController({
   cameraTarget: [number, number, number];
 }) {
   const { camera, invalidate } = useThree();
+  const gl = useThree((s) => s.gl);
   const lastKey = useRef('');
+
+  // OrbitControls sets touch-action: none, which would trap page scrolling on phones.
+  useEffect(() => {
+    gl.domElement.style.touchAction = 'pan-y';
+  });
 
   useEffect(() => {
     const key = `${cameraPosition.join(',')}|${cameraTarget.join(',')}`;
@@ -80,8 +88,11 @@ function CameraController({
       enableDamping
       dampingFactor={0.08}
       target={cameraTarget}
-      minDistance={4}
-      maxDistance={20}
+      minDistance={3}
+      maxDistance={90}
+      // The wheel and vertical swipes belong to the page, not the scene.
+      enableZoom={false}
+      enablePan={false}
       maxPolarAngle={Math.PI / 2 - 0.04}
       onChange={() => invalidate()}
     />
@@ -93,6 +104,7 @@ export function StageCanvasInner({
   animate = false,
   cameraPosition = [0, 7.6, 10.2],
   cameraTarget = [0, 0.3, 0],
+  fov = 40,
 }: StageCanvasInnerProps) {
   return (
     <WebGLErrorBoundary>
@@ -101,15 +113,15 @@ export function StageCanvasInner({
         frameloop={animate ? 'always' : 'demand'}
         camera={{
           position: cameraPosition,
-          fov: 40,
+          fov,
           near: 0.1,
-          far: 80,
+          far: 220,
         }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         className="h-full w-full"
       >
         <color attach="background" args={['#141923']} />
-        <fog attach="fog" args={['#141923', 16, 34]} />
+        <fog attach="fog" args={fov < 30 ? ['#141923', 55, 130] : ['#141923', 24, 52]} />
 
         <ambientLight intensity={0.6} />
         <directionalLight
@@ -121,7 +133,7 @@ export function StageCanvasInner({
         <pointLight position={[6, 4, 6]} intensity={0.45} color="#38bdf8" />
 
         <gridHelper
-          args={[22, 22, '#252E3D', '#1B2230']}
+          args={[30, 30, '#252E3D', '#1B2230']}
           position={[0, -0.05, 0]}
         />
 

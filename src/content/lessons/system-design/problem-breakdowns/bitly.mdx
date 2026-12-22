@@ -1,286 +1,224 @@
 ---
 id: "system-design/problem-breakdowns/bitly"
-subtitle: "Designing a URL shortener: generate short codes that never collide, redirect in milliseconds, and keep a tiny write path from slowing a huge read path."
-readingMinutes: 16
+subtitle: "Turn long links into short ones: a tiny write path, a huge read path, and one interesting question about unique codes."
+readingMinutes: 9
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The exact request rates and storage sizes are our own worked estimates; change them with the sliders."
 sections:
-  - id: "requirements"
-    title: "Understanding the Problem"
-    eyebrow: "01 · Requirements & Scale"
-  - id: "setup"
-    title: "Entities and API"
-    eyebrow: "02 · Set Up"
+  - id: "shape"
+    title: "What makes it interesting"
+    eyebrow: "01 · Requirements"
+  - id: "design"
+    title: "Build the design"
+    eyebrow: "02 · Architecture"
     checkpoint:
-      prompt: "The business wants to count clicks and let owners change where a link points. Which redirect status should the service return?"
+      prompt: "Link owners want click counts and the ability to change the destination. Which status should a redirect return?"
       options:
-        - "301, because it is permanent and therefore faster"
-        - "302, because browsers come back to you on the next click"
-        - "200 with the long URL in the body"
-        - "404 followed by a client-side redirect"
+        - "301, because permanent redirects are faster"
+        - "302, because the browser asks you again on every click"
+        - "200 with the long link in the body"
+        - "404, then a redirect in JavaScript"
       correctIndex: 1
-      explanation: "Browsers may remember a 301 and skip your server next time, so you would miss clicks and be unable to change the destination. A 302 is not cached by default. A 301 does reduce load, which is a fair choice if you need neither feature."
-  - id: "hld"
-    title: "High-Level Design"
-    eyebrow: "03 · Shorten & Redirect"
-  - id: "dd-unique-codes"
-    title: "Deep Dive: Generating Unique Codes"
-    eyebrow: "04 · Bad → Good → Great"
+      explanation: "Browsers may cache a 301 and never call you again, so you lose clicks and cannot change the target. A 302 keeps you in the loop. If you need neither feature, 301 is a fair way to shed load."
+  - id: "codes"
+    title: "Decision: where do codes come from?"
+    eyebrow: "03 · Unique codes"
     checkpoint:
-      prompt: "You create codes by hashing the long URL and keeping 6 base62 characters (about 57 billion possibilities). One billion codes already exist. Roughly how often does a new code collide?"
+      prompt: "You use 6 random base62 characters, about 57 billion codes, and 1 billion are taken. How often does a new code collide?"
       options:
-        - "Practically never, because hashes are unique"
-        - "About 1 in 57 billion"
+        - "Practically never"
         - "About 1 in 57"
-        - "Every time, because the space is full"
-      correctIndex: 2
-      explanation: "The chance of hitting a used code is used / total: 1 billion / 57 billion, or about 1 in 57. The full hash is effectively unique, but you threw most of it away. So this approach needs a uniqueness check and a retry."
-  - id: "dd-fast-redirects"
-    title: "Deep Dive: Fast Redirects"
-    eyebrow: "05 · Read Path"
-  - id: "dd-scaling"
-    title: "Deep Dive: Scaling and Failure"
-    eyebrow: "06 · 1B Links, 100M Users"
-  - id: "final-design"
-    title: "Final Design"
-    eyebrow: "07 · Putting It Together"
+        - "About 1 in 57 billion"
+        - "Every time"
+      correctIndex: 1
+      explanation: "The chance of drawing a used code is used ÷ total, so 1 in 57. That is fine if the database rejects the duplicate and you draw again."
+  - id: "fast"
+    title: "Decision: how do redirects stay fast?"
+    eyebrow: "04 · Read path"
+  - id: "failure"
+    title: "What breaks, and what then?"
+    eyebrow: "05 · Failure"
+  - id: "say-it"
+    title: "Say it in the room"
+    eyebrow: "06 · Rehearse"
 levelExpectations:
   mid:
-    - "Define the two core endpoints and a working create and redirect flow."
-    - "Propose a way to generate short codes and explain how collisions are handled."
-    - "Add an index and a cache to make redirects fast."
+    - "Two working endpoints, one table and a clear create and redirect flow."
+    - "A code scheme, plus what happens when two codes collide."
+    - "An index and a cache on the read path."
   senior:
-    - "Compare hashing with a counter, including predictability and coordination."
-    - "Explain 301 versus 302 and what each does to analytics and edits."
-    - "Show with numbers that storage is small and reads dominate, and avoid sharding too early."
+    - "Compares random codes with a counter: collisions, coordination, guessability."
+    - "Uses numbers to show storage is small and reads dominate, and so avoids sharding."
+    - "Explains 301 versus 302 through analytics and edits."
   staff:
-    - "Handle loss of the counter without ever reusing a code."
-    - "Plan for several regions generating codes independently."
-    - "Raise abuse, link takedown, and how quickly caches must forget a disabled link."
+    - "Loses the counter without ever handing out a used code."
+    - "Lets several regions create links independently."
+    - "Plans for abuse: takedowns must beat every cache."
 ---
 
-<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+<Section id="shape" title="What makes it interesting" eyebrow="01 · Requirements">
 
-A URL shortener turns a long web address into a short one, such as `short.ly/a8Fk2`, and sends anyone who opens the short one to the original. It is a common warm-up question because it looks trivial. The interest is in the details: how do you make codes that never clash, and how do you serve a flood of redirects?
+People paste in a long link and get a short one. Opening the short one lands them on the original. The work is lopsided: links are created rarely and opened constantly.
 
-### Functional Requirements
-
-- Submit a long URL and get a short one.
-- Optionally choose a **custom alias** and an **expiry date**.
-- Open a short URL and land on the original.
-
-**Out of scope unless asked:** accounts, click analytics, and link previews. Mention them so the interviewer can pull one in.
-
-### Non-Functional Requirements
-
-- **Codes are unique.** One code leads to one destination, always.
-- **Redirects feel instant,** under about 100 ms.
-- **Redirects are highly available.** A link that fails is worse than a new link taking a few seconds to work everywhere.
-- **Scale:** 1 billion links and 100 million daily users.
-
-<BackOfEnvelope
-  title="What the numbers say"
+<KeyIdeas
   items={[
-    {
-      label: "Redirects, average",
-      formula: "100M users * 5 per day / 86,400 s",
-      result: "~5,800/s",
-      note: "A link shared by a celebrity can spike far above this. Plan for 10x: about 58K per second."
-    },
-    {
-      label: "New links",
-      formula: "1M per day / 86,400 s",
-      result: "~12/s",
-      note: "Around 500 redirects for every new link. This is a read problem."
-    },
-    {
-      label: "Storage",
-      formula: "1B links * 500 bytes",
-      result: "~500 GB",
-      note: "Fits on one database server. You do not need to shard for size."
-    }
+    { icon: "key", title: "Codes never clash", text: "One code, one destination, forever. This is the only hard correctness rule." },
+    { icon: "zap", title: "Redirects feel instant", text: "Aim for under 100 ms. The reader is waiting to get somewhere else." },
+    { icon: "shield", title: "Reads must survive", text: "A dead short link is worse than a new link that takes seconds to appear." }
+  ]}
+/>
+
+<Estimator
+  title="Is this a big system?"
+  inputs={[
+    { id: "users", label: "Daily users", min: 1000000, max: 1000000000, value: 100000000, log: true },
+    { id: "clicks", label: "Links opened per user per day", min: 1, max: 20, value: 5, step: 1 },
+    { id: "links", label: "New links per day", min: 10000, max: 100000000, value: 1000000, log: true },
+    { id: "total", label: "Links stored", min: 1000000, max: 100000000000, value: 1000000000, log: true }
+  ]}
+  outputs={[
+    { id: "reads", label: "Redirects, on average", formula: "users * clicks / 86400", unit: "/s", note: "Plan for 10× this when a link goes viral." },
+    { label: "Redirects per new link", formula: "users * clicks / links", unit: "×", note: "Spend your effort on reads." },
+    { label: "Storage at 500 bytes per link", formula: "total * 500", unit: "bytes", note: "Under a few terabytes, one database is enough.", warnAbove: 5000000000000 }
+  ]}
+/>
+
+Leave accounts, analytics and link previews out of scope, but name them so the interviewer can pull one in.
+
+</Section>
+
+<Section id="design" title="Build the design" eyebrow="02 · Architecture">
+
+Two endpoints: `POST /links` returns a short link, and `GET /{code}` answers with a redirect. One table maps `code` to `long_url`, with an optional `expires_at`.
+
+Step through the versions, then send a request.
+
+<ArchFlow
+  title="URL shortener"
+  stages={["It works", "Fast reads", "Independent paths"]}
+  nodes={[
+    { id: "client", kind: "client", label: "Browser", at: [0, 1] },
+    { id: "gw", kind: "gateway", label: "Gateway", sub: "rate limits", at: [1.3, 1], since: 2, why: "Routes creates and redirects to different services, and slows down abusive creators." },
+    { id: "app", kind: "service", label: "Link service", sub: "create + redirect", at: [2.6, 1], until: 1, why: "One small service does both jobs. That is enough to start." },
+    { id: "write", kind: "service", label: "Create service", sub: "a few servers", at: [2.6, 0], since: 2, why: "Handles about 12 creates a second. A bug here cannot take redirects down." },
+    { id: "read", kind: "service", label: "Redirect service", sub: "scales with clicks", at: [2.6, 2], since: 2, copies: 3, why: "Stateless, so you add copies when a link goes viral." },
+    { id: "cache", kind: "cache", label: "Redis", sub: "code → long link", at: [4, 2], since: 1, why: "Links rarely change and a few are very popular, so most redirects never reach the database." },
+    { id: "counter", kind: "coordinator", label: "Counter", sub: "blocks of 1,000", at: [4, 0], since: 2, why: "Hands each create server a private block of numbers to turn into codes." },
+    { id: "db", kind: "db", label: "Postgres", sub: "key: code", at: [5.4, 1], why: "The primary key on code makes lookups fast and rejects duplicates." }
+  ]}
+  edges={[
+    { from: "client", to: "app", until: 1 },
+    { from: "app", to: "db", until: 1 },
+    { from: "app", to: "cache", since: 1, until: 1 },
+    { from: "client", to: "gw", since: 2 },
+    { from: "gw", to: "write", since: 2 },
+    { from: "gw", to: "read", since: 2 },
+    { from: "write", to: "counter", since: 2 },
+    { from: "write", to: "db", since: 2 },
+    { from: "read", to: "cache", since: 2 },
+    { from: "read", to: "db", label: "on a miss", since: 2 }
+  ]}
+  flows={[
+    { id: "create", label: "Create a link", steps: [
+      { from: "client", to: "gw", packet: "POST /links", say: "The browser sends a long link. Only http and https are accepted; javascript: links would be a security hole." },
+      { from: "gw", to: "write", say: "Creates go to their own small service." },
+      { from: "write", to: "counter", packet: "next block", tone: "async", say: "Only when its block runs out, the server fetches 1,000 fresh numbers. Usually it already has one in memory." },
+      { from: "write", to: "db", packet: "a8Fk2 → …", say: "The number becomes a base62 code and the row is saved. A duplicate code would be rejected here." },
+      { from: "write", to: "gw", packet: "short link", say: "The short link goes back to the user." }
+    ] },
+    { id: "hit", label: "Open a popular link", steps: [
+      { from: "client", to: "gw", packet: "GET /a8Fk2", say: "Someone opens the short link." },
+      { from: "gw", to: "read", say: "Any redirect server can answer." },
+      { from: "read", to: "cache", packet: "a8Fk2?", say: "The code is in Redis, so the database is not involved." },
+      { from: "read", to: "client", packet: "302", say: "A 302 sends the browser to the original page." }
+    ] },
+    { id: "miss", label: "Open a rare link", steps: [
+      { from: "client", to: "gw", packet: "GET /q7Zp1", say: "This link has not been opened for months." },
+      { from: "gw", to: "read", say: "Routed like any other redirect." },
+      { from: "read", to: "cache", packet: "miss", tone: "slow", say: "Redis does not have it." },
+      { from: "read", to: "db", packet: "q7Zp1?", say: "One primary-key lookup. Unknown codes get a 404 and expired ones a 410." },
+      { from: "read", to: "cache", packet: "save", tone: "async", say: "Kept in Redis, but never beyond the link's own expiry." }
+    ] }
   ]}
 />
 
 </Section>
 
-<Section id="setup" title="Entities and API" eyebrow="02 · Set Up">
+<Section id="codes" title="Decision: where do codes come from?" eyebrow="03 · Unique codes">
 
-One table does nearly all the work:
+Codes use base62 (`a–z`, `A–Z`, `0–9`). Six characters give about 57 billion codes; seven give 3.5 trillion.
 
-```text
-urls
-  short_code   primary key
-  long_url
-  user_id      nullable, if accounts are added
-  created_at
-  expires_at   nullable
-```
-
-Two endpoints cover the requirements:
-
-```text
-POST /urls
-{ "long_url": "https://example.com/a/very/long/path",
-  "custom_alias": "summer-sale",          // optional
-  "expires_at": "2027-06-01T00:00:00Z" }  // optional
--> 201 { "short_url": "https://short.ly/a8Fk2" }
-
-GET /{short_code}
--> 302 Found
-   Location: https://example.com/a/very/long/path
-```
-
-### 301 or 302?
-
-- **301 (permanent):** browsers may remember it and skip your server next time. Less load, but you lose sight of clicks, and cannot reliably change or disable the link.
-- **302 (temporary):** browsers ask you each time. More load, but you stay in control.
-
-**Choose 302** unless told otherwise. The interviewer mostly wants to hear that you know the difference.
-
-</Section>
-
-<Section id="hld" title="High-Level Design" eyebrow="03 · Shorten & Redirect">
-
-Start with the simplest thing that works: a client, a server, and a database.
-
-```text
-          POST /urls                    save
-Client -----------------> Server --------------------> Database
-          GET /a8Fk2                    look up
-Client -----------------> Server --------------------> Database
-       <-- 302 + Location
-```
-
-**Creating a link**
-
-1. Check that the long URL is valid and uses `http` or `https`. Allowing `javascript:` links would be a security hole.
-2. Generate a short code, or check that the requested alias is free.
-3. Save the row and return the short URL.
-
-**Following a link**
-
-1. Look up the code.
-2. If it does not exist, return `404`. If it has expired, return `410 Gone`.
-3. Otherwise, return a `302` to the long URL.
-
-Expired rows can be deleted by a nightly job. The job is only housekeeping: the check at read time is what makes expiry correct.
-
-**Should the same long URL always give the same code?** Usually not. Two people may want separate links to one page, with different expiry dates or click counts. Say this out loud, because it affects the next section.
-
-</Section>
-
-<Section id="dd-unique-codes" title="Deep Dive: Generating Unique Codes" eyebrow="04 · Bad → Good → Great">
-
-Codes use **base62**: `a-z`, `A-Z`, and `0-9`. All are safe in a URL. Six characters give 62^6, about 57 billion codes; seven give about 3.5 trillion.
-
-### Bad: Take the Start of the URL
-
-`https://www.linkedin.com/in/alice` and `https://www.linkedin.com/in/bob` begin the same way, so they get the same code. Any scheme that ignores part of the input has this flaw.
-
-### Good: Hash or Random, Then Check
-
-Hash the URL and keep the first 6 base62 characters, or generate 6 random ones. Shortening the hash brings collisions back: with 1 billion codes used out of 57 billion, about 1 in 57 new codes is already taken.
-
-That is manageable. Let the **primary key** catch it: try to insert, and if the code exists, try another. Do not check first and insert after, because two requests can both see the code as free.
-
-Hashing the URL alone gives everyone the same code for the same page. If you want separate links, mix in something unique, or just use random codes.
-
-Codes are **hard to guess**, and servers need no coordination. The cost is an occasional retry, which becomes more frequent as the space fills up. Add a seventh character before it matters.
-
-### Great: Count, Then Encode
-
-Keep one global counter. Each new link takes the next number and writes it in base62: `1,000,000,000` becomes a 6-character code. Two links never share a number, so **collisions are impossible** and no check is needed.
-
-Two questions follow immediately.
-
-**Isn't the counter a bottleneck?** At 12 links per second, no. Redis can increment a number far faster than that. To cut the round trips, each server takes a **block of 1,000 numbers** at a time and hands them out from memory. If it crashes, the rest of its block is skipped, which is harmless.
-
-**Aren't the codes predictable?** Yes. Anyone can try the next code and see other people's links, and estimate how many you create. Scramble the number with a reversible function that maps each number to a different one, so that neighbors look unrelated and uniqueness is preserved. But remember that a short link is **not a password**: anything private needs its own access control.
-
-<TradeoffTable
-  headers={["", "Random or hashed", "Counter"]}
-  rows={[
-    ["Collisions", "Possible; insert and retry", "Impossible while the counter is correct"],
-    ["Coordination", "None", "One shared counter"],
-    ["Guessable", "No", "Yes, unless scrambled"],
-    ["Main risk", "More retries as the space fills", "Losing the counter's position"]
+<Approaches
+  title="Three ways to make a code"
+  items={[
+    { name: "Cut the link short", verdict: "breaks", how: "Keep the first few characters of the long link, or a weak checksum of it. Links on the same site start the same way, so they receive the same code.", bad: ["Collides immediately on real data", "Any scheme that ignores part of its input has this flaw"] },
+    { name: "Random, insert, retry", verdict: "works", how: "Draw 6 random characters and insert. If the primary key says the code is taken, draw again. Never check first and insert later: two requests can both see the code as free.", good: ["No coordination between servers", "Codes are hard to guess"], bad: ["Retries grow as the space fills", "Every create depends on the uniqueness check"], pick: "You want simplicity, or codes that reveal nothing." },
+    { name: "Count, then encode", verdict: "scales", how: "Each link takes the next number from a shared counter and writes it in base62. Servers reserve numbers in blocks of 1,000, so the counter is rarely contacted.", good: ["Collisions cannot happen", "Create cost never changes"], bad: ["Codes come out in order, so others can walk through them", "Losing the counter's position is dangerous"], pick: "You want predictable creates at any size. Scramble the number with a reversible function so neighbours look unrelated." }
   ]}
 />
 
-Either is a good answer. **Keep custom aliases from clashing with generated codes**, for example by requiring aliases to be longer than any generated code, or to contain a hyphen.
+<Callout tone="warn" title="A short link is not a password">
+Hard-to-guess codes slow down snooping, but anything private still needs real access control.
+</Callout>
+
+Custom aliases must not clash with generated codes. Requiring a hyphen, or more characters than any generated code, settles it.
 
 </Section>
 
-<Section id="dd-fast-redirects" title="Deep Dive: Fast Redirects" eyebrow="05 · Read Path">
+<Section id="fast" title="Decision: how do redirects stay fast?" eyebrow="04 · Read path">
 
-**Index.** Without one, each redirect scans a billion rows. `short_code` is the primary key, so this is already handled. A lookup takes a few milliseconds at most.
+Popularity is very uneven, which is exactly what a cache likes. Try shrinking it.
 
-**Cache.** Links are ideal for caching: they are small, almost never change, and popularity is very uneven. Put Redis in front of the database with cache-aside.
+<Concept3D scene="cache" set={{ capacity: 5, skew: 1.25 }} title="A few links get most of the clicks" />
 
-- **Set the expiry carefully.** Use the shorter of your normal cache time and the time left on the link. Otherwise an expired link keeps working from the cache.
-- **Cache "not found" briefly too.** Bots try random codes, and each miss would otherwise reach the database.
-- **Size:** 100 million popular links at 500 bytes is about 50 GB, which a small Redis cluster holds easily.
-
-**Edge.** To help users far from your servers, answer at a **CDN**: it can cache the redirect or run a small function that looks up the code nearby. A user in Sydney no longer waits for Virginia.
-
-The edge has a price. Requests answered there never reach you, so clicks must be counted from edge logs. And disabling a harmful link means removing it from every location. Suggest it when users are spread around the world, not by default.
+- **Expire carefully.** Use the shorter of your cache time and the link's remaining life.
+- **Cache "not found" briefly.** Bots try random codes, and each one would reach the database.
+- **Consider the edge.** A CDN can answer near the user, but then you count clicks from its logs, and a takedown must reach every location.
 
 </Section>
 
-<Section id="dd-scaling" title="Deep Dive: Scaling and Failure" eyebrow="06 · 1B Links, 100M Users">
+<Section id="failure" title="What breaks, and what then?" eyebrow="05 · Failure">
 
-**Storage.** 500 GB fits on one Postgres server, and 12 writes per second is nothing. Do not shard. If growth forced you to, `short_code` is a natural key, because every redirect looks up exactly one. DynamoDB would also suit this simple access pattern.
+The subtle failure is the counter. If its replica takes over a few increments behind, it hands out numbers that are already in use.
 
-**Separate reading from writing.** Redirects outnumber new links by hundreds to one, so run two services. The redirect service can scale up during a spike, and a bug in link creation cannot break existing links. For a small product, one service is fine: say why you are splitting.
+<SequencePlayer
+  title="The counter fails over and repeats itself"
+  actors={[
+    { id: "s", label: "Create server" },
+    { id: "a", label: "Counter" },
+    { id: "b", label: "Its replica" },
+    { id: "db", label: "Database" }
+  ]}
+  steps={[
+    { from: "s", to: "a", text: "give me a block", note: "The server reserves numbers 5,000 to 5,999.", state: { counter: 6000, replica: 5000 } },
+    { from: "a", to: "b", text: "copy 6,000 (lost)", tone: "bad", note: "The counter crashes before its replica hears about the new position." },
+    { from: "s", to: "b", text: "give me a block", note: "The replica takes over and gives out 5,000 to 5,999 a second time.", tone: "compare", state: { counter: "down", replica: 6000 } },
+    { from: "s", to: "db", text: "insert code for 5,000", tone: "bad", note: "The primary key rejects the duplicate. Nothing is overwritten." },
+    { from: "b", to: "b", text: "jump far ahead", tone: "done", note: "After any failover, move the counter well past the largest number in use. Skipping numbers is harmless.", state: { counter: "down", replica: 100000 } }
+  ]}
+/>
 
-**If the database goes down,** cached links still redirect. Replicas serve the rest, and one is promoted to primary. Creating links pauses for a moment, which is acceptable.
-
-**If the counter goes down,** servers continue with the numbers they already hold. The dangerous case is subtle: Redis fails over to a replica that missed the last few increments, and **hands out the same numbers again**. Two safeguards:
-
-- The primary key on `short_code` rejects a duplicate, so the server fetches a new block and retries.
-- After a failover, move the counter well past the highest number in use.
-
-A database sequence avoids this by storing the position durably, and is fast enough here.
-
-**Several regions.** One worldwide counter would make distant regions slow and dependent on each other. Give each region its own range of numbers instead, so that it can create links independently.
+- **Database down:** cached links keep working, replicas serve the rest, and creating links pauses.
+- **Several regions:** give each region its own range of numbers instead of one worldwide counter.
+- **Just created, not found:** write new links to the cache too, because a replica may not have them yet.
 
 </Section>
 
-<Section id="final-design" title="Final Design" eyebrow="07 · Putting It Together">
+<Section id="say-it" title="Say it in the room" eyebrow="06 · Rehearse">
 
-```text
-                                  +--> Redis counter (blocks of 1,000)
-                                  |
-Client --> Gateway --> Write service --> Postgres (primary)
-              |                               |
-              |                            replicas
-              |                               |
-              +------> Read service --> Redis cache
-                       302 redirect     (misses read a replica)
-```
-
-One wrinkle: someone creates a link and opens it immediately, but the replica does not have it yet. Write new links to the cache as you create them, or check the primary before returning `404`.
-
-**If time is short,** spend it on code generation and caching. Those are what this question tests.
-
-<FollowUps
-  items={[
-    {
-      question: "How would you add click counts without slowing redirects?",
-      signal: "Sends an event to a stream such as Kafka without waiting for it, then aggregates in the background. Accepts counts that are slightly behind, and notes that a 301 or edge caching would hide clicks.",
-      redFlag: "Increments a column on the link's row during every redirect, creating a hot row and slowing the read path."
-    },
-    {
-      question: "Someone uses your service to spread malware. What do you do?",
-      signal: "Checks links against a safe-browsing list when they are created and again later, since pages change. Disables a link by flagging it, purges caches, keeps cache times short enough for that to work, and rate-limits creation.",
-      redFlag: "Deletes the row and forgets that caches still redirect."
-    },
-    {
-      question: "Can expired codes be reused?",
-      signal: "Advises against it: old links still exist in emails and documents, and would lead somewhere unexpected. With trillions of codes available, there is no need.",
-      redFlag: "Reuses codes to save space without considering old links."
-    }
+<FlipCards
+  cards={[
+    { front: "Why not shard the database?", back: "A billion links is about 500 GB and creates are around 12 a second. One primary with replicas is enough. If forced, code is the natural shard key." },
+    { front: "How would you add click counts?", back: "Emit an event per redirect without waiting for it, and total them in the background. Never increment a column on the link's row: a viral link would become a hot row." },
+    { front: "A link spreads malware. Now what?", back: "Flag it, purge every cache, and keep cache times short enough for that to matter. Scan links again later, because pages change after they are shortened." },
+    { front: "Same long link twice: same code?", back: "Usually no. Two people want separate counts and expiry dates. Say it out loud, because it decides whether hashing the link is even an option." },
+    { front: "Can expired codes be reused?", back: "Avoid it. Old links live on in emails and slides and would lead somewhere unexpected. Trillions of codes are free." },
+    { front: "Where should the time go?", back: "Code generation and the read path. Spend two minutes on requirements and leave the rest of the diagram simple." }
   ]}
 />
 

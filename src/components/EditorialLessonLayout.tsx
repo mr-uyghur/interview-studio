@@ -30,6 +30,7 @@ import type {
   LevelBar,
 } from '@/content/types';
 import { useStudyData, useUi } from './AppProvider';
+import { Provenance } from './editorial/Provenance';
 import { MasteryCheckIn } from './MasteryCheckIn';
 import { MasteryChip } from './MasteryChip';
 import { NoteSheet } from './NoteSheet';
@@ -430,7 +431,7 @@ export function EditorialLessonLayout({
   return (
     <EditorialLessonContext.Provider value={lessonCtxValue}>
       <SectionMetaContext.Provider value={sectionMetaValue}>
-        <div className="mx-auto max-w-measure px-4 py-10 sm:px-6 sm:py-12">
+        <div className="lesson-editorial mx-auto max-w-measure px-4 py-10 sm:px-6 sm:py-12">
           {/* Quiet Breadcrumb */}
           <nav
             aria-label="Breadcrumb"
@@ -500,6 +501,7 @@ export function EditorialLessonLayout({
                 </a>
               </div>
             </div>
+            <Provenance data={frontmatter.provenance} />
           </header>
 
           {/* MDX Editorial Prose */}

@@ -7,7 +7,7 @@ import {
   getTrackSummary,
 } from '@/content/curriculum';
 import { hasMdxLesson, loadMdxLesson } from '@/content/mdx';
-import { loadCodingSpec } from '@/content/specs/registry';
+import { loadCodingSpecForPage } from '@/content/specs/registry';
 import type { CurriculumNode, TrackId } from '@/content/types';
 
 function resolveModule(
@@ -72,7 +72,7 @@ export default async function ModuleLessonPage({
       : null;
 
   const spec = lesson.frontmatter.codingSpecId
-    ? await loadCodingSpec(lesson.frontmatter.codingSpecId)
+    ? await loadCodingSpecForPage(lesson.frontmatter.codingSpecId)
     : undefined;
 
   return (

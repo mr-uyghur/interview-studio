@@ -20,6 +20,7 @@ import {
   LessonPrevNextFooter,
   LevelCalibrationPanel,
 } from './EditorialLessonLayout';
+import { Provenance } from './editorial/Provenance';
 import { MasteryCheckIn } from './MasteryCheckIn';
 import { MasteryChip } from './MasteryChip';
 import { NoteSheet } from './NoteSheet';
@@ -248,6 +249,7 @@ export function CodingLessonLayout({
                   </a>
                 </div>
               </div>
+              <Provenance data={frontmatter.provenance} />
             </header>
 
             <article className="pt-8">{children}</article>

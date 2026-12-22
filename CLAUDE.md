@@ -8,6 +8,18 @@ backend and no LLM integration. State lives in one local SQLite file.
 is system design and DSA (`system-design` and `code` tracks); the other tracks are welcome but secondary. Module ids and
 sections follow Hello Interview's URLs, and each module's `sourceUrl` points to its source page.
 
+## The goal (set by the owner; keep working towards it)
+
+> Hello Interview (hellointerview.com) is the source. This repo is my personalized version of it: condensed, visual, and
+> easier to understand, with 3D and interactive visuals for system design and step-by-step animations for DSA.
+> Finish it. Everything on Hello Interview is in scope, system design and DSA first. Bring the long, text-heavy lessons
+> we already have up to the same standard. Use original wording, and label anything you couldn't confirm from the source.
+
+Working method: one lead agent plans, owns every shared file, reviews, commits and pushes. Subagents (Sonnet is fine)
+work in parallel, each on its own section, and create only lesson and spec files. **`PROGRESS.md` says what is done and
+what is next; `docs/AUTHORING.md` is the standard every lesson must meet.** "Source" means topic list and fact check:
+never copy or closely paraphrase its text, and never work around its paywall.
+
 Stack: Next.js 16 App Router, React 19, strict TypeScript, Tailwind v4, Drizzle + better-sqlite3, pnpm.
 Import alias: `@/*` → `src/*`.
 
@@ -20,9 +32,12 @@ Read this first, then open only the files your task touches. If you change somet
 | Install | `pnpm install` |
 | Stage Python runtime into `public/pyodide/` (gitignored) | `pnpm setup:pyodide` |
 | Dev server | `pnpm dev` |
-| Regenerate `curriculum.json` | `pnpm generate:curriculum` |
+| Regenerate `curriculum.json` and the spec registry | `pnpm generate:curriculum` |
+| Check lessons and run their code and animations | `pnpm check:lesson <module id or section>` |
+| Screenshot lessons (needs a dev server and Playwright) | `pnpm shoot <module id> --out <dir> [--theme light]` |
+| Refresh the table in `PROGRESS.md` | `pnpm progress` |
 | Typecheck / tests / build | `pnpm typecheck` / `pnpm test` / `pnpm build` |
-| One test file | `pnpm vitest run src/sandbox/__tests__/traces.test.ts` |
+| One test file | `pnpm vitest run src/study-state/__tests__/study.test.ts` |
 
 - Before finishing, run `typecheck` and `test`; also run `build` for routing, MDX-loading or RSC changes. There is no
   linter and no CI config.
@@ -46,25 +61,31 @@ src/content/                      Pure data + loaders
   curriculum.json                 GENERATED, never hand-edit; read it through curriculum.ts
   mdx.ts                          Server-only MDX loader
   lessons/<module id>.mdx         Lesson bodies
-  specs/<module id>.ts            Coding specs (starter files, tests), registered in specs/registry.ts
+  specs/<module id>.ts            Coding specs (solutions, tests, animation); specs/registry.generated.ts is GENERATED
   stages/*.stage.tsx              Simulation plugins, registered in stages/registry.ts
   companies/*.ts                  Playbooks: one company base + per-level deltas (helpers.ts merges them)
   quick-references.ts             Cheat-sheet cards
-src/sandbox/                      Monaco workspace, worker client, transpile step, algorithm traces
+src/visuals/                      Everything lessons draw with (see /dev/visuals on a dev server)
+  algo/                           Step-by-step player: frame format, panels, <StepPlayer>, <AlgoTrace>
+  arch/                           <ArchFlow>: architecture diagram in 3D and flat, with stages and request flows
+  scenes/                         <Concept3D>: ready-made 3D experiments (B-tree, quorum, Kafka log…)
+  widgets/                        Estimator, Approaches, SequencePlayer, StateFlow, FlipCards…
+  kit3d.tsx                       3D building blocks, labels, automatic camera framing
+src/sandbox/                      Monaco workspace, worker client, transpile step, test harness, blank exercises
+src/test/                         Test helpers: run a spec through the real worker code and python3
 src/simulations/                  math/ (pure models), three/ (R3F), flow/ (2D), hud/ (stage chrome)
 src/study-state/                  SQLite repository, schema, SRS math, API guards, client hook
 ```
 
 Largest files, worth grepping instead of reading whole: `curriculum.json` (~10k lines), `generate-curriculum.mjs`,
-`sqliteRepository.ts`, `CodeWorkspace.tsx`, `ArrayPointerViz.tsx`, `companies/*.ts`.
+`sqliteRepository.ts`, `CodeWorkspace.tsx`, `companies/*.ts`.
 
 ## Core concepts
 
 - **Module id** is `<track>/<section>/<slug>`, e.g. `code/two-pointers/3-sum`. The same string keys the MDX path, the
   frontmatter `id`, the coding spec, playbook references and DB rows. Renaming one orphans saved user data.
-- **Status**: 269 modules in 7 tracks. 38 are `live` (have an MDX file): all 8 `code/two-pointers`, all 8
-  `system-design/in-a-hurry`, all 9 `system-design/core-concepts`, all 7 `system-design/patterns`, and 6 of 32
-  `system-design/problem-breakdowns` (`bitly`, `dropbox`, `fb-news-feed`, `ticketmaster`, `uber`, `whatsapp`). The rest are `indexed` and render `PlannedModuleView` from their outline.
+- **Status**: 280 modules in 8 tracks; `PROGRESS.md` lists which have finished lessons. A module without an MDX file is
+  `indexed` and renders `PlannedModuleView` from its outline.
 - **Guide / lens**: 23 playbooks across 7 companies, with slugs like `google/l4`. The active one is a user preference;
   it sets the default level bar and highlights modules. A module's `companyTags` are derived from the playbooks'
   `curatedModules`; do not author them.
@@ -85,8 +106,16 @@ components use `useStudyData`, `useStudyActions` or `useUi`; `useAppContext` is 
 drift. Re-rating within 12 hours is not a new review; `shaky` resets the count to 1; `unseen` clears the schedule.
 
 **Sandbox**: `CodeWorkspace` → `sandboxRunner` → `transpile.ts` flattens the files into one scope (Sucrase for TS) → web
-worker. Runs time out after 2.5 s (20 s for Python's first boot) and the worker is respawned. Custom inputs drive
-`ArrayPointerViz` through a `TraceGenerator`; traces are separate implementations, not recordings of the user's code.
+worker. Runs time out after 2.5 s (20 s for Python's first boot) and the worker is respawned. `harness.ts` converts JSON
+test data into lists, trees, graphs or class calls (`spec.io`). "Solve it yourself" starts from a blank made by `stub.ts`
+and keeps the draft in localStorage.
+
+**Animations**: `spec.trace.frames(input)` returns frames of panels (array, tree, grid…). It re-runs the algorithm; it is
+not a recording of the reader's code. Traces are functions, so the page sends the spec without them and the workspace
+loads them in the browser. Tests run every preset and compare its `result` with the real solution.
+
+**Visual props**: MDX runs on the server, so props to visual components must be plain data. Each component checks its
+props with a zod schema in dev and tests (`checkProps`), and says which field is wrong.
 
 **Stages**: `<InlineStageSlot />` lazy-loads a plugin near the viewport. On editorial pages, the active section's
 `simPresetId` selects the preset. 3D stages unmount off-screen to keep a single WebGL context.
@@ -96,9 +125,10 @@ worker. Runs time out after 2.5 s (20 s for Python's first boot) and the worker 
 Enforced by tests:
 - `content/`, `simulations/` and `sandbox/` must not import `study-state` or `better-sqlite3`, nor `fs`/`path`
   (except `content/mdx.ts`).
-- Trace `tsLine`/`pyLine` are hard-coded line numbers in the spec's `solution` starter files. After editing either side,
-  `traceLines.test.ts` shows which steps now point at the wrong code. New coding specs need an entry there.
-- Counts are hard-coded: 269 modules, 23 guides, 6 practice surfaces. The stage registry test lists the exact keys.
+- Lessons: section ids, word limits, required visuals, checkpoints and provenance (`content/__tests__/lessons.test.tsx`).
+- Specs: both solutions pass their tests, highlighted lines exist, animations end with the right answer
+  (`content/__tests__/specs.test.ts`).
+- Counts are hard-coded: 280 modules, 23 guides, 6 practice surfaces. The stage registry test lists the exact keys.
   Intentional changes need those tests updated; the guide count is also checked in the generator.
 
 Conventions:
@@ -114,20 +144,8 @@ Conventions:
 
 ## Recipes
 
-**Add a lesson for an existing module**
-1. Create `src/content/lessons/<module id>.mdx`. Copy a live lesson with the same layout.
-2. Frontmatter `id` must equal the path. Required: `subtitle`, `readingMinutes`, `layout`, `tier` (1–3), `sections`.
-3. Wrap each part in `<Section id=… title=…>` with an id matching a frontmatter section; the link is not validated, and
-   a mismatch silently drops its checkpoint. Put checkpoints in frontmatter, never in the body.
-4. Available components: `Section`, `Callout`, `BackOfEnvelope`, `TradeoffTable`, `Figure`, `FollowUps`,
-   `InlineStageSlot`.
-5. Run `pnpm generate:curriculum` and commit the updated `curriculum.json`.
-
-**Make it a coding lesson**: also add `src/content/specs/<module id>.ts`, register it in `specs/registry.ts`, and set
-`layout: coding` and `codingSpecId`. Use a camelCase `entryFnName`; the Python worker also tries snake_case. Set
-`inPlaceArgIndex` for mutating functions and `unorderedArray` when order is irrelevant. Add a trace in
-`sandbox/traces/` and register it, with presets, in `traces/index.ts`: an unknown trace id silently falls back to
-two-sum. Add the expected source line for each step type to `sandbox/__tests__/traceLines.test.ts`.
+**Add or rewrite a lesson**: follow `docs/AUTHORING.md`. Then `pnpm check:lesson <id>`, `pnpm generate:curriculum`,
+`pnpm progress`, and commit the generated files too.
 
 **Add a module**: add the slug to the section lists in `generate-curriculum.mjs`, update that track's `expectedCount`,
 regenerate, and update the count tests. An MDX file whose id is not in those lists is unreachable, though the
@@ -144,15 +162,11 @@ repository changes: the instance is cached on `globalThis`.
 
 ## Known gaps and traps
 
-- Starter files contain complete working solutions, not stubs.
-- Submissions are saved but never loaded back into the editor; it always opens with the starter code.
+- Submissions are saved but never loaded back into the editor; drafts live in localStorage.
 - `/practice` is a roadmap page; none of its six modes exist. The behavioral Story Builder has a table and a repository
   method, but no API route or UI.
 - `simPresetId` has no effect in `coding` lessons.
 - Unused code: `TelemetryHud`, `LevelRubricTabs`, `SolutionTierToggle`, `CheckpointGate`, and the legacy
   `LiveModuleDefinition` / `SplitLessonShellProps` types. Check usage before extending them.
-- `formatNotesRollupMarkdown` in `sqliteRepository.ts` has a mis-encoded dash (`â€”`) that appears in the notes backup.
-  Five files start with a UTF-8 BOM: `content/{types,mdx,lessonContract}.ts` and
-  `study-state/{repository,sqliteRepository}.ts`.
 - `data/` holds the user's database and `data/backups/` (JSON snapshot and notes rollup). Never delete or commit it.
 - `AGENTS.md` is gitignored, which is why this guide is `CLAUDE.md`.

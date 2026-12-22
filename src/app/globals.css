@@ -33,6 +33,13 @@
   --stage-bg: #141923;
   --stage-border: #252E3D;
   --stage-ink: #E6EDF3;
+
+  /* State colours for diagrams and animations. Always paired with a dash, icon or label. */
+  --viz-active: #1F78C8;
+  --viz-compare: #B86A00;
+  --viz-done: #12805A;
+  --viz-bad: #C22B50;
+  --viz-alt: #7651CF;
 }
 
 :root.dark {
@@ -60,6 +67,37 @@
   --stage-bg: #0E121A;
   --stage-border: #252E3D;
   --stage-ink: #E6EDF3;
+
+  --viz-active: #3B9CF0;
+  --viz-compare: #D98A0B;
+  --viz-done: #1FA971;
+  --viz-bad: #E5486B;
+  --viz-alt: #9B7BEA;
+}
+
+/* Dark tokens for anything drawn inside an always-dark frame, in either theme. */
+.stage-scope {
+  color-scheme: dark;
+  --surface-canvas: #0E121A;
+  --surface-card: #181C25;
+  --surface-subtle: #1F2430;
+  --border-hairline: #2A3140;
+  --border-strong: #4A556B;
+  --ink-primary: #E7E5E0;
+  --ink-secondary: #B8BCC6;
+  --ink-muted: #8C93A3;
+  --accent-primary: #2DD4BF;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --lens-primary: #F59E0B;
+  --lens-soft: rgba(245, 158, 11, 0.15);
+  --status-ok: #4ADE80;
+  --status-warn: #FBBF24;
+  --status-bad: #FB7185;
+  --viz-active: #3B9CF0;
+  --viz-compare: #D98A0B;
+  --viz-done: #1FA971;
+  --viz-bad: #E5486B;
+  --viz-alt: #9B7BEA;
 }
 
 @theme inline {
@@ -169,5 +207,17 @@ body {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Figure captions sit on the page, even when the figure itself uses .stage-scope. */
+:root { --caption-ink: #6B655E; }
+:root.dark { --caption-ink: #8C93A3; }
+
+/* Visuals in single-column lessons use the empty margins on wide screens. */
+@media (min-width: 1100px) {
+  .lesson-editorial .visual-wide {
+    width: min(100vw - 6rem, 980px);
+    margin-left: calc(50% - min(100vw - 6rem, 980px) / 2);
   }
 }

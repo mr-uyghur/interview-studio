@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "setup:pyodide": "node scripts/copy-pyodide.mjs",
-    "generate:curriculum": "node scripts/generate-curriculum.mjs"
+    "generate:curriculum": "node scripts/generate-registries.mjs && node scripts/generate-curriculum.mjs",
+    "check:lesson": "node scripts/check-lesson.mjs",
+    "shoot": "node scripts/shoot.mjs",
+    "progress": "node scripts/progress.mjs"
   },
   "dependencies": {
     "@mdx-js/mdx": "^3.1.1",

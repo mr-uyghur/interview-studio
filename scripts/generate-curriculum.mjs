@@ -63,6 +63,9 @@ const TITLE_OVERRIDES = {
   bitly: 'Bit.ly URL Shortener',
   camelcamelcamel: 'CamelCamelCamel Price Tracker',
   chatgpt: 'ChatGPT',
+  'llm-fundamentals': 'LLM Fundamentals',
+  'agents-and-harnesses': 'Agents and Harnesses',
+  rag: 'Retrieval (RAG)',
   'fb-live-comments': 'FB Live Comments',
   'fb-news-feed': 'FB News Feed',
   'fb-post-search': 'FB Post Search',
@@ -208,6 +211,14 @@ function defaultOutline(track, section, slug) {
       'Offline/Online Evaluation, Serving Latency & Feedback Loops',
     ];
   }
+  if (track === 'agentic-system-design') {
+    return [
+      'What the Agent Must Do and Never Do',
+      'Loop, Tools and Permissions',
+      'Context, Retrieval and Memory',
+      'Evals, Cost and Failure Recovery',
+    ];
+  }
   if (track === 'behavioral') {
     return [
       'What Interviewers Evaluate (Core Signals)',
@@ -231,6 +242,7 @@ function inferModality(track, section, slug) {
   if (MODALITY_3D_SLUGS.has(slug)) return '3d';
   if (track === 'system-design' && (section === 'problem-breakdowns' || section === 'in-the-wild')) return 'hybrid';
   if (track === 'ml-system-design' && section === 'problem-breakdowns') return 'hybrid';
+  if (track === 'agentic-system-design') return section === 'problem-breakdowns' ? 'hybrid' : '2d';
   return '2d';
 }
 
@@ -527,6 +539,17 @@ const ML_SD_SECTIONS = {
   'problem-breakdowns': ['bot-detection', 'harmful-content', 'video-recommendations'],
 };
 
+const AGENTIC_SECTIONS = {
+  'in-a-hurry': ['introduction', 'delivery'],
+  'core-concepts': ['llm-fundamentals', 'agents-and-harnesses', 'context-engineering', 'rag', 'evals'],
+  'problem-breakdowns': [
+    'support-agent',
+    'code-review-bot',
+    'incident-investigation-agent',
+    'personal-assistant',
+  ],
+};
+
 const BEHAVIORAL_SECTIONS = {
   course: [
     'why-the-behavioral-matters',
@@ -558,6 +581,7 @@ const TRACK_MAP = [
   ['ai-coding', AI_CODING_SECTIONS],
   ['low-level-design', LLD_SECTIONS],
   ['ml-system-design', ML_SD_SECTIONS],
+  ['agentic-system-design', AGENTIC_SECTIONS],
   ['behavioral', BEHAVIORAL_SECTIONS],
   ['salary-negotiation', NEGOTIATION_SECTIONS],
 ];
@@ -565,6 +589,9 @@ const TRACK_MAP = [
 function assignSourceUrl(track, section, slug) {
   if (track === 'system-design' && slug === 'quick-references') {
     return 'https://www.hellointerview.com/learn/system-design/in-a-hurry/patterns/quick-reference';
+  }
+  if (track === 'agentic-system-design' && slug === 'evals') {
+    return 'https://www.hellointerview.com/learn/agentic-system-design/evals';
   }
   if (track === 'ai-coding' && section === 'sessions') {
     return 'https://www.hellointerview.com/learn/ai-coding/open-ended-sessions';
@@ -772,17 +799,25 @@ const tracks = [
     expectedCount: 9,
   },
   {
+    id: 'agentic-system-design',
+    title: 'Agentic System Design',
+    description:
+      'LLM fundamentals, agent loops, context, retrieval and evals, plus 4 agent problem breakdowns.',
+    order: 6,
+    expectedCount: 11,
+  },
+  {
     id: 'behavioral',
     title: 'Behavioral',
     description: '10-part hiring committee course and interactive CARL Story Builder matrix.',
-    order: 6,
+    order: 7,
     expectedCount: 11,
   },
   {
     id: 'salary-negotiation',
     title: 'Salary Negotiation',
     description: 'Compensation structure, leveling leverage, and multi-year offer modeling.',
-    order: 7,
+    order: 8,
     expectedCount: 4,
   },
 ];
@@ -843,7 +878,9 @@ const manifest = {
 
 const outPath = path.join(repoRoot, 'src', 'content', 'curriculum.json');
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+const tmpPath = `${outPath}.${process.pid}.tmp`;
+fs.writeFileSync(tmpPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+fs.renameSync(tmpPath, outPath);
 console.log(
   `Generated ${modules.length} modules (${liveById.size} live MDX), ${guides.length} guides, ${practiceSurfaces.length} practice surfaces -> ${outPath}`
 );

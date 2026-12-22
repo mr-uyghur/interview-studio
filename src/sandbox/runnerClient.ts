@@ -1,3 +1,4 @@
+import { withHarness, type SpecIO } from './harness';
 import { prepareCodeForWorker } from './transpile';
 import type {
   ExecutionRunResult,
@@ -339,8 +340,10 @@ class SandboxRunnerClient {
     files: VirtualFile[];
     entryFnName: string;
     testCases: TestCase[];
+    io?: SpecIO;
   }): Promise<ExecutionRunResult> {
-    const { language, files, entryFnName, testCases } = params;
+    const { language, testCases, io } = params;
+    const { files, entryFnName } = withHarness(language, params.files, params.entryFnName, io);
 
     let preparedCode = '';
     try {

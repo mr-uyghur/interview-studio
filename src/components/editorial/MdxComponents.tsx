@@ -1,6 +1,22 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { InlineStageSlot } from './InlineStageSlot';
 import { Section } from './Section';
+import { Unconfirmed } from './Provenance';
+import { AlgoTrace, StepPlayer } from '@/visuals/algo/embeds';
+import { ArchFlow, Concept3D } from '@/visuals/lazy';
+import { BarCompare, Estimator } from '@/visuals/widgets/numbers';
+import {
+  Approaches,
+  ClassMap,
+  CodeTabs,
+  DecisionPath,
+  FlipCards,
+  KeyIdeas,
+  SequencePlayer,
+  StateFlow,
+  Steps,
+  TryFirst,
+} from '@/visuals/widgets/story';
 
 export { InlineStageSlot, Section };
 
@@ -372,4 +388,21 @@ export const mdxComponents = {
   Figure,
   FollowUps,
   InlineStageSlot,
+  Unconfirmed,
+  AlgoTrace,
+  StepPlayer,
+  ArchFlow,
+  Concept3D,
+  BarCompare,
+  Estimator,
+  Approaches,
+  ClassMap,
+  CodeTabs,
+  DecisionPath,
+  FlipCards,
+  KeyIdeas,
+  SequencePlayer,
+  StateFlow,
+  Steps,
+  TryFirst,
 };

@@ -1,4 +1,4 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 
 export type TrackId =
   | 'system-design'
@@ -6,6 +6,7 @@ export type TrackId =
   | 'ai-coding'
   | 'low-level-design'
   | 'ml-system-design'
+  | 'agentic-system-design'
   | 'behavioral'
   | 'salary-negotiation';
 
@@ -177,6 +178,22 @@ export const LessonFrontmatterSchema = z
     tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     stagePluginId: z.string().optional(),
     codingSpecId: z.string().optional(),
+    /**
+     * How far the lesson was checked against its source page.
+     * confirmed: page readable, claims agree. partial: some of it was not visible.
+     * unconfirmed: the page could not be read.
+     */
+    provenance: z
+      .object({
+        status: z.enum(['confirmed', 'partial', 'unconfirmed']),
+        checkedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        /** Specific claims or parts that rest on general engineering knowledge instead. */
+        unconfirmed: z.array(z.string()).default([]),
+      })
+      .refine((p) => p.status === 'confirmed' || p.unconfirmed.length > 0, {
+        message: 'say what could not be confirmed',
+      })
+      .optional(),
     sections: z.array(LessonSectionSchema),
     levelExpectations: z
       .object({

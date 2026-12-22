@@ -21,6 +21,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { SpecIO } from './harness';
 import { sandboxRunner, type WorkerStatus } from './runnerClient';
 import type {
   ExecutionRunResult,
@@ -34,6 +35,11 @@ export interface CodeWorkspaceProps {
   filesByLang: Record<SupportedLanguage, VirtualFile[]>;
   entryFnName: string | Record<SupportedLanguage, string>;
   testCases: TestCase[];
+  io?: SpecIO;
+  /** What Reset goes back to, when that differs from the files first shown. */
+  resetFiles?: Record<SupportedLanguage, VirtualFile[]>;
+  onFilesChange?: (files: Record<SupportedLanguage, VirtualFile[]>) => void;
+  testsStartOpen?: boolean;
   defaultLanguage?: SupportedLanguage;
   activeTraceLine?: number | null;
   onLanguageChange?: (language: SupportedLanguage) => void;
@@ -64,6 +70,10 @@ export function CodeWorkspace({
   filesByLang,
   entryFnName,
   testCases,
+  io,
+  resetFiles,
+  onFilesChange,
+  testsStartOpen = true,
   defaultLanguage = 'python',
   activeTraceLine = null,
   onLanguageChange,
@@ -92,7 +102,7 @@ export function CodeWorkspace({
   const [isRunning, setIsRunning] = useState(false);
   const [runResult, setRunResult] = useState<ExecutionRunResult | null>(null);
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
-  const [testsOpen, setTestsOpen] = useState(true);
+  const [testsOpen, setTestsOpen] = useState(testsStartOpen);
   const [stdoutOpen, setStdoutOpen] = useState(false);
 
   const initialModuleRef = useRef(moduleId);
@@ -155,19 +165,23 @@ export function CodeWorkspace({
   const handleCodeChange = (value: string | undefined) => {
     if (!activeFile || activeFile.readOnly) return;
     const updated = value ?? '';
-    setFilesState((prev) => ({
-      ...prev,
-      [language]: prev[language].map((f) =>
+    const next = {
+      ...filesState,
+      [language]: filesState[language].map((f) =>
         f.path === activeFile.path ? { ...f, content: updated } : f
       ),
-    }));
+    };
+    setFilesState(next);
+    onFilesChange?.(next);
   };
 
   const handleReset = () => {
-    setFilesState((prev) => ({
-      ...prev,
-      [language]: filesByLang[language].map((f) => ({ ...f })),
-    }));
+    const next = {
+      ...filesState,
+      [language]: (resetFiles ?? filesByLang)[language].map((f) => ({ ...f })),
+    };
+    setFilesState(next);
+    onFilesChange?.(next);
     setActiveFilePath(
       filesByLang[language].find((f) => !f.readOnly)?.path ??
         filesByLang[language][0]?.path ??
@@ -186,6 +200,7 @@ export function CodeWorkspace({
         files: filesState[language],
         entryFnName: resolvedEntryFn,
         testCases: allTestCases,
+        io,
       });
       setRunResult(result);
       const firstFailed = result.results.find((r) => !r.passed);
@@ -204,7 +219,7 @@ export function CodeWorkspace({
     } finally {
       setIsRunning(false);
     }
-  }, [language, filesState, resolvedEntryFn, allTestCases, onSaveSubmission]);
+  }, [language, filesState, resolvedEntryFn, allTestCases, io, onSaveSubmission]);
 
   useEffect(() => {
     runTestsRef.current = () => {
@@ -439,7 +454,7 @@ export function CodeWorkspace({
       ) : null}
 
       {/* Monaco Editor (fills available workspace pane above the fold at 1440x900) */}
-      <div className="relative min-h-[320px] flex-1 border-b border-stage-border">
+      <div className="relative min-h-[160px] flex-1 max-lg:min-h-[320px] border-b border-stage-border">
         <div className="absolute inset-0">
           <Editor
             height="100%"
@@ -527,7 +542,7 @@ export function CodeWorkspace({
         </div>
 
         {testsOpen ? (
-          <div className="space-y-2 border-t border-stage-border px-3 py-2">
+          <div className="max-h-56 space-y-2 overflow-y-auto border-t border-stage-border px-3 py-2">
             {runResult?.runtimeError ? (
               <div className="rounded border border-[#BE123C]/50 bg-[#BE123C]/15 px-2.5 py-1.5 font-mono text-xs text-[#FECDD3]">
                 {runResult.runtimeError}
