@@ -53,14 +53,14 @@ levelExpectations:
     pain: { ask: "What hurts?", options: [{ label: "Load or size", to: "load" }, { label: "Time", to: "time" }, { label: "Many actors at once", to: "cont" }, { label: "Where things are", to: "geo" }] },
     load: { ask: "What is too much?", options: [{ label: "Reads", to: "reads" }, { label: "Writes", to: "writes" }, { label: "File bytes", to: "blob" }] },
     time: { ask: "Who is waiting?", options: [{ label: "Caller, on one slow job", to: "long" }, { label: "A process with many steps", to: "multi" }, { label: "A user, for news", to: "live" }] },
-    cont: { answer: "Dealing with contention", why: "Two buyers, one seat. Start with a conditional update or a lock inside one database." },
-    reads: { answer: "Scaling reads", why: "Index, then replicas, then caches and a CDN." },
+    cont: { answer: "Dealing with contention", why: "Two buyers, one seat. Start with a conditional update or a lock inside one database. Distributed locks or two-phase commit only once the data is really split." },
+    reads: { answer: "Scaling reads", why: "Index or denormalize, then replicas, then caches and a CDN. Watch for hot keys." },
     writes: { answer: "Scaling writes", why: "Batch, buffer, and split data by a key that spreads load." },
     blob: { answer: "Large blobs", why: "Clients upload straight to object storage with a short-lived signed URL." },
-    long: { answer: "Long-running tasks", why: "Reply with a job ID, queue the work, let workers do it." },
+    long: { answer: "Long-running tasks", why: "Reply with a job ID, queue the work, let workers do it. If it takes a second or two, just answer in the request." },
     multi: { answer: "Multi-step processes", why: "Record progress durably so a crash resumes instead of restarting, and undo steps that must not stand." },
-    live: { answer: "Real-time updates", why: "Poll if seconds are fine, server-sent events for one-way push, WebSockets for two-way." },
-    geo: { answer: "Proximity search", why: "A geospatial index narrows millions of places to a few cells before measuring distance." }
+    live: { answer: "Real-time updates", why: "Poll if seconds are fine, server-sent events for one-way push, WebSockets for two-way. Behind them, pub/sub routes each update to the server holding the connection." },
+    geo: { answer: "Proximity search", why: "A geospatial index narrows millions of places to a few cells before measuring distance. A thousand places can simply be scanned." }
   }}
 />
 
@@ -105,10 +105,12 @@ The full lessons:
   flows={[
     { id: "ok", label: "Upload and process", steps: [
       { from: "app", to: "api", packet: "POST /videos", say: "The phone asks where to upload." },
+      { from: "api", to: "app", packet: "signed URL", say: "A short-lived link for this one upload." },
       { from: "app", to: "s3", packet: "2 GB in parts", tone: "slow", say: "Parts can be retried one by one." },
       { from: "app", to: "api", packet: "done", say: "The service confirms the file exists." },
       { from: "api", to: "q", packet: "encode v42", tone: "async", say: "The request ends here." },
       { from: "q", to: "enc", packet: "job", tone: "async", say: "A free encoder takes it." },
+      { from: "s3", to: "enc", packet: "original", say: "It downloads the video." },
       { from: "enc", to: "db", packet: "step 1 done", say: "Progress is saved after each step." },
       { from: "db", to: "live", packet: "changed", tone: "async", say: "The change is published." },
       { from: "live", to: "app", packet: "33%", say: "The user watches progress." }
@@ -127,9 +129,9 @@ The full lessons:
 
 <Section id="catch" title="Every pattern has a catch" eyebrow="03 · Costs">
 
-Say the catch when you propose the pattern. The queue's is the one most often missed. Raise the arrival rate above what the workers can handle.
+Say the catch when you propose the pattern. The queue's is the one most often missed. Here 10 jobs arrive each second and 4 workers finish 8. Add a worker, or turn on rejection.
 
-<Concept3D scene="backpressure" set={{ rate: 100, workers: 4 }} title="A queue is a buffer, not extra capacity" />
+<Concept3D scene="backpressure" set={{ rate: 10, workers: 4 }} title="A queue is a buffer, not extra capacity" />
 
 <FlipCards
   cards={[

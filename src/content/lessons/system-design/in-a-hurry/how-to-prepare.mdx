@@ -73,7 +73,7 @@ Guess first, then check. A wrong guess sticks far better than a fact read in pas
     weeks: { ask: "Have you designed backend systems at work?", options: [{ label: "Often", to: "refresh" }, { label: "Rarely", to: "build" }] },
     refresh: { answer: "Questions first, fill gaps after", why: "Attempt a breakdown cold. Whatever you could not explain becomes your reading list." },
     build: { answer: "Concepts, technologies, then questions", why: "Spend the first third on building blocks, the rest on breakdowns. End with a timed mock." },
-    months: { answer: "The whole track, with deep dives", why: "Read the full lessons, then one or two questions a week, and review what you rated Shaky." }
+    months: { answer: "The whole track, with deep dives", why: "Read the full lessons and the specialist topics, such as vector or time series databases. Do one or two questions a week and review what you rated Shaky." }
   }}
 />
 
@@ -91,8 +91,8 @@ Rate each lesson honestly and the app schedules the next visit. Click through th
   states={[
     { id: "unseen", label: "Unseen", at: [0, 1], note: "Nothing is scheduled." },
     { id: "shaky", label: "Shaky", at: [1, 1], note: "Due again in 1 day. It also resets the review count.", tone: "bad" },
-    { id: "solid", label: "Solid", at: [2, 1], note: "Due in 5 days, then 10, then 20.", tone: "active" },
-    { id: "ready", label: "Interview-ready", at: [3, 1], note: "Due in 14 days, then 28, 56 and at most 60.", tone: "done" }
+    { id: "solid", label: "Solid", at: [2, 1], note: "Due in 5 to 20 days, longer the more reviews you have logged.", tone: "active" },
+    { id: "ready", label: "Interview-ready", at: [3, 1], note: "Due in 14 to 60 days, longer the more reviews you have logged.", tone: "done" }
   ]}
   moves={[
     { from: "unseen", to: "shaky", label: "read it" },

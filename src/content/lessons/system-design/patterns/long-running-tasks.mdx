@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Most failure handling here is our own."
+    - "Only the free preview of the source page was readable: the problem, a summary and the headings. The design and failure handling are our own."
     - "Job rates and durations are made-up examples."
 sections:
   - id: "split"
@@ -87,7 +87,9 @@ Generating a yearly report can take two minutes. No browser, load balancer or us
       { from: "api", to: "web", packet: "202 + id", tone: "ok", say: "202 Accepted means: received, not done." },
       { from: "q", to: "w", packet: "81", say: "A free worker takes it." },
       { from: "w", to: "files", packet: "report.pdf", tone: "slow", say: "Two minutes of work, then the file is stored." },
-      { from: "w", to: "db", packet: "done", tone: "ok", say: "Status flips. The browser sees it on its next poll or push." }
+      { from: "w", to: "db", packet: "done", tone: "ok", say: "Status flips." },
+      { from: "web", to: "api", packet: "GET /jobs/81", say: "The browser polls. A push channel also works." },
+      { from: "api", to: "web", packet: "done + link", tone: "ok", say: "The API reads the jobs table and returns a link to the file." }
     ] },
     { id: "poison", label: "A job that always crashes", steps: [
       { from: "q", to: "w", packet: "job 93", say: "This input triggers a bug." },
@@ -119,13 +121,15 @@ A queue lends a message instead of giving it away. No acknowledgement within the
   steps={[
     { from: "q", to: "a", text: "job 81, lease 60 s", state: { attempt: 1, owner: "A" } },
     { from: "a", to: "a", text: "long pause", tone: "bad", note: "A stalls for 90 seconds and sends no heartbeat.", state: { attempt: 1, owner: "A" } },
-    { from: "q", to: "b", text: "job 81 again", tone: "compare", note: "The lease ran out. B claims it and the attempt number goes up.", state: { attempt: 2, owner: "B" } },
+    { from: "q", to: "b", text: "job 81 again", tone: "compare", note: "The lease ran out. B claims the job and writes attempt 2 on its row.", state: { attempt: 2, owner: "B" } },
     { from: "b", to: "db", text: "done, attempt 2", tone: "done", state: { attempt: 2, owner: "B" } },
     { from: "a", to: "db", text: "done, attempt 1", tone: "bad", note: "A wakes up. The update says WHERE attempt = 1, matches nothing, and is ignored.", state: { attempt: 2, owner: "B" } }
   ]}
 />
 
 That guard protects the table, not side effects. An email or a charge needs its own idempotency key: an id the receiver uses to drop repeats.
+
+Retry temporary errors, such as a timeout, after growing delays with some randomness. Fail bad input at once. Duplicates can also start at the front door: a double click makes two jobs unless the client sends a request key with a unique constraint on it.
 
 </Section>
 

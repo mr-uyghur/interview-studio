@@ -6,7 +6,7 @@ the next open item below. The table is generated from the files on disk, so it i
 ## Lessons
 
 <!-- table -->
-**280 of 280 lessons meet the standard.**
+**317 of 317 lessons meet the standard.**
 
 | Section | Done | Left |
 | --- | --- | --- |
@@ -49,6 +49,10 @@ the next open item below. The table is generated from the files on disk, so it i
 | behavioral/course | 10/10 | done |
 | behavioral/workspace | 1/1 | done |
 | salary-negotiation/guide | 4/4 | done |
+| articles/company-interviews | 14/14 | done |
+| articles/preparation | 5/5 | done |
+| articles/system-design-notes | 12/12 | done |
+| articles/people-and-career | 6/6 | done |
 <!-- /table -->
 
 ## Everything else

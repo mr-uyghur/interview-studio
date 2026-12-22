@@ -1,0 +1,114 @@
+---
+id: "articles/company-interviews/companies-without-leetcode"
+subtitle: "Some companies swap algorithm puzzles for projects, debugging and design talk, and each swap needs different practice."
+readingMinutes: 3
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Company examples are dated, single-source facts from an undated public list. Processes change and can differ by team."
+    - "Preparation advice is our own."
+sections:
+  - id: "formats"
+    title: "What replaces the puzzle"
+    eyebrow: "01 · Formats"
+    checkpoint:
+      prompt: "A take-home says \"about 4 hours\". What makes the strongest submission?"
+      options:
+        - "Every extra feature you can fit in a week"
+        - "A working core, a few meaningful tests and a short note on trade-offs"
+        - "Clever one-line solutions"
+        - "A large framework to show range"
+      correctIndex: 1
+      explanation: "Reviewers judge choices and readability. A note shows what you left out and why."
+  - id: "examples"
+    title: "Where it was reported"
+    eyebrow: "02 · Examples"
+  - id: "check"
+    title: "Check before you prepare"
+    eyebrow: "03 · Ask"
+    checkpoint:
+      prompt: "A list says a company never asks algorithm questions. What should you do?"
+      options:
+        - "Skip coding practice entirely"
+        - "Ask your recruiter for the current process for your role"
+        - "Assume every team works the same way"
+        - "Withdraw if the recruiter says otherwise"
+      correctIndex: 1
+      explanation: "Lists age quickly and teams differ. The recruiter knows your loop."
+levelExpectations:
+  mid:
+    - "Ships clear code and can walk through it"
+  senior:
+    - "Defends trade-offs and debugs methodically"
+  staff:
+    - "Shows depth from past systems and judgement on new ones"
+---
+
+<Section id="formats" title="What replaces the puzzle" eyebrow="01 · Formats">
+
+Not asking puzzles does not mean an easier bar. It moves to other skills.
+
+<TradeoffTable
+  headers={["Format", "What shows", "Practise by"]}
+  rows={[
+    ["Take-home project", "Design, tests, readability", "Finishing a small app to a time limit"],
+    ["Debugging or practical coding", "How you investigate", "Fixing bugs in unfamiliar code"],
+    ["Paid trial project", "How you work on a team", "Writing updates and asking early"],
+    ["Past project deep dive", "What you did and why", "Rehearsing decisions and failures"],
+    ["Architecture talk", "Trade-offs on real systems", "Explaining a design aloud"]
+  ]}
+/>
+
+<DecisionPath
+  title="Which fits you?"
+  start="q"
+  nodes={{
+    q: { ask: "What can you give?", options: [{ label: "A few focused evenings", to: "home" }, { label: "Live hours only", to: "live" }, { label: "Weeks of work", to: "trial" }] },
+    home: { answer: "Take-home loops", why: "Time to think, but set yourself a limit." },
+    live: { answer: "Debugging or design loops", why: "Practise talking while you investigate." },
+    trial: { answer: "Trial projects", why: "Confirm pay, hours and terms first, and check your current contract." }
+  }}
+/>
+
+</Section>
+
+<Section id="examples" title="Where it was reported" eyebrow="02 · Examples">
+
+A few examples from the source list, not a current guarantee.
+
+<TradeoffTable
+  headers={["Company", "Reported format"]}
+  rows={[
+    ["Stripe", "Practical coding and debugging on your own laptop, plus system design"],
+    ["Slack", "A technical exercise, then architecture discussions"],
+    ["DuckDuckGo", "Paid projects with video debriefs"],
+    ["Segment, Airtable", "Take-home, then onsite discussion"],
+    ["Buffer, Webflow", "Paid contract trial near the end"],
+    ["Mozilla", "Deep discussion of past work, no live coding"]
+  ]}
+/>
+
+</Section>
+
+<Section id="check" title="Check before you prepare" eyebrow="03 · Ask">
+
+<FlipCards
+  title="Ask the recruiter"
+  cards={[
+    { front: "Format?", back: "Which rounds, how long, live or take-home?" },
+    { front: "Tools?", back: "My own machine? Internet and AI tools allowed?" },
+    { front: "Time and pay?", back: "Expected hours, and whether trial work is paid." },
+    { front: "Scoring?", back: "What does a strong submission show?" }
+  ]}
+/>
+
+<Steps items={[
+  { title: "Keep a small template", text: "A project you can start in minutes, with a test runner ready." },
+  { title: "Debug on purpose", text: "Reproduce, narrow, fix, add a test. Say each step aloud." },
+  { title: "Prepare two project stories", text: "Include a decision you would now change. See [deliver a good story](/learn/behavioral/course/deliver-telling-a-good-story)." }
+]} />
+
+</Section>

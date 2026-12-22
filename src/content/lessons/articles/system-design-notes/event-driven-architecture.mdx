@@ -1,0 +1,137 @@
+---
+id: "articles/system-design-notes/event-driven-architecture"
+subtitle: "Announce what happened when unknown or many consumers care. Otherwise, a direct call is simpler."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The veterinary clinic example is invented. The outbox section is our own addition."
+sections:
+  - id: "shift"
+    title: "Commands against events"
+    eyebrow: "01 · The shift"
+    checkpoint:
+      prompt: "Which of these is an event?"
+      options:
+        - "SendReminder"
+        - "ChargeCard"
+        - "VisitCompleted"
+        - "UpdateStock"
+      correctIndex: 2
+      explanation: "An event states a fact in the past tense. The others tell a particular service what to do."
+  - id: "when"
+    title: "Worth it, or not"
+    eyebrow: "02 · Judgment"
+    checkpoint:
+      prompt: "Checkout must know right now whether the card was accepted. What do you use?"
+      options:
+        - "A direct call to the payment service"
+        - "Publish an event and assume success"
+        - "A nightly batch"
+        - "An event with a longer retention"
+      correctIndex: 0
+      explanation: "When the caller needs the answer to continue, a synchronous call is the honest design."
+  - id: "catch"
+    title: "The catch nobody draws"
+    eyebrow: "03 · Delivery"
+levelExpectations:
+  mid:
+    - "Explains publish and subscribe and why it decouples"
+  senior:
+    - "Says which calls stay synchronous and handles duplicates"
+  staff:
+    - "Covers dual writes, schema evolution and tracing a request across consumers"
+---
+
+<Section id="shift" title="Commands against events" eyebrow="01 · The shift">
+
+A **command** asks someone to act: "send a reminder". An **event** reports a fact: "visit completed". With events, the publisher does not know who listens. Compare the two stages: add a new consumer and see which side has to change.
+
+<ArchFlow
+  title="After a visit to the vet"
+  stages={["Direct calls", "One event"]}
+  nodes={[
+    { id: "visit", kind: "service", label: "Visit service", at: [0, 1], why: "Records the visit." },
+    { id: "bus", kind: "stream", label: "Event broker", sub: "VisitCompleted", at: [1.6, 1], since: 1, why: "Keeps the event so slow or new consumers can read it." },
+    { id: "bill", kind: "service", label: "Billing", at: [3.4, 0] },
+    { id: "remind", kind: "service", label: "Reminders", at: [3.4, 1] },
+    { id: "insure", kind: "external", label: "Insurer feed", at: [3.4, 2], why: "Added later." }
+  ]}
+  edges={[
+    { from: "visit", to: "bill", until: 0 },
+    { from: "visit", to: "remind", until: 0 },
+    { from: "visit", to: "insure", until: 0 },
+    { from: "visit", to: "bus", since: 1 },
+    { from: "bus", to: "bill", since: 1 },
+    { from: "bus", to: "remind", since: 1 },
+    { from: "bus", to: "insure", since: 1 }
+  ]}
+  flows={[
+    { id: "chain", label: "Calls: one is down", stage: 0, steps: [
+      { from: "visit", to: "bill", packet: "bill it", say: "The vet's screen waits." },
+      { from: "visit", to: "remind", packet: "remind", tone: "fail", down: ["remind"], say: "A minor service fails and the whole save looks broken." }
+    ] },
+    { id: "pub", label: "Event: one is down", stage: 1, steps: [
+      { from: "visit", to: "bus", packet: "VisitCompleted", say: "Publish once and finish." },
+      { from: "bus", to: "bill", packet: "event", tone: "async", say: "Billing carries on." },
+      { from: "bus", to: "remind", packet: "waits", tone: "async", down: ["remind"], say: "Reminders reads it when it comes back." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="when" title="Worth it, or not" eyebrow="02 · Judgment">
+
+Events cost you eventual consistency (readers lag behind), harder debugging and a broker to run. Good reasons: an audit history, outside consumers such as webhooks, live pipelines, and replaying the past through new rules.
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "Does the caller need the result to continue?", options: [
+      { label: "Yes", to: "call" },
+      { label: "No", to: "b" }
+    ] },
+    b: { ask: "Who cares about this fact?", options: [
+      { label: "One known service", to: "queue" },
+      { label: "Many, unknown, or needing replay", to: "event" }
+    ] },
+    call: { answer: "Call it directly", why: "You get the result or the error right away." },
+    queue: { answer: "A plain job queue", why: "Decouples timing without inventing a platform." },
+    event: { answer: "Publish an event", why: "New consumers subscribe without any change to the publisher." }
+  }}
+/>
+
+Publishing an event is not **event sourcing**, where the events themselves are the database and current state is computed from them.
+
+</Section>
+
+<Section id="catch" title="The catch nobody draws" eyebrow="03 · Delivery">
+
+Saving to your database and publishing to a broker are two writes. A crash between them loses the event. The usual fix is an **outbox**: write the event into a table in the same transaction, and let a relay publish it.
+
+<SequencePlayer
+  title="Outbox and a retry"
+  actors={[{ id: "s", label: "Visit service" }, { id: "d", label: "Database" }, { id: "r", label: "Relay" }, { id: "b", label: "Broker" }]}
+  steps={[
+    { from: "s", to: "d", text: "save visit + outbox row", note: "One transaction: both or neither." },
+    { from: "r", to: "d", text: "read unsent rows" },
+    { from: "r", to: "b", text: "publish" },
+    { from: "r", to: "d", text: "mark sent: crash", tone: "bad", note: "The relay dies before marking it." },
+    { from: "r", to: "b", text: "publish again", tone: "compare", note: "Delivery is at least once, so consumers must ignore an event id they have seen." }
+  ]}
+/>
+
+<FlipCards
+  title="Before you add events"
+  cards={[
+    { front: "A field must change in an event.", back: "Old consumers still read it. Add fields, and version breaking changes." },
+    { front: "The same event arrives twice.", back: "Record processed ids, or make the effect naturally repeatable." },
+    { front: "Three fixed services need the data.", back: "Direct calls or a queue may be clearer than a broker." }
+  ]}
+/>
+
+</Section>

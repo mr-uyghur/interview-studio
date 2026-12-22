@@ -1,0 +1,113 @@
+---
+id: "articles/company-interviews/google-interview-process"
+subtitle: "Which rounds Google runs, how they change with level, and what to practise for each."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Round counts, durations, tools and level rules are dated, single-source facts from the source article. Ask your recruiter for your own loop."
+    - "The practice plan and examples are our own."
+sections:
+  - id: "path"
+    title: "The path to an offer"
+    eyebrow: "01 · Process"
+    checkpoint:
+      prompt: "You are interviewing for a mid-level (L4) role. How should you split preparation?"
+      options:
+        - "Mostly system design, since it sets your level"
+        - "Mostly coding, plus real stories and \"what would you do\" answers"
+        - "Mostly trivia about Google products"
+        - "Coding only, since behaviour is not assessed"
+      correctIndex: 1
+      explanation: "As of the source article, L3 and L4 have no system design round, but every level has a behavioral assessment."
+  - id: "rounds"
+    title: "What each round wants"
+    eyebrow: "02 · Signals"
+    checkpoint:
+      prompt: "In a design round you say \"I would just use a managed queue\" and the interviewer asks how it works. What is the best response?"
+      options:
+        - "Name a different product that does the same job"
+        - "Say the vendor handles that, so it is out of scope"
+        - "Explain the log or buffer, acknowledgements, retries and what happens when a consumer dies"
+        - "Remove the queue to avoid the question"
+      correctIndex: 2
+      explanation: "The source says Google interviewers may probe how components work underneath, not which product you would buy."
+  - id: "practice"
+    title: "Practise the right things"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Writes clean, working code and states its cost"
+  senior:
+    - "Also designs a system, finds its bottleneck and justifies choices"
+  staff:
+    - "Shows influence across teams and depth in design"
+---
+
+<Section id="path" title="The path to an offer" eyebrow="01 · Process">
+
+All of this is as of the source article, written by a Google manager. Loops differ by role, so confirm yours.
+
+<Steps items={[
+  { title: "Recruiter screen", time: "~30 min", text: "Your background and motivation. It can end the process if the role is a poor match." },
+  { title: "Technical phone screen", time: "60 min", text: "At least one coding problem in Google's own online editor, with syntax highlighting but not a full IDE." },
+  { title: "Onsite loop", text: "Virtual or in person: coding, leadership and Googleyness rounds, plus system design for senior levels." }
+]} />
+
+<TradeoffTable
+  headers={["Level", "Coding rounds onsite", "System design rounds"]}
+  rows={[
+    ["L3, L4", "3 to 4", "None"],
+    ["L5", "3 to 4", "Usually 1"],
+    ["L6", "2", "Usually 2"],
+    ["L7+", "May have none", "Usually 2"]
+  ]}
+/>
+
+Managers may be offered a code review round in place of a coding round.
+
+</Section>
+
+<Section id="rounds" title="What each round wants" eyebrow="02 · Signals">
+
+**Googleyness** is Google's word for how you work with others: coping with ambiguity, taking feedback, challenging the status quo sensibly, putting users first and doing the right thing.
+
+<FlipCards
+  title="What is being judged?"
+  cards={[
+    { front: "Coding", back: "Understanding the problem, a methodical route, clean code, time and space cost, and talking as you go." },
+    { front: "System design", back: "Requirements and a first design, then bottlenecks, reasons for each choice and reaction to changes." },
+    { front: "Leadership", back: "Moving work forward without being told, and influencing people you do not manage." },
+    { front: "Googleyness", back: "Teamwork, openness to feedback, users first. Speaking badly of past colleagues hurts." }
+  ]}
+/>
+
+Expect two kinds of behavioral question. "Tell me about a time" needs a true story. "Imagine that" needs your reasoning about a case you may never have met.
+
+<DecisionPath
+  title="How do I answer this question?"
+  start="q"
+  nodes={{
+    q: { ask: "What is being asked?", options: [{ label: "Something you did", to: "past" }, { label: "Something you would do", to: "hypo" }] },
+    past: { answer: "Tell one specific story", why: "Situation in two sentences, then your own actions, the result and what you learned." },
+    hypo: { answer: "Reason out loud", why: "Ask what is unknown, say who is affected, choose a first step and say what would change your mind." }
+  }}
+/>
+
+</Section>
+
+<Section id="practice" title="Practise the right things" eyebrow="03 · Plan">
+
+For coding, drill trees, graphs, linked lists and [dynamic programming](/learn/code/dynamic-programming/fundamentals) in a plain editor, and test by hand. For design, start with the [delivery framework](/learn/system-design/in-a-hurry/delivery) and be able to explain a cache, queue or load balancer from the inside. For behaviour, see [how the behavioral round works](/learn/behavioral/course/decode-how-behavioral-interviews-work).
+
+<Steps items={[
+  { title: "Solve aloud without autocomplete", text: "Say the brute force, its cost and the better idea before typing." },
+  { title: "Explain one building block a day", text: "Invented example: \"How does a load balancer notice a dead server?\"" },
+  { title: "Write six stories", text: "Include a conflict, a mistake, an unclear goal and a time you led without the title." },
+  { title: "Rehearse two hypotheticals", text: "Invented example: \"Your launch is in a week and a teammate's part is failing.\"" }
+]} />
+
+</Section>

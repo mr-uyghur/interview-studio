@@ -69,10 +69,12 @@ levelExpectations:
     c: { ask: "Is live performance close to validation?", options: [{ label: "No", to: "shift" }, { label: "Yes", to: "ok" }] },
     under: { answer: "Underfitting", why: "Add capacity or better features, train longer, or reduce regularization. Check the labels too." },
     over: { answer: "Overfitting", why: "More data, augmentation, a smaller model, regularization or early stopping." },
-    shift: { answer: "Skew or drift", why: "First compare training and serving features. Then look for a real change in the world." },
+    shift: { answer: "Leakage, skew or drift", why: "Check that validation used nothing from the future. Compare training and serving features. Then look for a real change in the world." },
     ok: { answer: "It generalizes", why: "Keep monitoring. This answer has an expiry date." }
   }}
 />
+
+How you split matters as much as the curve. If the model will predict the future, validate on a later period. A random split lets it see the same market crash or news story on both sides, and the score flatters it.
 
 A bigger model needs more examples. With few labels, borrow knowledge:
 
@@ -114,6 +116,18 @@ A bigger model needs more examples. With few labels, borrow knowledge:
 />
 
 Labels often arrive weeks late, so watch what you can see now: feature distributions, the score distribution and missing values. A shift score such as PSI or a KS test flags movement; it does not say whether accuracy suffered.
+
+Start with scheduled retraining on fresh labels. Add the others only if drift outruns it.
+
+<TradeoffTable
+  headers={["Response", "Good when", "Price"]}
+  rows={[
+    ["Retrain on a schedule", "Change is gradual", "A pipeline you can trust unattended"],
+    ["Online updates", "Behaviour changes within hours, as in fraud", "Can forget older patterns, and bad data lands fast"],
+    ["Update only embeddings online", "Items and users change fast, structure does not", "Heavy serving infrastructure"],
+    ["Send unsure cases to people", "Mistakes are costly", "Reviewer time, though it also yields fresh labels"]
+  ]}
+/>
 
 <ArchFlow
   title="Retraining with a safety gate"

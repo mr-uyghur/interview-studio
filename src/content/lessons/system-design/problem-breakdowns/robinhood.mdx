@@ -108,7 +108,7 @@ The exchange will not accept a connection from every phone. So we subscribe once
     { id: "orders", kind: "service", label: "Order service", at: [1.6, 1.6], since: 1, why: "Checks buying power, saves the order, then talks to the exchange." },
     { id: "db", kind: "db", label: "Order database", sub: "shard by user", at: [3.2, 1.6], since: 1, why: "A user's orders and cash sit on one shard, so the funds check is one local transaction." },
     { id: "egress", kind: "gateway", label: "Exchange gateway", sub: "few fixed IPs", at: [4.6, 1.6], since: 1, why: "The exchange sees a small, known set of callers, and rate limits are enforced in one place." },
-    { id: "trades", kind: "worker", label: "Trade processor", at: [4.6, 2.8], since: 1, why: "Reads the trade feed and moves orders to filled." },
+    { id: "trades", kind: "worker", label: "Trade processor", at: [4.6, 2.8], since: 1, why: "Reads the trade feed. Most trades are not ours, so it checks each exchange id against a small lookup that returns our order and the user's shard." },
     { id: "sweep", kind: "scheduler", label: "Reconciler", at: [1.6, 2.8], since: 2, why: "Finds orders stuck in pending and asks the exchange what became of them." }
   ]}
   edges={[
@@ -139,9 +139,9 @@ The exchange will not accept a connection from every phone. So we subscribe once
       { from: "egress", to: "x", say: "The exchange accepts it and returns its own id." },
       { from: "x", to: "egress", packet: "ex-9001", say: "The exchange id comes back." },
       { from: "egress", to: "orders", say: "The order service receives it." },
-      { from: "orders", to: "db", packet: "open", say: "Store the exchange's id with the order, indexed, so fills can find it." },
+      { from: "orders", to: "db", packet: "open", say: "Store the exchange id on the order, and map it back to the user. The trade feed knows nothing about users." },
       { from: "x", to: "trades", packet: "ex-9001 filled", tone: "async", say: "The fill arrives later on the feed." },
-      { from: "trades", to: "db", packet: "filled", tone: "ok", say: "Turn reserved cash into shares." }
+      { from: "trades", to: "db", packet: "filled", tone: "ok", say: "Look up ex-9001 to find the user's shard, then turn reserved cash into shares." }
     ] },
     { id: "lost", label: "Crash after sending", steps: [
       { from: "app", to: "orders", packet: "buy 5 ACME", say: "A user buys." },
@@ -208,5 +208,10 @@ A user taps cancel while the trade is already happening. The exchange decides wh
 <Callout tone="warn" title="The market open and the famous stock">
 At the open, orders and ticks spike together. One hot symbol also means one very busy channel. Keep order servers separate from price servers, and reduce tick frequency before touching anything on the order side.
 </Callout>
+
+<FollowUps items={[
+  { question: "A fill arrives before you have stored the exchange id. What happens?", signal: "Holds unmatched events briefly and retries them, with the reconciler as the backstop.", redFlag: "Drops any event it cannot match" },
+  { question: "The trade processor restarts and reads the feed again. Are shares counted twice?", signal: "Records which feed events were applied, in the same transaction as the order update, so a replay changes nothing." }
+]} />
 
 </Section>

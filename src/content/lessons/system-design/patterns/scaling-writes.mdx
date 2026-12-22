@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Deep dives are our own."
+    - "Only the free preview of the source page was readable: the problem and the headings. All solutions and follow-ups are our own."
     - "Throughput figures are rough estimates that vary widely with hardware, row size and durability settings."
 sections:
   - id: "one-box"
@@ -149,7 +149,7 @@ Sharding spreads keys, not the traffic for one key. A viral post's like counter 
   title="Cooling a hot counter"
   items={[
     { name: "Add more shards", verdict: "breaks", how: "The key still hashes to exactly one of them.", bad: ["The hot shard stays hot"] },
-    { name: "Split the key", verdict: "works", how: "Write to `likes:42:0` through `likes:42:9` at random and sum the ten to read.", good: ["Spreads writes about ten ways"], bad: ["Reads cost ten lookups", "Only fits data that can be merged"], pick: "A few known or detected hot keys." },
+    { name: "Split the key", verdict: "works", how: "Write to `likes:42:0` through `likes:42:9` at random and sum the ten to read.", good: ["Spreads writes about ten ways"], bad: ["Reads cost ten lookups", "Only fits data that can be merged", "Readers and writers must agree which keys are split"], pick: "Split only known or detected hot keys, so other reads stay cheap." },
     { name: "Aggregate in layers", verdict: "scales", how: "Each ingest server adds its own likes for a second and sends one number up. A final stage adds those.", good: ["Writes to the store depend on server count, not likes"], bad: ["Totals lag", "Unflushed counts can be lost"], pick: "Very high volume where a delay is fine." }
   ]}
 />

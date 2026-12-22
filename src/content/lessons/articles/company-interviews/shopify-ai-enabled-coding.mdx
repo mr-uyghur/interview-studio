@@ -1,0 +1,126 @@
+---
+id: "articles/company-interviews/shopify-ai-enabled-coding"
+subtitle: "You bring your own tools, start from an empty repository and keep a small design healthy as requirements arrive."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Two AI rounds, the setup, timings and reported problems are dated facts from one source article that relies on candidate reports."
+    - "The expense splitter example is our own."
+sections:
+  - id: "setup"
+    title: "Your machine, empty repo"
+    eyebrow: "01 · Format"
+    checkpoint:
+      prompt: "The repository arrives minutes before the start and is empty. What is the best first move?"
+      options:
+        - "Prompt an agent to build the whole app"
+        - "Agree a short plan and file layout, then build one working slice"
+        - "Choose a new framework you want to learn"
+        - "Write all the classes before running anything"
+      correctIndex: 1
+      explanation: "A plan shows your decisions, and a running slice gives later requirements a safe base."
+  - id: "grow"
+    title: "Design for the next request"
+    eyebrow: "02 · Design"
+    checkpoint:
+      prompt: "A new requirement adds a second way to split a bill. Which design takes it best?"
+      options:
+        - "A longer if chain inside the ledger"
+        - "A copy of the ledger for the new rule"
+        - "A split rule interface with one class per rule"
+        - "A global flag"
+      correctIndex: 2
+      explanation: "The ledger stays unchanged and the new rule is added beside the old one."
+  - id: "run"
+    title: "Working rhythm"
+    eyebrow: "03 · Habits"
+levelExpectations:
+  mid:
+    - "Builds a small, tested, readable program"
+  senior:
+    - "Separates responsibilities so new requirements fit"
+  staff:
+    - "Raises product and extension questions without over-building"
+---
+
+<Section id="setup" title="Your machine, empty repo" eyebrow="01 · Format">
+
+As of the source article, Shopify has two AI coding rounds: one at technical screening and one onsite. You share your screen over Google Meet, use any editor and AI tool, and push your code at the end. The repository is empty or holds only a README.
+
+<Steps items={[
+  { title: "Before the day", text: "Set up your editor and assistant, and a fallback. Practise switching." },
+  { title: "Just before", time: "~5 min", text: "Accept the repo invite, clone it and check that tests run." },
+  { title: "Open", text: "Describe your setup and how you will work." },
+  { title: "Build and extend", text: "One problem that grows with new requirements." },
+  { title: "Push", text: "Tidy, then push to a remote branch." }
+]} />
+
+Reported problems include a robot on a grid, an LRU cache and the Unix `tail` command. They are design heavy rather than algorithm puzzles.
+
+</Section>
+
+<Section id="grow" title="Design for the next request" eyebrow="02 · Design">
+
+Invented example: a command line tool that splits shared expenses. First: equal shares. Later: custom shares, then other currencies.
+
+<ClassMap
+  title="Room to grow"
+  classes={[
+    { id: "cli", name: "Cli", job: "Reads commands and prints results." },
+    { id: "ledger", name: "Ledger", job: "Stores expenses and works out balances." },
+    { id: "expense", name: "Expense", job: "Who paid, how much, which rule." },
+    { id: "rule", name: "SplitRule", kind: "interface", job: "Turns an amount into shares." },
+    { id: "equal", name: "EqualSplit", job: "Same share each, leftover cents handled." },
+    { id: "weighted", name: "WeightedSplit", job: "Shares by weight." }
+  ]}
+  links={[
+    { from: "cli", to: "ledger", kind: "uses" },
+    { from: "ledger", to: "expense", kind: "owns" },
+    { from: "expense", to: "rule", kind: "uses" },
+    { from: "equal", to: "rule", kind: "implements" },
+    { from: "weighted", to: "rule", kind: "implements" }
+  ]}
+/>
+
+<FlipCards
+  title="Cheap habits that show care"
+  cards={[
+    { front: "Money type?", back: "Whole cents as integers, so shares add up exactly." },
+    { front: "Generated code works but reads badly?", back: "Rename, pull out constants and delete what you do not need." },
+    { front: "Many tests differ only in data?", back: "Use one parameterised test." }
+  ]}
+/>
+
+</Section>
+
+<Section id="run" title="Working rhythm" eyebrow="03 · Habits">
+
+The interviewer mostly watches. They assess your workflow, design, readability, testing and whether you direct the assistant. Reportedly, generating much of the code is acceptable if you lead and can explain it.
+
+<StateFlow
+  title="The loop for every requirement"
+  start="say"
+  states={[
+    { id: "say", label: "Say the intent", at: [0, 0] },
+    { id: "ask", label: "Prompt one step", at: [1, 0] },
+    { id: "read", label: "Review the diff", at: [2, 0] },
+    { id: "test", label: "Run tests", at: [2, 1], tone: "done", note: "Never stack changes you have not run." },
+    { id: "next", label: "Commit, next ask", at: [0, 1] }
+  ]}
+  moves={[
+    { from: "say", to: "ask", label: "plan" },
+    { from: "ask", to: "read", label: "output" },
+    { from: "read", to: "test", label: "accept" },
+    { from: "read", to: "ask", label: "fix" },
+    { from: "test", to: "next", label: "green" },
+    { from: "next", to: "say", label: "repeat" }
+  ]}
+/>
+
+Practise on an empty folder with a 45 minute timer. Related: [LLD delivery](/learn/low-level-design/in-a-hurry/delivery), [design principles](/learn/low-level-design/in-a-hurry/design-principles) and [open-ended sessions](/learn/ai-coding/sessions/open-ended-sessions).
+
+</Section>

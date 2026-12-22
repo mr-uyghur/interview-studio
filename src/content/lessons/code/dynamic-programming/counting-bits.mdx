@@ -43,7 +43,7 @@ levelExpectations:
 
 <Section id="task" title="A tally for every number" eyebrow="01 · Problem">
 
-Given `n`, return a list whose entry `i` is the number of 1 bits in `i`, for every `i` from 0 to `n`. For `n = 4` the answer is `[0, 1, 1, 2, 1]`.
+Given `n`, return a list whose entry `i` is the number of 1 bits in `i`, for every `i` from 0 to `n`. `n` is 0 or more. For `n = 4` the answer is `[0, 1, 1, 2, 1]`.
 
 Counting each number on its own, bit by bit, costs about `log i` steps each, so `O(n log n)` in total. It works, but it throws away everything it learned about smaller numbers.
 

@@ -192,7 +192,7 @@ const spec: CodingSpec = {
     { id: 'n5', name: '5 by 5', inputDisplay: 'n=5', args: [5], expected: [['Q....','..Q..','....Q','.Q...','...Q.'],['Q....','...Q.','.Q...','....Q','..Q..'],['.Q...','...Q.','Q....','..Q..','....Q'],['.Q...','....Q','..Q..','Q....','...Q.'],['..Q..','Q....','...Q.','.Q...','....Q'],['..Q..','....Q','.Q...','...Q.','Q....'],['...Q.','Q....','..Q..','....Q','.Q...'],['...Q.','.Q...','....Q','..Q..','Q....'],['....Q','.Q...','...Q.','Q....','..Q..'],['....Q','..Q..','Q....','...Q.','.Q...']], unorderedArray: 'outer' },
     { id: 'n6', name: '6 by 6', inputDisplay: 'n=6', args: [6], expected: [['.Q....','...Q..','.....Q','Q.....','..Q...','....Q.'],['..Q...','.....Q','.Q....','....Q.','Q.....','...Q..'],['...Q..','Q.....','....Q.','.Q....','.....Q','..Q...'],['....Q.','..Q...','Q.....','.....Q','...Q..','.Q....']], unorderedArray: 'outer' },
   ],
-  complexity: { bruteForce: 'O(n^n · n): try every column in every row, then check', optimal: 'O(n!) search, plus O(n²) per solution; O(n) extra space' },
+  complexity: { bruteForce: 'O(n^n · n): try every column in every row, then check', optimal: 'O(n · n!) upper bound search, plus O(n²) per solution; O(n) extra space' },
   trace,
 };
 

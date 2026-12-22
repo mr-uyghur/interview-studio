@@ -55,7 +55,7 @@ You are holding two conversations. The assistant's is on screen. The interviewer
   steps={[
     { from: "you", to: "them", text: "Next, retries with a limit", tone: "active", note: "Say: the step and why it comes now." },
     { from: "you", to: "ai", text: "Retry send() 3 times, with backoff" },
-    { from: "you", to: "them", text: "While it works: the risk is double sends", note: "Waiting time is for the reasoning they want to hear." },
+    { from: "you", to: "them", text: "While it works: the risk is double sends", note: "Use the wait: explain the reasoning, or sketch the tests for this step." },
     { from: "ai", to: "you", text: "Diff", dashed: true },
     { from: "you", to: "them", text: "Give me a minute to read this", note: "Announced silence is fine." },
     { from: "you", to: "them", text: "It retries bad requests too. I disagree", tone: "bad", note: "Say what you saw and why it is wrong." },

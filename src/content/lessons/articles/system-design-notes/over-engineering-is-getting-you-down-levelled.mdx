@@ -1,0 +1,124 @@
+---
+id: "articles/system-design-notes/over-engineering-is-getting-you-down-levelled"
+subtitle: "Extra boxes do not show seniority. Start with the smallest design that works and earn each addition."
+readingMinutes: 3
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The claim that over-engineering leads to lower level offers is the source author's observation (single source)."
+    - "The office room booking example and its numbers are invented."
+sections:
+  - id: "why"
+    title: "Why more looks junior"
+    eyebrow: "01 · The signal"
+    checkpoint:
+      prompt: "What does adding a technology you cannot explain most likely cause?"
+      options:
+        - "Extra credit for knowing the name"
+        - "A faster interview"
+        - "Follow-ups that expose the gap"
+        - "Nothing, since interviewers ignore it"
+      correctIndex: 2
+      explanation: "Every box is an invitation to ask how it works and how it fails."
+  - id: "test"
+    title: "Make each box earn its place"
+    eyebrow: "02 · A test"
+    checkpoint:
+      prompt: "A booking tool for one company has 3,000 staff. What is the best first design?"
+      options:
+        - "One service and a relational database"
+        - "Microservices with Kafka between them"
+        - "A sharded store across three regions"
+        - "An event-sourced system with a search cluster"
+      correctIndex: 0
+      explanation: "The load is tiny. A database constraint solves double booking, the only hard part."
+  - id: "know"
+    title: "Know the bad side"
+    eyebrow: "03 · Depth"
+levelExpectations:
+  mid:
+    - "Delivers a working design before optimising"
+  senior:
+    - "Asks whether something simpler would do, and says why"
+  staff:
+    - "Skips the routine parts quickly and argues against needless sophistication"
+---
+
+<Section id="why" title="Why more looks junior" eyebrow="01 · The signal">
+
+Interviewers ask themselves whether you seem like a peer at the level you want. Experienced engineers have maintained clever systems and paid for them. So a pile of technology tends to count against you: more places to be wrong, more to operate, more to explain.
+
+<Approaches
+  title="Room booking for one company"
+  items={[
+    { name: "Everything at once", verdict: "breaks", how: "Six services, a stream, a search cluster and two caches for a few requests a second.", bad: ["The one real problem, double booking, gets no attention"] },
+    { name: "One service, one database", verdict: "works", how: "Store bookings with a database constraint that rejects overlapping times for a room.", good: ["Correct, cheap, easy to explain"] },
+    { name: "Grow on evidence", verdict: "scales", how: "Name what would change your mind, such as read load from lobby screens, then add a cache.", good: ["Shows you know the next step without paying for it"], pick: "What to say out loud." }
+  ]}
+/>
+
+</Section>
+
+<Section id="test" title="Make each box earn its place" eyebrow="02 · A test">
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "Which stated requirement needs it?", options: [
+      { label: "None", to: "no" },
+      { label: "A real one", to: "b" }
+    ] },
+    b: { ask: "Can what you already have meet it?", options: [
+      { label: "Yes, at this scale", to: "no" },
+      { label: "No, and here is the number", to: "c" }
+    ] },
+    c: { ask: "Can you explain how it fails?", options: [
+      { label: "Yes", to: "yes" },
+      { label: "Not really", to: "learn" }
+    ] },
+    no: { answer: "Leave it out", why: "Mention when you would add it." },
+    yes: { answer: "Add it, with its cost", why: "Say what it buys and what it adds to operate." },
+    learn: { answer: "Use something you understand", why: "Or say plainly what you have not run." }
+  }}
+/>
+
+Watch the same question change the drawing.
+
+<ArchFlow
+  title="Room booking"
+  stages={["Enough today", "If screens poll it"]}
+  nodes={[
+    { id: "u", kind: "client", label: "Staff", at: [0, 1] },
+    { id: "api", kind: "service", label: "Booking service", at: [1.5, 1] },
+    { id: "db", kind: "db", label: "Database", sub: "no overlapping slots", at: [3, 1], why: "The rule is enforced here, so two requests cannot both win." },
+    { id: "c", kind: "cache", label: "Today's schedule", at: [3, 0], since: 1, why: "Only worth it if many door screens read constantly." }
+  ]}
+  edges={[{ from: "u", to: "api" }, { from: "api", to: "db" }, { from: "api", to: "c", since: 1 }]}
+  flows={[{ id: "b", label: "Clashing bookings", steps: [
+    { from: "u", to: "api", packet: "room 4, 10:00", say: "A second person wants a taken slot." },
+    { from: "api", to: "db", packet: "insert", tone: "fail", say: "The constraint rejects it." }
+  ] }]}
+/>
+
+</Section>
+
+<Section id="know" title="Know the bad side" eyebrow="03 · Depth">
+
+Before you name a tool, learn its limits and recovery story. Test yourself.
+
+<FlipCards
+  title="The other side of popular tools"
+  cards={[
+    { front: "Redis: one slow command?", back: "Commands run one at a time on the main thread, so it delays everyone else." },
+    { front: "Redis restarts: is data safe?", back: "Only as far as persistence settings allow. Recent writes can be lost." },
+    { front: "Kafka: what caps consumer parallelism?", back: "In a consumer group, the partition count." },
+    { front: "A search cluster after a write?", back: "New documents appear after a short refresh delay, and it needs feeding from a source of truth." }
+  ]}
+/>
+
+Then read one deep dive properly, such as [Redis](/learn/system-design/deep-dives/redis), and use it in a small project.
+
+</Section>

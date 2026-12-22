@@ -66,7 +66,8 @@ Without an index, Postgres reads the whole table. A **B-tree**, the default type
     ["B-tree", "Equality, ranges, `ORDER BY`"],
     ["GIN", "Full-text search, JSONB, arrays"],
     ["GiST (with PostGIS)", "Nearby places and overlapping shapes"],
-    ["BRIN", "Huge tables stored in time order"]
+    ["BRIN", "Huge tables stored in time order"],
+    ["Partial or covering (`INCLUDE`)", "Indexing only the hot rows, or answering without reading the table"]
   ]}
 />
 
@@ -141,7 +142,7 @@ Every commit is first recorded in the **write-ahead log** (WAL). Replicas replay
     { id: "fail", label: "Primary dies", steps: [
       { from: "app", to: "pool", packet: "INSERT", say: "A write is on its way." },
       { from: "pool", to: "p", packet: "INSERT", down: ["p"], tone: "fail", say: "The primary is gone. Writes to this shard fail." },
-      { from: "pool", to: "r", packet: "promote", down: ["p"], say: "A failover tool promotes a replica. With async replication, the last commits may be missing." }
+      { from: "pool", to: "r", packet: "retry INSERT", down: ["p"], say: "A failover tool has promoted a replica and repointed the pool. With async replication, the last commits may be missing." }
     ] }
   ]}
 />

@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Cache races, stampede and hot key material is our own."
+    - "Only the free preview of the source page was readable: the problem and the headings. All solutions and follow-ups are our own."
     - "Capacity figures are rough estimates; measure your own system."
 sections:
   - id: "cheaper"
@@ -58,7 +58,7 @@ Read-heavy systems often see 100 reads or more per write. Before adding machines
 
 <Concept3D scene="btree" set={{ rows: 7, mode: "index" }} title="Index lookup against full scan" caption="Raise the row count, then switch to scan." />
 
-Index what you filter and sort by; every index adds work to writes. Next come fewer queries (no one-query-per-item loops), precomputed columns such as a comment count, and a bigger machine.
+Index what you filter and sort by; every index adds work to writes. Next come fewer queries (no one-query-per-item loops), precomputed data such as a stored comment count or a materialized view (a saved query result), and a bigger machine.
 
 </Section>
 
@@ -96,7 +96,7 @@ Index what you filter and sort by; every index adds work to writes. Next come fe
     { id: "write", label: "Change a price", steps: [
       { from: "app", to: "db", packet: "price = 12", say: "Writes go to the primary." },
       { from: "app", to: "cache", packet: "delete", tone: "async", say: "Drop the cached copy." },
-      { from: "db", to: "rep", packet: "change", tone: "async", say: "Replicas catch up shortly after. Until then they are stale." }
+      { from: "db", to: "rep", packet: "change", tone: "async", say: "Replicas trail. A miss now can cache the old price again, so refill from the primary or delete again shortly after." }
     ] },
     { id: "cold", label: "Cache is lost", steps: [
       { from: "user", to: "cdn", packet: "many reads", say: "Normal traffic arrives." },
@@ -122,7 +122,7 @@ Hit rate is what counts. At 95% the database sees 1 read in 20. Drop to 90% and 
   ]}
 />
 
-Sharding splits data across primaries. Use it when size or writes force it, not for reads alone.
+Sharding splits data across primaries, by key, feature or region. Reach for it when data size or writes force it, or when replicas and caches are not enough. A small or write-heavy system may need none of these layers.
 
 </Section>
 
@@ -164,7 +164,7 @@ A popular key expires and thousands of requests miss together, each running the 
 
 <KeyIdeas
   items={[
-    { icon: "lock", title: "Let one rebuild", text: "The first miss takes a short lock. Others wait briefly or get the old value." },
+    { icon: "lock", title: "Let one rebuild", text: "The first miss takes a short lock. Others wait or get the old value. Inside one server, merge identical requests already in flight." },
     { icon: "refresh", title: "Refresh before expiry", text: "Renew hot keys early in the background, and add randomness to lifetimes so they do not expire together." },
     { icon: "layers", title: "Copy the hottest keys", text: "One key lives on one cache node. Keep copies under several names, or in each app server's memory." }
   ]}

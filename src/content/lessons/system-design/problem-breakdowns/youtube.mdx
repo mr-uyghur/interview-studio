@@ -57,7 +57,7 @@ levelExpectations:
 
 <Section id="bytes" title="Follow the bytes" eyebrow="01 · Size it">
 
-Two features: upload a video and watch a video. Comments, search and recommendations stay out. Playback should start quickly and keep going on a weak phone connection.
+Two features: upload a video and watch a video. Comments, search and recommendations stay out. Files can reach tens of gigabytes. Playback should start quickly and keep going on a weak phone connection.
 
 <Estimator
   title="Where is the weight?"
@@ -115,7 +115,7 @@ A 10 minute video is 150 segments. With 3 renditions that is 450 independent tas
     { id: "api", kind: "service", label: "Video service", at: [1.4, 1.2], why: "Signs URLs and serves video details." },
     { id: "meta", kind: "db", label: "Video metadata", sub: "status, owner", at: [1.4, 2.5] },
     { id: "raw", kind: "blob", label: "Original files", at: [2.8, 0], why: "Kept so you can re-encode with better codecs later." },
-    { id: "jobs", kind: "queue", label: "Task queue", at: [4.2, 0], since: 1 },
+    { id: "jobs", kind: "queue", label: "Task queue", at: [4.2, 0], since: 1, why: "A workflow engine feeds it in order: split the file, encode segments, audio and captions in parallel, then write manifests once those are done." },
     { id: "enc", kind: "worker", label: "Transcoders", at: [5.6, 0], since: 1, copies: 3, why: "Stateless. Add machines when the backlog grows." },
     { id: "out", kind: "blob", label: "Segments + manifests", at: [5.6, 1.5], since: 1 },
     { id: "cdn", kind: "cdn", label: "CDN edge", at: [4.2, 2.5], since: 2, why: "Segments never change, so they cache perfectly." },
@@ -180,7 +180,9 @@ The player keeps a few seconds buffered. Before each segment it picks a quality 
   cards={[
     { front: "A video suddenly goes viral. What protects the origin?", back: "The CDN, plus merging simultaneous misses so one request fetches a segment while the rest wait for it." },
     { front: "Storage is growing fast. Where do you save?", back: "Most videos are rarely watched. Move them to colder storage and make costly renditions only for popular ones." },
-    { front: "How are private videos served from a cache?", back: "The edge checks a short-lived signed URL or cookie before serving, so caching still works." }
+    { front: "Besides bandwidth, what does a viral video strain?", back: "Its metadata record, which lives on one database partition. Put a cache in front, and let more replicas serve the reads." },
+  { front: "Creators wait too long for a long video to go live. What helps?", back: "Encode parts while the rest still uploads. The client must cut at playable boundaries, and abandoned uploads leave files to clean up." },
+  { front: "How are private videos served from a cache?", back: "The edge checks a short-lived signed URL or cookie before serving, so caching still works." }
   ]}
 />
 

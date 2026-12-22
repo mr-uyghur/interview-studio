@@ -3,114 +3,105 @@ import { buildCompanyGuide, type CompanyBase, type LevelDelta } from './helpers'
 
 const META_BASE: CompanyBase = {
   company: 'Meta',
-  asOf: '2026-11',
+  asOf: '2026-12',
   calibrationStatus: 'verified',
-  sources: [
-    'https://www.hellointerview.com/guides/meta',
-    'https://www.metacareers.com/swe-prep-onsite/',
-  ],
+  sources: [],
   behavioralRubric: {
-    framework: 'CARL / STAR mapped to Meta 6 Core Values ("Jedi" Behavioral)',
+    framework: "Behavioral round, scored against Meta's company values",
     keySignals: [
-      'Move Fast: ships high-impact changes with pragmatic urgency rather than process bloat',
-      'Focus on Long-Term Impact: weighs technical debt, reliability, and multi-quarter payoffs',
-      'Build Awesome Things: demonstrates product craft and user empathy alongside engineering rigor',
-      'Live in the Future: adopts modern tooling (including AI-assisted workflows) effectively',
-      'Be Direct and Respect Your Colleagues: gives candid, constructive feedback without ego',
-      'Meta, Metamates, and Me: optimizes for org/team outcomes over personal heroics',
+      'Resolving conflict: you face disagreements directly and try to understand the other side',
+      'Driving results: you push important work forward despite obstacles',
+      'Handling ambiguity: you make sound decisions without all the facts',
+      'Growing: you learn from failure and feedback, and keep up with new tools, including AI',
+      'Communicating: you are clear, concise and adjust to your audience',
+      'The published values are Move Fast; Build Awesome Things; Live in the Future; Be Direct and Respect Your Colleagues; and Meta, Metamates, Me',
     ],
   },
   trackVariants: [
     {
-      name: 'SWE Product (Product Architecture)',
+      name: 'Product Architecture (product engineers)',
       description:
-        'User-facing API contracts, relational/document data models, client-server flows, pagination, real-time updates, and product-level scaling on Excalidraw.',
+        'Design a product people use, such as a news feed or ticketing site. More time on APIs, data model and user flows, though you usually still design the backend.',
     },
     {
-      name: 'SWE Infrastructure (Systems Design)',
+      name: 'System Design (infrastructure engineers)',
       description:
-        'Distributed storage, partitioning, replication, consensus, throughput/latency budgets, backpressure, and failure-mode isolation at hyperscale.',
+        'Design backend systems. More time on scaling, partitioning (splitting data across machines), replication (keeping copies) and failures. The two formats often overlap.',
     },
   ],
   sharedModules: [
     {
-      moduleId: 'system-design/in-a-hurry/introduction',
-      tier: 'must-know',
-      whyAsked: 'Anchors Meta’s 45-minute pacing across Product Architecture and Infra SD loops.',
-    },
-    {
-      moduleId: 'system-design/in-a-hurry/delivery',
-      tier: 'must-know',
-      whyAsked: 'Meta graders expect candidate-driven time-boxing from requirements through deep dives.',
-    },
-    {
-      moduleId: 'system-design/core-concepts/caching',
-      tier: 'must-know',
-      whyAsked: 'Feed, social graph, and live interaction loops probe read-heavy cache invalidation.',
-    },
-    {
-      moduleId: 'system-design/core-concepts/sharding',
-      tier: 'must-know',
-      whyAsked: 'User/entity partitioning and hot-key mitigation appear across nearly every Meta SD prompt.',
-    },
-    {
-      moduleId: 'code/two-pointers/overview',
-      tier: 'must-know',
-      whyAsked: 'High-yield O(N) array/string invariant for Meta’s 2-problems-in-45-min coding cadence.',
-    },
-    {
-      moduleId: 'code/two-pointers/3-sum',
-      tier: 'high-frequency',
-      whyAsked: 'Classic Meta screen/onsite problem testing sorted invariants and duplicate skipping.',
-    },
-    {
-      moduleId: 'code/two-pointers/trapping-rain-water',
-      tier: 'high-frequency',
-      whyAsked: 'Frequent Meta follow-up requiring O(1)-space invariant proof under time pressure.',
-    },
-    {
       moduleId: 'behavioral/course/adapting-to-big-tech-behaviorals',
       tier: 'must-know',
-      whyAsked: 'Translates STAR/CARL stories directly to Meta’s 6 Core Values and Jedi rubric.',
+      whyAsked: 'Shows how to shape your stories for a large company that scores behavior against set values.',
+    },
+    {
+      moduleId: 'ai-coding/fundamentals/codebase-orientation',
+      tier: 'high-frequency',
+      whyAsked: 'The AI-enabled coding round starts with an unfamiliar codebase spread over several files.',
+    },
+    {
+      moduleId: 'ai-coding/fundamentals/verification-and-testing',
+      tier: 'high-frequency',
+      whyAsked: 'You are expected to test what the assistant writes and catch its mistakes.',
     },
   ],
 };
 
-const CODING_45_MIN_STAGE: LoopStage = {
-  name: 'Traditional Coding (2 Problems / 45m)',
+const CODING_STAGE: LoopStage = {
+  name: 'Coding without running code',
   roundType: 'coding',
   durationMin: 45,
-  count: '1–2 rounds (+ 45m phone screen)',
+  count: '1 round, plus a 45 minute phone screen before the onsite',
   format:
-    'Two DSA problems in 45 minutes (~18–20 min each) in a plain code editor without running tests; expects dry-run tracing.',
+    'Usually two algorithm problems in a plain shared editor. You cannot run the code, so you trace through it by hand. That leaves under 20 minutes per problem.',
   gradingSignals: [
-    'Reaches optimal time/space complexity on both problems within 45 minutes',
-    'Clean, bug-free code with manual test-case walkthroughs',
-    'Proactive handling of edge cases (empty inputs, duplicates, bounds)',
+    'Finish both problems with efficient solutions',
+    'Explain your plan before typing, then walk through your code with a sample input',
+    'Handle edge cases such as empty input and duplicates without being asked',
+    'State time and memory cost',
   ],
   redFlags: [
-    'Only finishes 1 of 2 problems or stalls on brute force',
-    'Needs repeated hints to spot off-by-one or null/boundary bugs',
-    'Writes uncompilable pseudocode or skips complexity analysis',
+    'Spending so long on the first problem that the second is not attempted',
+    'Coding in silence',
+    'Bugs you only find after the interviewer points at them',
   ],
 };
 
 const AI_CODING_STAGE: LoopStage = {
-  name: 'AI-Enabled Coding (Multi-File CoderPad)',
+  name: 'AI-enabled coding',
   roundType: 'ai-coding',
-  durationMin: 45,
-  count: '1 round (select loops)',
+  durationMin: 60,
+  count: 'Usually replaces one of the onsite coding rounds; ask your recruiter',
   format:
-    'Multi-panel CoderPad workspace with a multi-file repository and an AI chat assistant that cannot edit files directly; candidate reads, prompts, adapts, and tests.',
+    'A small multi-file codebase in CoderPad with a file tree, editor and AI chat. You typically fix a bug, add a feature, then make it faster. You can run code and tests.',
   gradingSignals: [
-    'Rapidly orients in an unfamiliar multi-file codebase before prompting',
-    'Delegates focused subtasks to AI while retaining architectural control',
-    'Critically verifies AI output against edge cases and runs tests iteratively',
+    'Understand the code before asking the AI anything',
+    'Give the AI small, clear tasks while you make the design decisions',
+    'Read and test what it writes before moving on',
   ],
   redFlags: [
-    'Blindly copy-pastes AI code without reading or testing',
-    'Spends excessive time writing boilerplate manually or fighting prompts',
-    'Misses subtle bugs or complexity regressions introduced by the assistant',
+    'Pasting AI output you have not read',
+    'Missing off-by-one errors, slow code or made-up functions from the assistant',
+  ],
+};
+
+const BEHAVIORAL_STAGE: LoopStage = {
+  name: 'Behavioral',
+  roundType: 'behavioral',
+  durationMin: 45,
+  count: '1 round',
+  format:
+    'Questions about your past work, with detailed follow-ups on what you personally did. Expect a question about how you use AI. STAR (Situation, Task, Action, Result) helps structure answers.',
+  gradingSignals: [
+    'Specific stories with a measurable result',
+    'Clear about your own part versus the team part',
+    'Honest about what went wrong and what you changed',
+  ],
+  redFlags: [
+    'Vague "we did it" answers',
+    'Blaming others or getting defensive',
+    'Stories that fall apart under follow-up questions',
   ],
 };
 
@@ -120,74 +111,83 @@ const META_DELTAS: LevelDelta[] = [
     level: 'E3 (Entry / New Grad)',
     defaultLevelBar: 'mid',
     summary:
-      'Meta E3 evaluates CS fundamentals, fast 2-problem coding execution, and growth-oriented Core Values collaboration—with no standalone System Design round.',
+      'E3 is mostly about coding well and showing you can learn. Expect an online assessment, a phone screen, then two coding rounds and one behavioral round. There is no system design round.',
     roundFocus: [
-      '45m 2-Problem Coding Cadence',
-      'AI-Enabled Coding (Select Loops)',
-      'Core Values Behavioral (Jedi)',
+      'Online assessment',
+      'Coding (phone screen and 2 onsite)',
+      'AI-enabled coding (some loops)',
+      'Behavioral',
     ],
     priorityTracks: ['code', 'ai-coding', 'behavioral'],
-    trackVariants: undefined,
+    trackVariants: [],
     loopStages: [
       {
-        ...CODING_45_MIN_STAGE,
-        count: '2 rounds (+ 45m technical screen)',
+        name: 'Online assessment',
+        roundType: 'coding',
+        durationMin: 90,
+        count: '1, before the phone screen',
+        format:
+          'A timed, monitored CodeSignal test: one project in four stages that build on each other, such as an in-memory database. Some candidates get four separate problems in 70 minutes instead.',
         gradingSignals: [
-          'Solves both Medium-tier problems cleanly with optimal Big-O',
-          'Communicates approach clearly before typing and dry-runs inputs',
+          'Each stage passes its tests',
+          'Code that is easy to extend for the next stage',
         ],
+        redFlags: [
+          'Optimizing early instead of getting the current stage correct',
+        ],
+      },
+      {
+        ...CODING_STAGE,
+        count: '2 onsite rounds, plus a 45 minute phone screen',
+        format:
+          'Plain shared editor, no running code. The phone screen usually has two medium problems; each onsite round has one or two, sometimes harder.',
       },
       {
         ...AI_CODING_STAGE,
-        count: '0–1 round (replaces 1 traditional coding round when assigned)',
+        count: 'May replace 1 of the 2 onsite coding rounds',
       },
-      {
-        name: 'Core Values Behavioral (Jedi)',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Structured behavioral conversation probing teamwork, mentorship receptivity, ambiguity, and conflict resolution across internships or projects.',
-        gradingSignals: [
-          'Takes clear personal ownership of mistakes and feedback',
-          'Demonstrates bias for action and collaborative problem solving',
-        ],
-        redFlags: [
-          'Blames teammates or mentors for project failures',
-          'Vague "we did X" answers lacking personal technical contribution',
-        ],
-      },
+      BEHAVIORAL_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'code/two-pointers/two-sum',
+        moduleId: 'code/two-pointers/overview',
         tier: 'must-know',
-        whyAsked: 'Core warm-up problem archetype for Meta’s 18-minute-per-problem cadence.',
-      },
-      {
-        moduleId: 'code/two-pointers/move-zeroes',
-        tier: 'high-frequency',
-        whyAsked: 'Classic Meta E3 in-place array partitioning question testing clean pointer invariants.',
+        whyAsked: 'Arrays and strings come up often, and this pattern solves many of them in one pass.',
       },
       {
         moduleId: 'code/sliding-window/longest-substring-without-repeating-characters',
         tier: 'high-frequency',
-        whyAsked: 'Frequently paired as problem #1 or #2 in Meta coding screens.',
+        whyAsked: 'Teaches the moving-window idea behind many string questions.',
       },
       {
         moduleId: 'code/depth-first-search/diameter-of-a-binary-tree',
         tier: 'high-frequency',
-        whyAsked: 'Staple Meta tree DFS problem requiring bottom-up return value + global max.',
+        whyAsked: 'Tree questions are common, and this one needs both a return value and a running best.',
+      },
+      {
+        moduleId: 'code/breadth-first-search/rightmost-node',
+        tier: 'high-frequency',
+        whyAsked: 'A right-side view of a tree is on the list of commonly reported Meta questions.',
+      },
+      {
+        moduleId: 'code/heap/kth-largest-element-in-an-array',
+        tier: 'high-frequency',
+        whyAsked: 'A frequently reported question that tests heaps and partitioning.',
+      },
+      {
+        moduleId: 'code/two-pointers/move-zeroes',
+        tier: 'high-frequency',
+        whyAsked: 'Practices rearranging an array in place without extra memory.',
       },
       {
         moduleId: 'ai-coding/overview/interview-formats',
         tier: 'role-specific',
-        whyAsked: 'Prepares for Meta’s multi-panel CoderPad AI-enabled coding variant.',
+        whyAsked: 'Explains what the AI-enabled round looks like before you meet it.',
       },
       {
         moduleId: 'behavioral/course/preparing-for-the-big-three-questions',
         tier: 'must-know',
-        whyAsked: 'Covers conflict, failure, and ownership prompts central to E3 Jedi screens.',
+        whyAsked: 'Prepares the common questions about conflict, failure and your best project.',
       },
     ],
   },
@@ -196,77 +196,96 @@ const META_DELTAS: LevelDelta[] = [
     level: 'E4 (Mid-Level)',
     defaultLevelBar: 'mid',
     summary:
-      'Meta E4 tests independent execution across 2-problem coding, AI-enabled multi-file engineering, one Product Architecture or Infra System Design round, and Core Values.',
+      'E4 is the first level with a design interview. The usual onsite is one coding round, one AI-enabled coding round, one design round and one behavioral round. Design and behavioral weigh most in setting your level.',
     roundFocus: [
-      '45m 2-Problem Coding',
-      'AI-Enabled Coding',
-      'Product Architecture / Infra System Design',
-      'Core Values Behavioral (Jedi)',
+      'Coding without running code',
+      'AI-enabled coding',
+      'Product Architecture or System Design',
+      'Behavioral',
     ],
     priorityTracks: ['code', 'system-design', 'ai-coding', 'behavioral'],
     loopStages: [
-      CODING_45_MIN_STAGE,
-      AI_CODING_STAGE,
+      {
+        ...CODING_STAGE,
+        format:
+          'Usually two algorithm problems in a plain shared editor. You cannot run the code. Some candidates also get a 90 minute online assessment before the phone screen.',
+      },
+      { ...AI_CODING_STAGE, count: '1 round' },
       {
         name: 'Product Architecture or System Design',
         roundType: 'system-design',
         durationMin: 45,
-        count: '1 round',
+        count: '1 round, type depends on your track',
         format:
-          'Track-dependent 45-minute Excalidraw design session: Product Architecture (APIs, schema, product flows) or Infra SD (distributed storage, scaling).',
+          'You design a system on the Excalidraw whiteboard. Interviewers may go into details such as how an index works, and some give very little guidance.',
         gradingSignals: [
-          'Establishes clear functional/non-functional requirements and working end-to-end design',
-          'Models core entities, APIs, and caching/sharding tradeoffs accurately',
-          'Identifies primary bottlenecks and scales the design cleanly',
+          'Agree on requirements, then reach a complete working design',
+          'Sensible data model and APIs',
+          'Find the main bottleneck and fix it, explaining what you give up',
         ],
         redFlags: [
-          'Needs heavy prompting to move from requirements to high-level architecture',
-          'Misses obvious read/write fan-out or data model mismatches',
+          'Waiting to be prompted for each next step',
+          'Naming technologies you cannot explain',
         ],
       },
       {
-        name: 'Core Values Behavioral (Jedi)',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Evaluates independent project delivery, cross-team communication, and handling constructive disagreement.',
+        ...BEHAVIORAL_STAGE,
         gradingSignals: [
-          'Owns end-to-end feature execution with minimal supervision',
-          'Resolves technical disagreements using data and user impact',
+          'You spotted problems, proposed fixes and saw them through',
+          'You settled disagreements with evidence',
+          'Your own actions and their results are clear',
         ],
         redFlags: [
-          'Requires constant manager hand-holding on ambiguous tasks',
-          'Defensive when discussing code review or design feedback',
+          'Stories where you only followed instructions, which reads as E3',
+          'Defensive about feedback',
         ],
       },
     ],
     levelModules: [
       {
+        moduleId: 'system-design/in-a-hurry/delivery',
+        tier: 'must-know',
+        whyAsked: 'Gives you an order of steps so a 45 minute design does not run out of time.',
+      },
+      {
         moduleId: 'system-design/problem-breakdowns/ticketmaster',
         tier: 'must-know',
-        whyAsked: 'Models seat locking, contention, and high-traffic read/write separation at Meta scale.',
-        levelBarNote: 'E4 expects clean booking lock correctness + read-heavy event caching.',
+        whyAsked: 'A commonly reported prompt about stopping two people from buying the same seat.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/leetcode',
+        tier: 'must-know',
+        whyAsked: 'Designing an online coding judge is among the most reported Meta prompts.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/fb-news-feed',
-        tier: 'must-know',
-        whyAsked: 'Canonical Meta Product Architecture / SD prompt covering fan-out-on-write vs read.',
+        tier: 'high-frequency',
+        whyAsked: 'Tests whether to build each feed when a post is written or when it is read.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/fb-live-comments',
+        moduleId: 'system-design/problem-breakdowns/instagram',
         tier: 'high-frequency',
-        whyAsked: 'Tests SSE/real-time delivery and hot-post fan-out under burst load.',
+        whyAsked: 'A reported product prompt covering photo uploads and feeds.',
       },
       {
         moduleId: 'system-design/core-concepts/api-design',
         tier: 'must-know',
-        whyAsked: 'Essential for SWE Product Architecture API/pagination evaluation.',
+        whyAsked: 'Product Architecture spends real time on endpoints and pagination.',
       },
       {
-        moduleId: 'ai-coding/fundamentals/codebase-orientation',
-        tier: 'role-specific',
-        whyAsked: 'Directly maps to the first 5 minutes of Meta’s multi-file AI coding round.',
+        moduleId: 'system-design/core-concepts/db-indexing',
+        tier: 'high-frequency',
+        whyAsked: 'Candidates report being asked how indexes actually work.',
+      },
+      {
+        moduleId: 'code/two-pointers/overview',
+        tier: 'must-know',
+        whyAsked: 'A fast pattern for the array and string questions Meta asks often.',
+      },
+      {
+        moduleId: 'code/depth-first-search/diameter-of-a-binary-tree',
+        tier: 'high-frequency',
+        whyAsked: 'Tree traversal questions come up often and follow this shape.',
       },
     ],
   },
@@ -275,82 +294,103 @@ const META_DELTAS: LevelDelta[] = [
     level: 'E5 (Senior)',
     defaultLevelBar: 'senior',
     summary:
-      'Meta E5 is the canonical senior bar: System Design / Product Architecture and Jedi behavioral leadership act as the primary down-level gate alongside fast coding.',
+      'E5 has the same round types as E4, with a higher bar. Design and behavioral decide whether you are hired at E5 or down-leveled (offered the level below).',
     roundFocus: [
-      'System Design / Product Architecture (Down-Level Gate)',
-      '45m 2-Problem Coding',
-      'AI-Enabled Coding',
-      'Senior Leadership Behavioral (Jedi)',
+      'Product Architecture or System Design',
+      'Behavioral with leadership examples',
+      'Coding without running code',
+      'AI-enabled coding',
     ],
     priorityTracks: ['system-design', 'code', 'ai-coding', 'behavioral'],
     loopStages: [
       {
-        name: 'System Design or Product Architecture',
+        name: 'Product Architecture or System Design',
         roundType: 'system-design',
         durationMin: 45,
-        count: '1 round (primary level gate)',
+        count: '1 round, weighs heavily on your level',
         format:
-          'Candidate-driven 45-minute Excalidraw architecture round (Product or Infra track); interviewer probes deep dives on contention, hot keys, and failure modes.',
+          'You lead a design on Excalidraw, then defend it in depth: more users, crowded data partitions, failures. Expect to do rough capacity math.',
         gradingSignals: [
-          'Drives scope, math, and end-to-end architecture within ~20 minutes leaving 20+ min for deep dives',
-          'Proactively spots hot keys, fan-out amplification, consistency races, and tail latency',
-          'Justifies concrete storage/cache/queue choices with quantitative tradeoffs',
+          'Reach a working design early and leave time for deep dives',
+          'Raise hot keys (one item getting most traffic), race conditions and failures yourself',
+          'Justify each storage, cache and queue choice with numbers',
         ],
         redFlags: [
-          'Generic textbook boxes without data schemas, sizing, or failure-mode recovery',
-          'Down-levels to E4 when interviewer has to pull every bottleneck out of the candidate',
+          'Boxes with no data model, sizing or failure plan',
+          'The interviewer has to drag every bottleneck out of you',
         ],
       },
-      CODING_45_MIN_STAGE,
+      CODING_STAGE,
       AI_CODING_STAGE,
       {
-        name: 'Senior Behavioral (Jedi)',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round (primary level gate)',
-        format:
-          'Deep probing on multi-quarter ambiguity, cross-functional influence, mentoring, and resolving high-stakes engineering conflicts.',
+        ...BEHAVIORAL_STAGE,
+        count: '1 round, weighs heavily on your level',
         gradingSignals: [
-          'Demonstrates independent scoping across ambiguous multi-team problems',
-          'Influences product/partner decisions and elevates junior engineers',
+          'Projects that affected a whole team or more, which you drove start to finish',
+          'You built agreement without having authority',
+          'You can discuss a real failure and its lesson',
         ],
         redFlags: [
-          'Task-taker stories scoped only to single-engineer tickets (triggers E4 down-level)',
-          'Avoids ownership when describing missed deadlines or incidents',
+          'Stories limited to single tickets',
+          'Avoiding your share of a missed deadline or outage',
         ],
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
+        moduleId: 'system-design/in-a-hurry/delivery',
         tier: 'must-know',
-        whyAsked: 'Core stateful partitioning & hot-key salting primitive probed in Meta Infra/Product deep dives.',
+        whyAsked: 'Keeps the basic design short so most of the round goes to deep dives.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/ticketmaster',
         tier: 'must-know',
-        whyAsked: 'Deep-dive benchmark for Bad -> Good -> Great contention handling and SSE waiting queues.',
-        levelBarNote: 'E5 must proactively design distributed locks/leases, virtual queue SSE, and ES sync.',
+        whyAsked: 'A commonly reported prompt where you must handle many buyers competing for seats.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/fb-news-feed',
         tier: 'must-know',
-        whyAsked: 'Flagship Meta E5 Product/Infra problem testing hybrid fan-out and feed ranking hydration.',
+        whyAsked: 'Tests how you handle accounts with millions of followers.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/fb-post-search',
+        moduleId: 'system-design/problem-breakdowns/leetcode',
         tier: 'high-frequency',
-        whyAsked: 'Tests inverted index sharding, fresh indexing latency, and privacy filtering.',
+        whyAsked: 'Among the most reported prompts: running user code safely and at scale.',
       },
       {
-        moduleId: 'system-design/in-the-wild/meta-zgateway-zippydb',
-        tier: 'role-specific',
-        whyAsked: 'Real Meta production architecture for tiered gateway routing and distributed KV storage.',
-      },
-      {
-        moduleId: 'ai-coding/fundamentals/verification-and-testing',
+        moduleId: 'system-design/problem-breakdowns/ad-click-aggregator',
         tier: 'high-frequency',
-        whyAsked: 'High-signal differentiator in Meta’s AI-enabled coding round.',
+        whyAsked: 'A reported prompt about counting a heavy stream of events correctly.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/top-k',
+        tier: 'high-frequency',
+        whyAsked: 'Ranking the most popular items over time windows is a reported question.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/sharding',
+        tier: 'must-know',
+        whyAsked: 'Follow-ups often ask how to split data when traffic grows a hundredfold.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/caching',
+        tier: 'must-know',
+        whyAsked: 'Interviewers push on how stale cached data gets removed.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/numbers-to-know',
+        tier: 'high-frequency',
+        whyAsked: 'You need realistic throughput and latency figures for capacity math.',
+      },
+      {
+        moduleId: 'code/heap/kth-largest-element-in-an-array',
+        tier: 'high-frequency',
+        whyAsked: 'A frequently reported coding question at this level.',
+      },
+      {
+        moduleId: 'behavioral/course/decode-how-behavioral-interviews-work',
+        tier: 'high-frequency',
+        whyAsked: 'Helps you pick stories that show senior-level scope.',
       },
     ],
   },
@@ -359,92 +399,123 @@ const META_DELTAS: LevelDelta[] = [
     level: 'E6 (Staff)',
     defaultLevelBar: 'staff',
     summary:
-      'Meta E6 shifts heavily toward multi-team technical direction: 2 System Design / Product Architecture rounds, Staff leadership behavioral, optional project retrospective, and crisp coding.',
+      'E6 is judged mainly on technical leadership: two design rounds, a behavioral round, one or two coding rounds and sometimes a project review. Strong coding is assumed.',
     roundFocus: [
-      '2x System Design / Product Architecture (Staff Depth)',
-      'Project Retrospective / Technical Leadership',
-      '45m Coding + AI-Enabled Coding',
-      'Staff Behavioral (Jedi)',
+      'Two design rounds',
+      'Cross-team leadership behavioral',
+      'Coding, classic and AI-enabled',
+      'Project review (some loops)',
     ],
     priorityTracks: ['system-design', 'behavioral', 'code', 'ai-coding'],
     loopStages: [
       {
-        name: 'System Design / Product Architecture (2 Rounds)',
+        name: 'Phone screen: coding and behavioral',
+        roundType: 'coding',
+        durationMin: 60,
+        count: '1, before the onsite',
+        format:
+          'About 35 minutes on two medium problems without running code, then 25 minutes of behavioral questions. It can already move you to E5.',
+        gradingSignals: [
+          'Both problems solved while you narrate your approach',
+        ],
+        redFlags: [
+          'Going silent, or leaving no time for the second problem',
+        ],
+      },
+      {
+        name: 'Product Architecture or System Design',
         roundType: 'system-design',
         durationMin: 45,
-        count: '2 rounds',
+        count: '2 rounds, the main level signal',
         format:
-          'Two separate 45-minute architecture rounds evaluating end-to-end distributed systems depth, cross-org trade-offs, operational observability, and cost/reliability math.',
+          'Usually on Excalidraw. Some candidates report an AI-enabled version where you write diagrams as Mermaid text in CoderPad; confirm the tool beforehand.',
         gradingSignals: [
-          'Frames ambiguous product/infra goals into crisp invariants and phased rollouts',
-          'Handles multi-region replication, backpressure, SLA math, and migration safety unprompted',
-          'Compares build-vs-buy and organizational maintenance tradeoffs clearly',
+          'You anticipate scale, availability and latency needs without prompting',
+          'You plan how the system will change and be operated',
+          'You compare options and say what each one costs',
         ],
         redFlags: [
-          'Treats Staff SD as E5 component checklists without operational or migration depth',
-          'Hand-waves multi-region consistency or blast-radius containment',
+          'A senior-level list of parts with no plan for failure or migration',
+          'Hand-waving how data stays consistent across regions',
         ],
       },
       {
-        name: 'Project Retrospective / Architecture Deep Dive',
+        ...CODING_STAGE,
+        count: '1 to 2 rounds; often one classic and one AI-enabled',
+      },
+      AI_CODING_STAGE,
+      {
+        ...BEHAVIORAL_STAGE,
+        gradingSignals: [
+          'Influence beyond your own team without formal authority',
+          'You resolved conflicts between teams',
+          'Clear result: who was affected and what changed',
+        ],
+        redFlags: [
+          'Impact that stops at your own team',
+        ],
+      },
+      {
+        name: 'Project review',
         roundType: 'project-deep-dive',
         durationMin: 45,
-        count: '0–1 round (track-dependent)',
+        count: '0 to 1; often instead of a second coding round',
         format:
-          'Deep technical dissection of a multi-team initiative you architected, probing technical risk, consensus building, and post-launch lessons.',
+          'You walk through one large project, sketching its architecture while the interviewer probes decisions, cross-team work and what you would change.',
         gradingSignals: [
-          'Proves direct technical authorship of org-level architecture',
-          'Articulates rejected alternatives and measurable production outcomes',
+          'You made the key technical decisions and can explain the rejected options',
+          'Measured impact',
         ],
         redFlags: [
-          'Superficial "I managed the project" answers without code/system internals',
-        ],
-      },
-      {
-        ...CODING_45_MIN_STAGE,
-        count: '1–2 rounds (traditional +/or AI-enabled)',
-      },
-      {
-        name: 'Staff Behavioral (Jedi)',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Evaluates org-wide alignment without formal authority, resolving director/cross-org conflicts, and setting engineering culture.',
-        gradingSignals: [
-          'Aligns competing orgs around long-term architectural strategy',
-          'Turns ambiguous business pivots into durable technical roadmaps',
-        ],
-        redFlags: [
-          'Impact confined to a single 5-person squad (E5 down-level signal)',
+          'A narrow project, or your own role left unclear',
         ],
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
+        moduleId: 'system-design/problem-breakdowns/leetcode',
         tier: 'must-know',
-        whyAsked: 'Staff-level discussions drill into virtual-node skew, rebalancing blast radius, and key salting.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/distributed-cache',
-        tier: 'must-know',
-        whyAsked: 'Meta E6 Infra staple testing lease-based thundering-herd protection and multi-region invalidation.',
+        whyAsked: 'Among the most reported Staff design prompts.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/ad-click-aggregator',
+        tier: 'must-know',
+        whyAsked: 'A reported prompt that tests stream processing, late events and accurate totals.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/instagram',
         tier: 'high-frequency',
-        whyAsked: 'Tests high-throughput stream windowing, late-arriving events, and exact-once reconciliation.',
+        whyAsked: 'A reported product prompt with media storage and feed trade-offs.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/top-k',
+        tier: 'high-frequency',
+        whyAsked: 'Popular-item and leaderboard questions test approximate counting at scale.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
+        tier: 'high-frequency',
+        whyAsked: 'Chat systems are a reported prompt and test message delivery guarantees.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/consistent-hashing',
+        tier: 'must-know',
+        whyAsked: 'Deep dives often ask what moves when you add or lose a server.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/cap-theorem',
+        tier: 'high-frequency',
+        whyAsked: 'You must say what stays correct and what stays available during a network split.',
       },
       {
         moduleId: 'system-design/in-the-wild/meta-zgateway-zippydb',
-        tier: 'must-know',
-        whyAsked: 'Internalizes Meta’s real-world gateway, Paxos/Raft shard placement, and tail-latency defenses.',
+        tier: 'role-specific',
+        whyAsked: 'A real Meta example of routing requests to a very large key-value store.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/ticketmaster',
+        moduleId: 'behavioral/course/special-interview-types',
         tier: 'high-frequency',
-        whyAsked: 'Reference benchmark for Staff-level multi-region inventory and SSE load-shedding tradeoffs.',
+        whyAsked: 'Covers how to present one project in depth.',
       },
     ],
   },
@@ -453,115 +524,115 @@ const META_DELTAS: LevelDelta[] = [
     level: 'M1 (Engineering Manager)',
     defaultLevelBar: 'staff',
     summary:
-      'Meta M1 evaluates people management, Project Retrospective execution, Jedi culture alignment, and E5-calibrated System Design / Product Architecture—plus a pragmatic coding check.',
+      'M1 has a behavioral screen and a design screen, then five onsite rounds: people management, project review, behavioral, design and AI-enabled coding. Design is judged at the senior engineer (E5) bar.',
     roundFocus: [
-      'People Management & Coaching',
-      'Project Retrospective',
-      'System Design / Product Architecture (E5 Bar)',
-      'AI-Enabled / Pragmatic Coding',
-      'Core Values Behavioral (Jedi)',
+      'People management',
+      'Project review',
+      'Design at the E5 bar',
+      'AI-enabled coding',
+      'Behavioral',
     ],
     priorityTracks: ['system-design', 'behavioral', 'ai-coding'],
     loopStages: [
       {
-        name: 'People Management',
+        name: 'People management',
         roundType: 'behavioral',
         durationMin: 45,
-        count: '1 round',
+        count: '1 round, often decisive',
         format:
-          'Assesses hiring, coaching, performance management (underperformers/PIPs), career growth, and building inclusive team health.',
+          'Real situations with your reports: underperformance, hard feedback, promotions, hiring, team conflict. Some hypothetical questions.',
         gradingSignals: [
-          'Specific examples of turning around or managing out underperformers fairly',
-          'Delegates ownership while maintaining high engineering standards',
+          'You set clear expectations and act on poor performance fairly',
+          'You grow people, inside and outside review cycles',
+          'You can describe how you hire and onboard',
         ],
         redFlags: [
-          'Hero-ic IC mindset ("I just wrote the code myself to hit the deadline")',
-          'Avoids difficult performance conversations or lacks clear rubric criteria',
+          'Textbook answers with no real case behind them',
+          'Doing the work yourself instead of growing the team',
         ],
       },
       {
-        name: 'Project Retrospective',
+        name: 'Project review',
         roundType: 'project-deep-dive',
         durationMin: 45,
         count: '1 round',
         format:
-          'End-to-end review of a major cross-functional program delivered by your team, probing technical risks, stakeholder alignment, and operational rigor.',
+          'Either one project from start to finish, or a series of project management questions: goals, plan, stakeholders, delivery, lessons.',
         gradingSignals: [
-          'Balances architectural credibility with roadmap sequencing and risk mitigation',
-          'Candidly dissects what went wrong and systemic process fixes',
+          'Your role in the success is clear',
+          'You link the goals to company priorities',
         ],
         redFlags: [
-          'Detached from technical trade-offs or unable to explain key system bottlenecks',
+          'You were mainly an implementer, not the person leading',
         ],
       },
       {
-        name: 'System Design / Product Architecture',
+        name: 'Product Architecture or System Design',
         roundType: 'system-design',
         durationMin: 45,
-        count: '1 round (+ pre-onsite design screen)',
+        count: '1 onsite round, plus a design screen',
         format:
-          'Calibrated roughly to the E5 SWE bar to prove technical credibility to guide senior engineers.',
+          'Same format and bar as a senior engineer. In some cases the task is to design an API or classes instead; follow the interviewer if they narrow the scope.',
         gradingSignals: [
-          'Drives clean HLD and spots core bottlenecks without needing IC-level syntax coaching',
+          'You lead the discussion and explain trade-offs',
         ],
         redFlags: [
-          'Hand-waves databases, scaling math, or API contracts',
+          'Treating design skill as something managers no longer need',
         ],
       },
       {
-        name: 'Pragmatic / AI-Enabled Coding',
-        roundType: 'ai-coding',
-        durationMin: 45,
+        ...AI_CODING_STAGE,
         count: '1 round',
         format:
-          'Practical coding or AI-assisted multi-file exercise with calibrated allowance for management distance from daily commits.',
-        gradingSignals: [
-          'Decomposes logic cleanly, reads unfamiliar code fluently, and verifies edge cases',
-        ],
-        redFlags: [
-          'Unable to write or debug basic working logic or blindly trusts AI output',
-        ],
+          'One multi-part task in a real codebase with an AI assistant: for example fix a bug, add a feature, then handle edge cases.',
       },
       {
-        name: 'Core Values Behavioral (Jedi)',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round (+ behavioral screen)',
+        ...BEHAVIORAL_STAGE,
+        count: '1 onsite round, plus a behavioral screen',
         format:
-          'Tests alignment with Meta’s 6 Core Values, org-level conflict, and upward/cross-functional partnership.',
-        gradingSignals: [
-          'Models directness with empathy and long-term org prioritization',
-        ],
-        redFlags: [
-          'Defensiveness or misaligned incentives ("team metrics over company impact")',
-        ],
+          'About you more than your team: impact, conflicts with peers, ambiguity, motivation and how you act on feedback.',
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/in-a-hurry/patterns',
-        tier: 'must-know',
-        whyAsked: 'Gives managers fast pattern fluency for E5-calibrated architecture reviews.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/fb-news-feed',
-        tier: 'high-frequency',
-        whyAsked: 'Classic Meta M1 architecture screen covering product & infra tradeoffs.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/notification-system',
-        tier: 'high-frequency',
-        whyAsked: 'Tests fan-out prioritization, retries, and operational SLA design.',
-      },
-      {
         moduleId: 'behavioral/course/special-interview-types',
         tier: 'must-know',
-        whyAsked: 'Covers people-management and project-retrospective framing patterns.',
+        whyAsked: 'Covers leadership and project review interviews, which carry much of the decision.',
+      },
+      {
+        moduleId: 'behavioral/course/deliver-telling-a-good-story',
+        tier: 'must-know',
+        whyAsked: 'Interviewers work through a checklist, so stories need to be tight.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/delivery',
+        tier: 'must-know',
+        whyAsked: 'Rebuilds the habit of running a design discussion in 45 minutes.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/dropbox',
+        tier: 'high-frequency',
+        whyAsked: 'File sync is reported as a common manager design prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/leetcode',
+        tier: 'high-frequency',
+        whyAsked: 'Designing an online judge is a reported manager prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/online-auction',
+        tier: 'high-frequency',
+        whyAsked: 'Bidding tests how you handle many writes competing on one item.',
       },
       {
         moduleId: 'ai-coding/fundamentals/driving-the-ai',
+        tier: 'high-frequency',
+        whyAsked: 'Coding is AI-enabled at M1, so directing the assistant matters more than recall.',
+      },
+      {
+        moduleId: 'ai-coding/problem-breakdowns/maze-solver',
         tier: 'role-specific',
-        whyAsked: 'Supports Meta’s AI-enabled coding check for modern engineering managers.',
+        whyAsked: 'A practice version of a commonly reported AI-enabled coding task.',
       },
     ],
   },

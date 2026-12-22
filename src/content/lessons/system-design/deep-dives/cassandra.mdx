@@ -88,7 +88,9 @@ A Cassandra primary key has two parts. The **partition key** is hashed to decide
 
 <Section id="ring" title="No leader, just replicas" eyebrow="02 · Cluster">
 
-Partition keys hash onto a ring of **tokens**. Each node owns many small ranges, and a row is copied to the next distinct nodes along the ring, ideally in different racks. Whichever node the client contacts becomes the **coordinator** for that request.
+Partition keys hash onto a ring of **tokens**. Each node owns many small ranges (**virtual nodes**), which evens out load. A row is copied to the next distinct nodes along the ring; in production `NetworkTopologyStrategy` spreads them over racks and data centers. Whichever node the client contacts becomes the **coordinator** for that request.
+
+Nodes learn who is alive by **gossip**. A silent node is treated as down but keeps its place on the ring until an operator removes it, so a reboot moves no data.
 
 <ArchFlow
   title="Sensor readings, replication factor 3"
@@ -127,7 +129,7 @@ Partition keys hash onto a ring of **tokens**. Each node owns many small ranges,
       { from: "co", to: "a", packet: "write", down: ["c"], say: "A accepts." },
       { from: "co", to: "b", packet: "write", down: ["c"], say: "B accepts. Quorum is met, so the client sees success." },
       { from: "co", to: "co", packet: "keep hint", down: ["c"], tone: "async", say: "The coordinator stores a note of what C missed." },
-      { from: "co", to: "c", packet: "replay hint", tone: "ok", say: "C returns and receives it. Hints are kept for 3 hours by default; after longer gaps only repair catches C up." }
+      { from: "co", to: "c", packet: "replay hint", tone: "ok", say: "C returns and receives it. Hints are kept for 3 hours by default; after longer gaps C stays behind until repair, or a read repair, reaches the data." }
     ] }
   ]}
 />
@@ -146,7 +148,7 @@ With `N` copies, a write waits for `W` replies and a read for `R`. If `R + W > N
     ["ONE", "1 replica", "Sensor readings, where a brief stale value is fine"],
     ["QUORUM", "A majority of all copies (2 of 3)", "Read your writes, survive one replica loss"],
     ["LOCAL_QUORUM", "2 in the caller's data center", "The usual multi-region choice: no ocean round trip"],
-    ["ALL", "3", "Rarely: one dead node stops requests"]
+    ["ALL", "3", "Rarely: one dead replica fails requests for its data"]
   ]}
 />
 
@@ -201,7 +203,8 @@ So run repair more often than the grace period. Avoid tables that are used as qu
   cards={[
     { front: "One sensor suddenly reports 1,000 times more. What then?", back: "Its partition is hot. Add a shard number to the partition key, spread writes over a few shards, and read all of them for that sensor." },
     { front: "What happens when you add a node?", back: "It takes over some token ranges and streams only that data from current owners. The rest stays put." },
-    { front: "Why not add a secondary index for the second query?", back: "Without the partition key, an indexed query may ask many nodes. For a frequent query, write a second table keyed for it." },
+    { front: "Why not add a secondary index for the second query?", back: "Without the partition key, an index (storage-attached indexes are the current kind) may ask many nodes. Fine for rare queries. For a frequent one, write a second table keyed for it. Materialized views do that for you but are still marked experimental." },
+    { front: "The home screen shows each city's count of sensors over the limit. How?", back: "Do not scan and count on every view. Keep a summary table keyed by city, updated by a stream processor, and accept that it lags a little." },
     { front: "How do you keep two such tables in step?", back: "Write both from the service, retry until both succeed, or feed them from an event log. A logged batch makes them eventually all apply, without isolation and at extra cost." }
   ]}
 />

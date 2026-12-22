@@ -25,7 +25,7 @@ sections:
         - "used > mask"
         - "used ^ mask == used"
       correctIndex: 1
-      explanation: "AND keeps the bits present in both. Zero means no shared letter. In Python and TypeScript, mind operator precedence and add brackets where needed."
+      explanation: "AND keeps the bits present in both. Zero means no shared letter. In TypeScript `===` binds tighter than `&`, so write `(used & mask) === 0`. Python reads the unbracketed form correctly."
   - id: "review"
     title: "Catch the shortcuts"
     eyebrow: "03 · Verify"

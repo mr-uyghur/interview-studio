@@ -98,7 +98,7 @@ Say you must count ad clicks per advertiser, per minute. Reading events from Kaf
   ]}
 />
 
-A **job manager** coordinates; **task managers** run the operator copies in **slots**.
+A **job manager** coordinates; **task managers** run the operator copies in **slots**. To add workers, take a **savepoint** (a snapshot you trigger yourself), restart with more parallel copies, and Flink shares the keyed state among them.
 
 </Section>
 

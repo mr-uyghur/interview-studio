@@ -71,7 +71,8 @@ The two halves want opposite things:
   headers={["", "Browsing and search", "Booking"]}
   rows={[
     ["If something is slow or down", "Show slightly old data", "Refuse rather than guess"],
-    ["Traffic", "Huge, mostly repeats", "Small, but all on the same rows"],
+    ["Traffic", "Huge, about 100 reads per write", "Small, but all on the same rows"],
+    ["Speed to aim for", "Search answers within 500 ms", "Correct before fast"],
     ["Main tool", "Caches and a search index", "One transactional database"]
   ]}
 />
@@ -150,7 +151,7 @@ The API is small: `GET /events?q=…` to search, `GET /events/{id}` for details 
     { id: "events", kind: "service", label: "Event service", sub: "read only", at: [2.8, 0.8], copies: 3, why: "Serves event pages, search and seat availability. Stateless." },
     { id: "book", kind: "service", label: "Booking service", sub: "holds and sales", at: [2.8, 2.4], copies: 2, why: "The only writer of seat status." },
     { id: "search", kind: "search", label: "Search index", sub: "fed from the DB", at: [4.2, 0], since: 1, why: "Handles typos, city and date filters. A change feed keeps it a little behind the database." },
-    { id: "cache", kind: "cache", label: "Seat map cache", sub: "2 bits per seat", at: [4.2, 1.2], since: 1, why: "20,000 seats fit in about 5 KB. Being a second stale is fine, because holding a seat checks the database." },
+    { id: "cache", kind: "cache", label: "Read cache", sub: "event pages, seat maps", at: [4.2, 1.2], since: 1, why: "Event and venue details change rarely: long expiry, cleared on edit. A seat map at 2 bits per seat is 5 KB for 20,000 seats, and may be a second stale." },
     { id: "db", kind: "db", label: "Postgres", sub: "events, seats, bookings", at: [5.5, 2.4], why: "Decides who owns every seat. Partition by event if one server is not enough." },
     { id: "pay", kind: "external", label: "Payment provider", at: [4.2, 3.4], why: "Takes card details directly from the browser, so they never touch your servers." }
   ]}
@@ -181,15 +182,16 @@ The API is small: `GET /events?q=…` to search, `GET /events/{id}` for details 
       { from: "fan", to: "gw", packet: "pay booking 81", say: "The fan has entered card details with the payment provider and holds a payment reference." },
       { from: "gw", to: "book", say: "A retry of this request finds the same booking and does not charge twice." },
       { from: "book", to: "pay", packet: "authorize $240", say: "The money is reserved on the card but not yet taken." },
-      { from: "book", to: "db", packet: "held → sold", say: "Only seats still held by booking 81 change." },
-      { from: "book", to: "pay", packet: "capture", say: "The sale is recorded, so now take the money." }
+      { from: "book", to: "db", packet: "held → sold", say: "Only seats still held by booking 81 change. All of them must, or the whole sale rolls back." },
+      { from: "book", to: "pay", packet: "capture", say: "The sale is recorded, so now take the money. If the service dies here, a job retries the capture." }
     ] },
     { id: "cachedown", label: "Seat map cache dies", steps: [
       { from: "fan", to: "gw", packet: "seat map?", say: "Thousands of fans are watching the map." },
       { from: "gw", to: "events", say: "The read path asks the cache first." },
       { from: "events", to: "cache", packet: "no answer", tone: "fail", down: ["cache"], say: "The cache is gone. If every miss queried the database, booking would stall with it." },
       { from: "events", to: "db", packet: "one query per 1 s", tone: "slow", down: ["cache"], say: "Each server lets one request rebuild the map and serves that copy to everyone else for a second." },
-      { from: "events", to: "fan", packet: "slightly old map", down: ["cache"], say: "Stale maps cause a few refused holds, never a double sale." }
+      { from: "events", to: "gw", packet: "slightly old map", down: ["cache"], say: "The service answers from its own short-lived copy." },
+      { from: "gw", to: "fan", down: ["cache"], say: "Stale maps cause a few refused holds, never a double sale." }
     ] }
   ]}
 />

@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The public page stops part way, so its per-component figures could not be compared."
+    - "The public page stops after the hardware overview, so per-component figures, common mistakes and costs could not be compared."
     - "Latencies and capacity ceilings are rounded planning figures from general experience. Real values depend on hardware and workload."
 sections:
   - id: "speed"
@@ -59,13 +59,15 @@ You do not need exact figures. You need the gaps between them. Switch to true sc
 
 <Concept3D scene="latency" title="Time to get an answer" />
 
+Round trips to keep in your head: under 1 ms inside one zone (data centre), 1 to 2 ms between zones of a region, 50 to 150 ms between regions.
+
 Three habits follow. Cache what is read often. Do not wait on remote calls one by one. Keep a user's request inside one region when you can.
 
 </Section>
 
 <Section id="box" title="What one machine can take" eyebrow="02 · Ceilings">
 
-Modern servers are large. Treat these as the point where you start to think about splitting, with simple requests and sensible tuning.
+Modern servers are large: the biggest cloud instances hold terabytes of memory and tens of terabytes of local SSD, so splitting at 100 GB is out of date. Treat these as the point where you start to think about splitting, with simple requests and sensible tuning.
 
 <TradeoffTable
   headers={["One node", "Comfortable order of magnitude", "Usually runs out of"]}

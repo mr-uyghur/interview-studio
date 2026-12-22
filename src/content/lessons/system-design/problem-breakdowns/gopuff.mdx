@@ -124,7 +124,7 @@ If routing fails, fall back to a tighter radius and promise less, rather than sh
   ]}
 />
 
-For each line run `UPDATE stock SET qty = qty - 1 WHERE site = ? AND item = ? AND qty >= 1`, then insert the order, all in one transaction. Update rows in a fixed order, so two large carts cannot deadlock each other. Give each order request an ID, so a retried tap does not buy twice.
+For each line run `UPDATE stock SET qty = qty - 1 WHERE site = ? AND item = ? AND qty >= 1`, then insert the order, all in one transaction. Update rows in a fixed order, so two large carts cannot deadlock each other. This works at Postgres's default Read Committed. At Serializable the loser gets an error to retry instead. Give each order request an ID, so a retried tap does not buy twice.
 
 <Approaches
   title="Where do stock and orders live?"

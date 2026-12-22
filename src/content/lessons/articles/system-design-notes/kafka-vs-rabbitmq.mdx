@@ -1,0 +1,134 @@
+---
+id: "articles/system-design-notes/kafka-vs-rabbitmq"
+subtitle: "RabbitMQ hands out work and forgets it. Kafka keeps a history that many readers can replay."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Both products change quickly; this compares classic RabbitMQ queues with Kafka topics. RabbitMQ streams are log-like and not covered."
+    - "Throughput depends on hardware, message size and settings, so no figures are given."
+    - "The ticketing example is our own."
+sections:
+  - id: "shape"
+    title: "A queue or a log"
+    eyebrow: "01 · The difference"
+    checkpoint:
+      prompt: "A new fraud service must process last week's payments. What makes that possible?"
+      options:
+        - "A RabbitMQ queue with a dead-letter exchange"
+        - "A Kafka topic that retained them"
+        - "Higher consumer prefetch"
+        - "More publishers"
+      correctIndex: 1
+      explanation: "A log keeps records after they are read, so a new consumer group can start from an older offset."
+  - id: "details"
+    title: "Where it bites"
+    eyebrow: "02 · Details"
+    checkpoint:
+      prompt: "Kafka offers exactly-once. Your consumer charges a card through an outside API. Are you safe from double charges?"
+      options:
+        - "No, you still need an idempotency key on the charge"
+        - "Yes, if the topic has one partition"
+        - "Yes, if the producer is idempotent"
+        - "No, but more replicas would fix it"
+      correctIndex: 0
+      explanation: "Kafka transactions cover reads and writes inside Kafka, not effects in other systems."
+  - id: "pick"
+    title: "Pick one"
+    eyebrow: "03 · Decision"
+levelExpectations:
+  mid:
+    - "Knows both decouple producers from consumers"
+  senior:
+    - "Chooses by retention, ordering and routing needs, and makes consumers idempotent"
+  staff:
+    - "Weighs who will operate it and whether an existing platform is good enough"
+---
+
+<Section id="shape" title="A queue or a log" eyebrow="01 · The difference">
+
+Both let a producer drop a message and move on while consumers catch up. A **RabbitMQ** queue is a to-do list: a consumer takes a message, confirms it (an **ack**) and it is gone.
+
+<StateFlow
+  start="ready"
+  states={[
+    { id: "ready", label: "Ready", at: [0, 1], note: "Waiting in the queue." },
+    { id: "sent", label: "Unacked", at: [2, 1], note: "With a consumer, not yet confirmed.", tone: "active" },
+    { id: "gone", label: "Removed", at: [4, 0], note: "Acked and deleted.", tone: "done" },
+    { id: "dlq", label: "Dead-letter", at: [4, 2], note: "Set aside for inspection, if you configured it.", tone: "bad" }
+  ]}
+  moves={[
+    { from: "ready", to: "sent", label: "delivered" },
+    { from: "sent", to: "gone", label: "ack" },
+    { from: "sent", to: "ready", label: "consumer dies" },
+    { from: "sent", to: "dlq", label: "rejected, no requeue" }
+  ]}
+/>
+
+A **Kafka** topic is an append-only log. Reading removes nothing. Each consumer group keeps its own **offset**, its place in the log. Add consumers and partitions, and watch who reads what.
+
+<Concept3D scene="log" set={{ partitions: 3, consumers: 2 }} title="Partitions and a consumer group" caption="Try more consumers than partitions: the extra ones sit idle." />
+
+</Section>
+
+<Section id="details" title="Where it bites" eyebrow="02 · Details">
+
+<TradeoffTable
+  headers={["", "RabbitMQ queue", "Kafka topic"]}
+  rows={[
+    ["After reading", "Deleted on ack", "Kept until retention expires"],
+    ["Ordering", "Queue order; blurs with several consumers", "Per partition, chosen by key"],
+    ["Routing", "Broker rules (exchanges and bindings)", "Separate topics or consumers filter"],
+    ["Many readers", "Give each its own queue", "Each group reads independently"],
+    ["Running it", "Lighter to start", "More to learn; managed services help"]
+  ]}
+/>
+
+In both, plan for **at-least-once** delivery: a message can arrive again after a crash. Make the handler idempotent, so doing it twice has the effect of once.
+
+</Section>
+
+<Section id="pick" title="Pick one" eyebrow="03 · Decision">
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "Will anyone need the message after it is handled?", options: [
+      { label: "Yes: replay or more readers", to: "kafka" },
+      { label: "No, it is a job to do", to: "b" }
+    ] },
+    b: { ask: "What matters most?", options: [
+      { label: "Per-message routing and retries", to: "rabbit" },
+      { label: "Very high volume, ordered by key", to: "kafka" }
+    ] },
+    kafka: { answer: "Kafka", why: "Retention and partitions are its strengths." },
+    rabbit: { answer: "RabbitMQ (or a managed queue)", why: "Simple work distribution with the broker doing the bookkeeping." }
+  }}
+/>
+
+Using both is reasonable: a log for facts, a queue for the work they trigger.
+
+<ArchFlow
+  title="A ticket sale"
+  nodes={[
+    { id: "sales", kind: "service", label: "Sales service", at: [0, 1] },
+    { id: "log", kind: "stream", label: "Kafka: sales", sub: "kept for days", at: [1.5, 1], why: "Reporting and fraud each read the same facts at their own pace." },
+    { id: "rep", kind: "worker", label: "Reporting", at: [3, 0] },
+    { id: "mailer", kind: "worker", label: "Ticket planner", at: [3, 2], why: "Turns each sale into jobs." },
+    { id: "q", kind: "queue", label: "RabbitMQ: PDFs", at: [4.5, 2], why: "Jobs done once each, with retries." }
+  ]}
+  edges={[{ from: "sales", to: "log" }, { from: "log", to: "rep" }, { from: "log", to: "mailer" }, { from: "mailer", to: "q" }]}
+  flows={[{ id: "s", label: "One sale", steps: [
+    { from: "sales", to: "log", packet: "sold", say: "Append the fact." },
+    { from: "log", to: "rep", packet: "read", tone: "async", say: "Counts revenue." },
+    { from: "log", to: "mailer", packet: "read", tone: "async", say: "A second group sees the same event." },
+    { from: "mailer", to: "q", packet: "make PDF", tone: "async", say: "One job for one worker." }
+  ] }]}
+/>
+
+Internals in [the Kafka deep dive](/learn/system-design/deep-dives/kafka).
+
+</Section>

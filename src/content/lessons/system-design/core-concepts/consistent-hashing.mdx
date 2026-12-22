@@ -96,7 +96,7 @@ Picture the hash values, `0` to `2^32 - 1`, bent into a circle. Hash each server
 
 A new server takes only the stretch of circle just behind its point. A dead server gives only its own stretch to the next one. Everything else stays.
 
-One point per server cuts the circle very unevenly, though. So give each server many points, called **virtual nodes**. In the stage, start at 1 and raise the count. The busiest server's share falls from about 36% towards the ideal 25%.
+One point per server cuts the circle very unevenly, though. So give each server many points, called **virtual nodes**. Then a dead server's load spreads over all the survivors instead of landing on one neighbour, and a new server takes a little from each. In the stage, start at 1 and raise the count. The busiest server's share falls from about 36% towards the ideal 25%.
 
 <InlineStageSlot presetId="ring-vnodes" title="Virtual nodes per server" caption="Try 1, 16, 64 and 128. Watch Peak Node and the skew ratio." />
 
@@ -143,7 +143,7 @@ Raise the salts from 1 to 4. A salt is a suffix that turns one key into several,
 
 <InlineStageSlot presetId="hot-key" title="One viral key" caption="Salted copies can still land on the same server, so check the spread." />
 
-Reads pick one copy at random. Writes must update every copy, so salt only the keys you have measured to be hot. A few seconds of caching inside each app server is often simpler.
+Reads pick one copy at random. Writes must update every copy, so salt only the keys you have measured to be hot. (For a hot counter, flip it: write to one copy, sum them all to read.) Other fixes are read replicas of the busy range, a few seconds of caching inside each app server, or a store that splits or moves hot ranges itself.
 
 </Section>
 
@@ -176,6 +176,6 @@ The ring says who should own a key. It copies nothing. Stores therefore keep rep
   ]}
 />
 
-In most interviews, saying your database partitions this way is enough. Go deep when asked to design the cache or store itself. It does not help with range queries, since hashing scatters neighbouring keys.
+The same ring can spread caches, message brokers or stateful app servers. In most interviews, saying your database partitions this way is enough. Go deep when asked to design the cache or store itself. It does not help with range queries, since hashing scatters neighbouring keys.
 
 </Section>

@@ -74,9 +74,9 @@ Redis is a key-value server that holds everything in memory. The value is not a 
   ]}
 />
 
-Streams keep entries, so a worker that crashed can have its job claimed by another, which means a job can run twice. Pub/Sub keeps nothing: an offline subscriber never sees the message.
+Streams keep entries, so a worker that crashed can have its job claimed by another, which means a job can run twice. Pub/Sub keeps nothing: an offline subscriber never sees the message. In a cluster, sharded Pub/Sub (`SPUBLISH`) spreads channels across nodes.
 
-Rate limiting is a counter or a sorted set plus a small Lua script, so the check and the update happen as one step.
+Rate limiting is a counter or a sorted set plus a small Lua script, so the check and the update happen as one step. In a fixed window, set the expiry only on the first `INCR`, or steady traffic keeps postponing the reset.
 
 <Concept3D scene="limiter" set={{ algo: "fixed" }} title="Why the window type matters" caption="A burst arrives right at the window edge. Switch from fixed to sliding and compare what gets through." />
 
@@ -145,7 +145,7 @@ The expiry is also the weakness.
     { id: "db", label: "Database" }
   ]}
   steps={[
-    { from: "a", to: "r", text: "SET lock NX PX 30000", tone: "done", note: "A gets the lock, with fencing number 33.", state: { holder: "A", seat: "free" } },
+    { from: "a", to: "r", text: "SET lock NX PX 30000", tone: "done", note: "A gets the lock and takes fencing number 33 from an `INCR` counter.", state: { holder: "A", seat: "free" } },
     { from: "a", to: "a", text: "stalls 40 s", tone: "bad", note: "A long garbage collection pause. A does not know time has passed.", state: { holder: "A", seat: "free" } },
     { from: "b", to: "r", text: "SET lock NX PX 30000", note: "The key expired, so B gets it, with number 34.", state: { holder: "B", seat: "free" } },
     { from: "b", to: "db", text: "book seat, fence 34", tone: "done", state: { holder: "B", seat: "B" } },
@@ -171,7 +171,7 @@ Adding nodes spreads keys, not the traffic for one key. Turn on the celebrity an
   title="Cooling a hot key"
   items={[
     { name: "Add more shards", verdict: "breaks", how: "The key still hashes to exactly one slot.", bad: ["The busy node stays busy"] },
-    { name: "Replica reads", verdict: "works", how: "Let clients read the key from replicas of its primary.", good: ["Simple for read-heavy keys"], bad: ["Reads can be stale", "Writes still hit one node"] },
+    { name: "Replica reads", verdict: "works", how: "Let clients read the key from replicas of its primary. In a cluster they must opt in, with `READONLY`.", good: ["Simple for read-heavy keys"], bad: ["Reads can be stale", "Writes still hit one node"] },
     { name: "Copies or local cache", verdict: "scales", how: "Store `price:9#1` to `price:9#10` and pick one at random, or keep it in each app server's memory for a second or two.", good: ["Read load spreads widely"], bad: ["Writes must reach every copy", "Staleness up to the local TTL"], pick: "A known, read-heavy hot key." }
   ]}
 />

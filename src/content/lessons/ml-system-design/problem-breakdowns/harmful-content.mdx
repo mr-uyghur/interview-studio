@@ -120,13 +120,13 @@ For imbalance, sample more positives in training and weight the loss, then calib
   ]}
 />
 
-The loss is binary cross-entropy summed over policy heads, plus down-weighted side tasks. Weight examples by something like log(1 + views), not raw views, or a few viral posts drown out everything else.
+The loss is binary cross-entropy summed over policy heads, plus down-weighted side tasks. Weight examples by something like 1 + log(1 + views), capped. Raw views would let a few viral posts drown out everything else.
 
 </Section>
 
 <Section id="system" title="Score early, score again" eyebrow="04 · Serving">
 
-A post looks different after 10,000 views and 40 reports. Score at upload, then again when signals cross set points.
+A post looks different after 10,000 views and 40 reports. Score at upload, then again when signals cross set points. Store the content embeddings from the first pass, so a re-score only runs a small head over them and the fresh counts. Turn counts into smoothed rates, such as reports per view, so 1 report in 2 views does not read as 50%.
 
 <ArchFlow
   title="Moderation pipeline"
@@ -191,10 +191,12 @@ A post looks different after 10,000 views and 40 reports. Score at upload, then 
 
 <Section id="measure" title="Proving it works" eyebrow="05 · Evaluation">
 
-Offline, report PR-AUC per policy and language, and recall at the 95% precision threshold. Online, estimate **prevalence**: experts label a random sample of views, and you track the share that violate. It does not depend on what the model flagged. Guardrails: appeal win rate, review backlog and time to action.
+Offline, report PR-AUC per policy and language, and recall at the 95% precision threshold. Online, estimate **prevalence**: experts label a random sample of views, and you track the share that violate. It does not depend on what the model flagged. To save labels, sample high-scoring views more often and reweight by the sampling rate. Guardrails: appeal win rate, review backlog and time to action.
 
 <FollowUps
   items={[
+    { question: "You remove bad posts fast. What does that do to the training data?", signal: "Removed posts never gather reports or views, so the model can learn that activity means safe. Uses signals as they stood at decision time, a small controlled holdout where policy allows, and predicted rather than observed views as weights.", redFlag: "Trains on final counts" },
+    { question: "The same post is scored again and again. Is 0.95 still 0.95?", signal: "Checks calibration separately at upload and after behaviour arrives, since each re-score is another chance to cross the bar.", redFlag: "One calibration at upload" },
     { question: "Attackers misspell words and put text inside images.", signal: "Text recognition, character-robust encoders, hashes and fresh hard examples.", redFlag: "More keywords only" },
     { question: "A new policy starts tomorrow.", signal: "Rules and prompts to a large model first, collect expert labels, then train a head.", redFlag: "Wait months for data" },
     { question: "Should users have embeddings?", signal: "Useful summaries of behaviour, checked for unfair penalties and refreshed often.", redFlag: "Treats them as proof" }

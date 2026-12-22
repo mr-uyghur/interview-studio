@@ -96,7 +96,7 @@ Start with a row of bits, all 0. To add an item, hash it several ways and set th
   ]}
 />
 
-You choose the size up front. Overfill it and the error climbs. Plain filters cannot delete, since clearing a bit may erase other items. A counting variant can, at several times the space. LSM databases keep one per file to skip files that cannot hold a key.
+You choose the size up front. Overfill it and the error climbs. Plain filters cannot delete, since clearing a bit may erase other items. A counting variant can, at several times the space. LSM databases keep one per file to skip files that cannot hold a key. In the crawler, a false positive silently skips a new page, so decide whether that is acceptable.
 
 </Section>
 
@@ -116,7 +116,7 @@ Replace the bits with a few rows of counters. Each item adds 1 to one counter in
   ]}
 />
 
-The overcount is small compared with total traffic, so heavy hitters are accurate and rare items are not. The sketch cannot list its items. For **top K**, keep a small heap of the current leaders beside it and update it as items arrive.
+The overcount is small compared with total traffic, so heavy hitters are accurate and rare items are not. The sketch cannot list its items. For **top K**, keep a small heap of the current leaders beside it and update it as items arrive. The same counts help spot hot keys, or decide which keys deserve a cache slot.
 
 </Section>
 
@@ -134,7 +134,7 @@ Hash each visitor id into random-looking bits. A hash starting with ten zeros tu
   ]}
 />
 
-Merging is the superpower: daily sketches of unique visitors combine into a weekly one without double counting. Adding daily totals would count a returning visitor seven times. Redis offers this as `PFADD`, `PFCOUNT` and `PFMERGE`.
+Merging is the superpower: daily sketches of unique visitors combine into a weekly one without double counting. Adding daily totals would count a daily visitor seven times. The same counter can flag abuse, such as one IP address trying many different account names. Redis offers this as `PFADD`, `PFCOUNT` and `PFMERGE`.
 
 </Section>
 
@@ -153,7 +153,7 @@ p99 is the latency that 99% of requests beat. Exact answers need every value sor
   ]}
 />
 
-Instead, count requests into buckets and add the counts across servers. Latency spans milliseconds to seconds, so use buckets that widen as values grow. The answer is only as precise as the bucket it lands in. A **t-digest** adapts its buckets to the data and is finest near the extremes, where p99 and p999 live.
+Instead, count requests into buckets and add the counts across servers. Latency spans milliseconds to seconds, so use buckets that widen as values grow. The answer is only as precise as the bucket it lands in, so put a bucket edge at your target (say 300 ms) and the share under it is exact. A **t-digest** adapts its buckets to the data and is finest near the extremes, where p99 and p999 live.
 
 </Section>
 

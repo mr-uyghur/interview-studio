@@ -1,57 +1,80 @@
-import type { GuidePlaybook } from '../types';
+import type { GuidePlaybook, LoopStage } from '../types';
 import { buildCompanyGuide, type CompanyBase, type LevelDelta } from './helpers';
 
 const AMAZON_BASE: CompanyBase = {
   company: 'Amazon',
-  asOf: '2026-11',
+  asOf: '2026-12',
   calibrationStatus: 'verified',
-  sources: [
-    'https://www.hellointerview.com/guides/amazon',
-    'https://www.amazon.jobs/en/principles',
-  ],
+  sources: [],
   behavioralRubric: {
-    framework: 'STAR mapped to Amazon’s 16 Leadership Principles (embedded in EVERY round + Bar Raiser)',
+    framework: "Amazon's 16 Leadership Principles (its stated values), asked about in most rounds",
     keySignals: [
-      'Customer Obsession & Ownership: starts from user pain and owns outcomes past team borders',
-      'Dive Deep: backs every claim with concrete metrics, telemetry, and root-cause detail',
-      'Have Backbone; Disagree and Commit: challenges peers/leaders with data, then aligns fully',
-      'Bias for Action & Deliver Results: ships under constraints with calculated risk management',
-      'Earn Trust & Hire and Develop the Best: admits mistakes candidly and multiplies others',
+      'Customer Obsession: you start from what the customer needs',
+      'Ownership: you act on problems outside your own patch',
+      'Dive Deep: you know the numbers and root causes behind your claims',
+      'Have Backbone; Disagree and Commit: you argue with evidence, then support the decision',
+      'Bias for Action and Deliver Results: you ship despite constraints',
+      'Earn Trust: you admit mistakes openly',
     ],
   },
   trackVariants: [
     {
-      name: 'Bar Raiser Veto & Independent Debrief',
+      name: 'Bar Raiser',
       description:
-        'Every Amazon loop includes a trained Bar Raiser from an outside org who checks whether the candidate raises the 50th-percentile bar; interviewers write feedback independently before debrief.',
+        'One interviewer is a specially trained Bar Raiser from outside the hiring team. They judge whether you raise the hiring standard and can veto an offer.',
     },
   ],
   sharedModules: [
     {
       moduleId: 'behavioral/course/adapting-to-big-tech-behaviorals',
       tier: 'must-know',
-      whyAsked: 'Every single Amazon round allocates 15–25 min to Leadership Principles probing.',
+      whyAsked: 'Leadership Principle questions take a large share of many rounds.',
     },
     {
       moduleId: 'behavioral/workspace/story-builder',
       tier: 'must-know',
-      whyAsked: 'Helps map 6–8 quantified STAR stories cleanly across Amazon’s 16 LPs without repetition.',
+      whyAsked: 'You need many distinct stories so you do not repeat one across rounds.',
     },
     {
-      moduleId: 'low-level-design/in-a-hurry/oop-concepts',
-      tier: 'must-know',
-      whyAsked: 'Amazon routinely tests clean SOLID class modeling and extensible interfaces.',
-    },
-    {
-      moduleId: 'low-level-design/problem-breakdowns/amazon-locker',
+      moduleId: 'behavioral/course/deliver-telling-a-good-story',
       tier: 'high-frequency',
-      whyAsked: 'Signature Amazon OOD/LLD prompt testing package-size matching and state transitions.',
+      whyAsked: 'Follow-ups dig into your own actions, so structure each story with STAR (Situation, Task, Action, Result).',
     },
-    {
-      moduleId: 'code/two-pointers/overview',
-      tier: 'must-know',
-      whyAsked: 'High-yield algorithmic pattern for Amazon OA and onsite coding rounds.',
-    },
+  ],
+};
+
+const BAR_RAISER_STAGE: LoopStage = {
+  name: 'Bar Raiser',
+  roundType: 'behavioral',
+  durationMin: 60,
+  count: '1 round',
+  format:
+    'Mostly or entirely Leadership Principle questions, with long follow-ups on a few stories. A technical question can appear.',
+  gradingSignals: [
+    'Detailed, honest stories with numbers',
+    'You can say what you would do differently',
+  ],
+  redFlags: [
+    'Stories that change under follow-up',
+    'Taking credit for work others did',
+  ],
+};
+
+const OOD_STAGE: LoopStage = {
+  name: 'Object-oriented design',
+  roundType: 'low-level-design',
+  durationMin: 60,
+  count: '1 round',
+  format:
+    'Leadership questions, then you design classes for something like a parking lot or locker system. You sketch structure and key methods, usually without writing full code.',
+  gradingSignals: [
+    'Clarify requirements first',
+    'Each class has one clear job',
+    'The design absorbs a new requirement without a rewrite',
+  ],
+  redFlags: [
+    'One giant class that does everything',
+    'Naming design patterns that do not fit the problem',
   ],
 };
 
@@ -61,79 +84,92 @@ const AMAZON_DELTAS: LevelDelta[] = [
     level: 'L4 (SDE I)',
     defaultLevelBar: 'mid',
     summary:
-      'Amazon L4 pairs an Online Assessment with a 4-round loop emphasizing DSA coding, Object-Oriented / Low-Level Design, and Leadership Principles in every round.',
+      'L4 starts with an online assessment and a phone screen, then four one-hour rounds: two coding, one object-oriented design and one Bar Raiser. There is no large-scale system design.',
     roundFocus: [
-      'Coding & Problem Solving (2 Rounds)',
-      'Low-Level / Object-Oriented Design (1 Round)',
-      '16 Leadership Principles & Bar Raiser (Every Round)',
+      'Online assessment',
+      'Coding (2 rounds)',
+      'Object-oriented design',
+      'Leadership Principles',
     ],
     priorityTracks: ['code', 'low-level-design', 'behavioral'],
     loopStages: [
       {
-        name: 'Coding + LP Behavioral (2 Rounds)',
+        name: 'Online assessment',
+        roundType: 'coding',
+        durationMin: 105,
+        count: '1, proctored',
+        format:
+          'Two coding problems (70 min), seven small debugging snippets (20 min) and a work style questionnaire (15 min). An AI-assisted coding version is being rolled out.',
+        gradingSignals: [
+          'Solve at least one problem fully and most debugging items',
+        ],
+        redFlags: ['Spending too long on one problem', 'Opening sites that are not allowed'],
+      },
+      {
+        name: 'Coding',
         roundType: 'coding',
         durationMin: 60,
-        count: '2 onsite rounds (+ OA / phone screen)',
+        count: '2 onsite rounds, plus a 45 to 60 minute phone screen',
         format:
-          '20–25 min of LP STAR questions followed by 35 min of clean algorithmic coding in LiveCode.',
+          'Shared editor without running code. A medium problem, sometimes a harder second one, plus about 10 to 15 minutes of leadership questions.',
         gradingSignals: [
-          'Writes maintainable, modular code with clear variable names and edge-case checks',
-          'Answers LP follow-ups ("what did YOU do?") with honest reflection',
+          'Correct, readable code with edge cases handled',
+          'State assumptions and explain choices',
+          'Ask for a hint rather than stall',
         ],
         redFlags: [
-          'Treats LP segment as small talk and lacks concrete STAR outcomes',
-          'Brute-force coding without optimizing time/space complexity',
+          'Coding before understanding the problem',
+          'Treating the leadership questions as small talk',
         ],
       },
-      {
-        name: 'Low-Level / Object-Oriented Design',
-        roundType: 'low-level-design',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'LP warm-up followed by OOD class modeling (e.g., Parking Lot, Locker, Elevator) focusing on SOLID extensibility.',
-        gradingSignals: [
-          'Models clean entities, interfaces, and extensible patterns without over-engineering',
-        ],
-        redFlags: [
-          'Dumps everything into one god-class or jumps into DB tables instead of OOP interfaces',
-        ],
-      },
-      {
-        name: 'Bar Raiser (LP Deep Dive + Technical Check)',
-        roundType: 'behavioral',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Independent outside-org Bar Raiser probes 2–3 LPs deeply (Ownership, Learn & Be Curious, Bias for Action) plus coding/design.',
-        gradingSignals: [
-          'Consistent, metric-backed STAR stories across follow-up "why" drills',
-        ],
-        redFlags: [
-          'Contradictions across rounds or inability to name what you would do differently',
-        ],
-      },
+      OOD_STAGE,
+      BAR_RAISER_STAGE,
     ],
     levelModules: [
       {
         moduleId: 'low-level-design/problem-breakdowns/parking-lot',
         tier: 'must-know',
-        whyAsked: 'Canonical Amazon L4 OOD question testing class composition and pricing strategies.',
+        whyAsked: 'A commonly reported Amazon design question for this level.',
       },
       {
-        moduleId: 'code/two-pointers/3-sum',
+        moduleId: 'low-level-design/problem-breakdowns/file-system',
         tier: 'high-frequency',
-        whyAsked: 'Frequent Amazon OA/onsite problem checking clean sorting + pointer bounds.',
+        whyAsked: 'Practices the reported "Linux find command" style of design.',
+      },
+      {
+        moduleId: 'low-level-design/problem-breakdowns/amazon-locker',
+        tier: 'high-frequency',
+        whyAsked: 'Practices matching package sizes to lockers and tracking their state.',
+      },
+      {
+        moduleId: 'low-level-design/in-a-hurry/oop-concepts',
+        tier: 'must-know',
+        whyAsked: 'The design round grades basics such as hiding details behind clear classes.',
       },
       {
         moduleId: 'code/breadth-first-search/rotting-oranges',
         tier: 'high-frequency',
-        whyAsked: 'Classic Amazon grid multi-source BFS problem.',
+        whyAsked: 'Covers spreading through a grid, a common graph shape.',
+      },
+      {
+        moduleId: 'code/intervals/merge-intervals',
+        tier: 'high-frequency',
+        whyAsked: 'A commonly reported phone screen question.',
       },
       {
         moduleId: 'code/heap/k-closest-points-to-origin',
         tier: 'high-frequency',
-        whyAsked: 'High-frequency Amazon coding question testing min/max heap selection.',
+        whyAsked: 'Practices picking the best k items with a heap.',
+      },
+      {
+        moduleId: 'code/graphs/course-schedule',
+        tier: 'high-frequency',
+        whyAsked: 'Tests dependency graphs and cycle detection.',
+      },
+      {
+        moduleId: 'behavioral/course/preparing-for-the-big-three-questions',
+        tier: 'must-know',
+        whyAsked: 'Failure, conflict and project questions are reported for new engineers.',
       },
     ],
   },
@@ -142,89 +178,105 @@ const AMAZON_DELTAS: LevelDelta[] = [
     level: 'L5 (SDE II)',
     defaultLevelBar: 'mid',
     summary:
-      'Amazon L5 balances Coding, Low-Level Design (LLD/OOD), High-Level System Design, and Bar-Raiser Leadership Principles probing autonomous ownership.',
+      'L5 usually has two coding rounds, one system design round, one low-level design or extra coding round, and a Bar Raiser. Leadership questions often take 20 to 30 minutes of each round.',
     roundFocus: [
-      'System Design (HLD) + LP',
-      'Low-Level Design (LLD / OOD) + LP',
-      'Coding & Logical/Maintainable Code (2 Rounds)',
-      'Bar Raiser (16 Leadership Principles)',
+      'Coding (2 rounds)',
+      'System design',
+      'Low-level design or extra coding',
+      'Leadership Principles',
     ],
-    priorityTracks: ['system-design', 'low-level-design', 'code', 'behavioral'],
+    priorityTracks: ['code', 'system-design', 'low-level-design', 'behavioral'],
     loopStages: [
       {
-        name: 'System Design (HLD) + LP',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 round',
+        name: 'Online assessment or phone screen',
+        roundType: 'coding',
+        durationMin: 45,
+        count: '1, sometimes both',
         format:
-          '20 min LP probing + 40 min distributed architecture design (e.g., E-commerce inventory, Notification, Ticketmaster).',
-        gradingSignals: [
-          'Designs scalable APIs, DynamoDB/Postgres partitioning, and async SQS/SNS decoupling',
-          'Addresses failure modes, idempotency, and contention cleanly',
-        ],
-        redFlags: [
-          'Vague architecture without persistence, scaling math, or retry/DLQ handling',
-        ],
+          'The assessment has two coding problems and work-style scenarios, about 2 hours. The 45 minute phone screen has one or two medium problems.',
+        gradingSignals: ['Working code that handles edge cases'],
+        redFlags: ['Leaving the second problem untouched'],
       },
       {
-        name: 'Low-Level Design (LLD / OOD) + LP',
-        roundType: 'low-level-design',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Extensible object-oriented design with Design Patterns (Strategy, Factory, State) and thread-safety follow-ups.',
-        gradingSignals: [
-          'Separates responsibilities cleanly and handles requirement extensions smoothly',
-        ],
-        redFlags: [
-          'Tightly coupled concrete classes or ignoring concurrent state mutations',
-        ],
-      },
-      {
-        name: 'Coding (Maintainable & Logical) + LP',
+        name: 'Coding',
         roundType: 'coding',
         durationMin: 60,
-        count: '2 rounds (incl. Bar Raiser)',
+        count: '2 rounds',
         format:
-          'LP deep dive + DSA or data-structure coding judged heavily on readability, modularity, and test coverage.',
+          '20 to 30 minutes of leadership questions, then medium to hard problems in a basic editor, often with follow-ups.',
         gradingSignals: [
-          'Production-quality code organization alongside optimal Big-O',
+          'Efficient, complete code traced against test cases',
+          'You use hints well',
         ],
-        redFlags: [
-          'Cryptic one-letter variables or failing to test edge cases',
-        ],
+        redFlags: ['Pseudocode instead of working code'],
       },
+      {
+        name: 'System design',
+        roundType: 'system-design',
+        durationMin: 60,
+        count: '1 round, often with the hiring manager',
+        format:
+          'After leadership questions you may have only about 30 minutes to design something like a URL shortener or notification service.',
+        gradingSignals: [
+          'Cover the whole system before going deep',
+          'Define APIs and data model',
+          'Handle load and failures',
+        ],
+        redFlags: ['Stuck in one component with no end-to-end design'],
+      },
+      { ...OOD_STAGE, count: '1 round, or an extra coding round' },
+      BAR_RAISER_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
+        moduleId: 'system-design/in-a-hurry/delivery',
         tier: 'must-know',
-        whyAsked: 'Dynamo-inspired partitioning & virtual node concepts probed at Amazon L5.',
+        whyAsked: 'Design time is short, so you need a fixed order of steps.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/ticketmaster',
+        moduleId: 'system-design/problem-breakdowns/notification-system',
         tier: 'must-know',
-        whyAsked: 'Wave 1 authored module covering reservation locks, contention, and scale.',
+        whyAsked: 'A reported prompt that tests queues and retries.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/bitly',
+        tier: 'high-frequency',
+        whyAsked: 'A URL shortener is given as a typical prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/uber',
+        tier: 'high-frequency',
+        whyAsked: 'A reported prompt about matching and live location.',
       },
       {
         moduleId: 'system-design/deep-dives/dynamodb',
-        tier: 'must-know',
-        whyAsked: 'Partition-key / sort-key modeling and GSIs are staple Amazon L5 SD expectations.',
+        tier: 'high-frequency',
+        whyAsked: "Amazon's own key-value database, useful when you discuss partition keys.",
       },
       {
-        moduleId: 'system-design/in-the-wild/shopify-inventory-reservations',
+        moduleId: 'low-level-design/problem-breakdowns/amazon-locker',
         tier: 'high-frequency',
-        whyAsked: 'Directly parallels Amazon checkout/cart reservation concurrency.',
+        whyAsked: 'Locker design is reported for this level.',
       },
       {
-        moduleId: 'low-level-design/problem-breakdowns/rate-limiter',
+        moduleId: 'low-level-design/problem-breakdowns/parking-lot',
         tier: 'high-frequency',
-        whyAsked: 'Tests Strategy pattern + thread-safe token bucket/sliding window LLD.',
+        whyAsked: 'Parking lot design is one of the most reported prompts.',
       },
       {
-        moduleId: 'code/two-pointers/trapping-rain-water',
+        moduleId: 'code/graphs/course-schedule',
         tier: 'high-frequency',
-        whyAsked: 'High-frequency Amazon SDE II coding screen.',
+        whyAsked: 'A reported question about ordering with dependencies.',
+      },
+      {
+        moduleId: 'code/intervals/merge-intervals',
+        tier: 'high-frequency',
+        whyAsked: 'Interval merging is reported in the online assessment.',
+      },
+      {
+        moduleId: 'code/graphs/topological-sort',
+        tier: 'high-frequency',
+        whyAsked: 'Graph traversal is a repeated theme in assessments and onsite rounds.',
       },
     ],
   },
@@ -233,98 +285,120 @@ const AMAZON_DELTAS: LevelDelta[] = [
     level: 'L6 (Senior SDE / SDE III)',
     defaultLevelBar: 'senior',
     summary:
-      'Amazon L6 is the Principal-track Senior bar: emphasizes deep distributed System Design, a technical Project Deep Dive or LLD, pre-onsite written narrative, and Bar Raiser LPs.',
+      'L6 has a phone screen, then five rounds: two coding, one system design, one object-oriented design or project deep dive, and a Bar Raiser. Senior scope matters in every round.',
     roundFocus: [
-      'Distributed System Design (High-Scale Tradeoffs)',
-      'Project Deep Dive / LLD Architecture',
-      'Bar Raiser & 16 LPs (Cross-Team Scope)',
-      'Pre-Onsite Written Narrative + Coding',
+      'System design',
+      'Project deep dive or object-oriented design',
+      'Coding (2 rounds)',
+      'Bar Raiser',
     ],
-    priorityTracks: ['system-design', 'low-level-design', 'behavioral', 'code'],
+    priorityTracks: ['system-design', 'behavioral', 'code', 'low-level-design'],
     loopStages: [
       {
-        name: 'Pre-Onsite Written Narrative',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 pre-loop exercise',
-        format:
-          'Amazon written-culture exercise where L6+ candidates draft structured LP narratives or architectural trade-off memos ahead of the loop.',
-        gradingSignals: [
-          'Crisp, metric-anchored prose without fluff; clear ownership and lessons learned',
-        ],
-        redFlags: [
-          'Weasel words ("significantly improved") without baseline/target metrics',
-        ],
-      },
-      {
-        name: 'System Design (L6 Senior Scale)',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1–2 rounds',
-        format:
-          'Deep distributed systems architecture probing multi-region availability, cell-based isolation, cost-vs-latency tradeoffs, and operational alarms.',
-        gradingSignals: [
-          'Proactively addresses blast-radius isolation, backpressure, and reconciliation',
-          'Defends financial and operational cost of chosen architectures',
-        ],
-        redFlags: [
-          'L5-level single-region designs without cell architecture or operational mechanisms',
-        ],
-      },
-      {
-        name: 'Project Deep Dive / LLD',
-        roundType: 'project-deep-dive',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Exhaustive grilling on an end-to-end production system you architected—or deep LLD with concurrency guarantees.',
-        gradingSignals: [
-          'Can peel back every layer down to database locks, network timeouts, and incident postmortems',
-        ],
-        redFlags: [
-          'Surface-level familiarity with systems supposedly owned at Senior level',
-        ],
-      },
-      {
-        name: 'Bar Raiser & Coding + LPs',
+        name: 'Technical phone screen',
         roundType: 'coding',
-        durationMin: 60,
+        durationMin: 45,
+        count: '1, before the onsite',
+        format:
+          'One medium algorithm problem in a shared editor without running code, sometimes with a few leadership questions.',
+        gradingSignals: ['Clear code and reasoning'],
+        redFlags: ['Coding before agreeing on the problem'],
+      },
+      {
+        name: 'Coding',
+        roundType: 'coding',
+        durationMin: 55,
         count: '2 rounds',
         format:
-          'Each round spends ~25 min probing L6-scope LPs (Dive Deep, Disagree & Commit, Insist on Highest Standards) plus clean coding.',
+          '35 to 40 minutes of medium to hard problems and 15 to 20 minutes on Leadership Principles.',
         gradingSignals: [
-          'Demonstrates multi-team influence, mentoring L4/L5s, and raising operational bar',
+          'Correct, maintainable code',
+          'Examples of leading and mentoring',
         ],
-        redFlags: [
-          'Stories scoped only to single-feature execution (triggers L5 down-level)',
-        ],
+        redFlags: ['Behavioral answers with no senior scope'],
       },
+      {
+        name: 'System design',
+        roundType: 'system-design',
+        durationMin: 55,
+        count: '1 round',
+        format:
+          'A broad, realistic problem, often close to what the team builds. Expect drills on traffic spikes, failures and the inner workings of anything you name.',
+        gradingSignals: [
+          'Practical design a real team could run',
+          'Failure handling, monitoring and cost',
+        ],
+        redFlags: ['Over-engineering', 'No plan for when a part goes down'],
+      },
+      {
+        name: 'Project deep dive or object-oriented design',
+        roundType: 'project-deep-dive',
+        durationMin: 55,
+        count: '1 round; the team picks which',
+        format:
+          'Either a detailed talk about one project you built, or a class design exercise. Leadership questions are mixed in.',
+        gradingSignals: [
+          'You explain the hardest problems and your part in solving them',
+        ],
+        redFlags: ['Only a surface view of a system you claim to have led'],
+      },
+      { ...BAR_RAISER_STAGE, durationMin: 55 },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/sharding',
-        tier: 'must-know',
-        whyAsked: 'Cell-based partitioning and hot-tenant isolation are core L6 Dive Deep tests.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/payment-system',
-        tier: 'must-know',
-        whyAsked: 'Idempotency, double-entry ledgers, and distributed saga reconciliation at L6.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/distributed-cache',
+        moduleId: 'system-design/problem-breakdowns/google-docs',
         tier: 'high-frequency',
-        whyAsked: 'Tests hot-key mitigation, consistency SLAs, and operational failover.',
+        whyAsked: 'A reported prompt about many people editing one document.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/bitly',
+        tier: 'high-frequency',
+        whyAsked: 'A reported prompt, so expect depth beyond the basics.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/ad-click-aggregator',
+        tier: 'high-frequency',
+        whyAsked: 'Practices the reported ad server space and high-volume event counting.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/flash-sale',
         tier: 'high-frequency',
-        whyAsked: 'Directly models Prime Day / high-contention checkout queues and load shedding.',
+        whyAsked: 'Practices the sudden traffic spikes interviewers like to ask about.',
       },
       {
-        moduleId: 'low-level-design/concurrency/scarcity',
+        moduleId: 'system-design/problem-breakdowns/payment-system',
+        tier: 'must-know',
+        whyAsked: 'Forces you to show that retries never charge twice.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/sharding',
+        tier: 'must-know',
+        whyAsked: 'Deep dives ask how data is split and what happens to busy partitions.',
+      },
+      {
+        moduleId: 'low-level-design/problem-breakdowns/parking-lot',
         tier: 'high-frequency',
-        whyAsked: 'Bridges LLD concurrency patterns to distributed inventory scarcity.',
+        whyAsked: 'A reported design question if you get the object-oriented round.',
+      },
+      {
+        moduleId: 'code/linked-list/overview',
+        tier: 'high-frequency',
+        whyAsked: 'Needed for the reported LRU cache question.',
+      },
+      {
+        moduleId: 'code/binary-search/minimum-shipping-capacity',
+        tier: 'high-frequency',
+        whyAsked: 'Searching for the smallest value that works appears in reported questions.',
+      },
+      {
+        moduleId: 'code/graphs/course-schedule',
+        tier: 'high-frequency',
+        whyAsked: 'A reported phone screen question on dependencies.',
+      },
+      {
+        moduleId: 'behavioral/course/special-interview-types',
+        tier: 'must-know',
+        whyAsked: 'Covers the project deep dive format.',
       },
     ],
   },
@@ -333,83 +407,111 @@ const AMAZON_DELTAS: LevelDelta[] = [
     level: 'SDM (Software Development Manager)',
     defaultLevelBar: 'staff',
     summary:
-      'Amazon SDM loops typically drop algorithmic LeetCode coding in favor of a pre-onsite written exercise, System Design / Architecture judgment, Operational Excellence, and intense Bar Raiser LP probing.',
+      'L6 manager loops usually have one or two phone screens, a written exercise and about five onsite rounds. Some include coding and many do not, so ask. Leadership questions carry the most weight.',
     roundFocus: [
-      '16 Leadership Principles & Bar Raiser (People + Org Scope)',
-      'System Design & Operational Mechanisms',
-      'Pre-Onsite Written Narrative',
-      'Hiring, Coaching & Delivery Execution',
+      'Leadership Principles and people management',
+      'System design',
+      'Written exercise',
+      'Coding (some teams)',
     ],
     priorityTracks: ['system-design', 'behavioral'],
     loopStages: [
       {
-        name: 'Pre-Onsite Written Assessment',
+        name: 'Written exercise',
         roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 pre-loop exercise',
+        durationMin: 60,
+        count: '1, before the onsite (time limit not confirmed)',
         format:
-          'Written narrative evaluating decision-making, tradeoffs, and people/delivery leadership.',
+          'A 1 to 2 page essay about a past project or achievement. Interviewers read it and ask about it.',
         gradingSignals: [
-          'Data-driven, customer-obsessed executive clarity',
+          'Your own decisions, with measurable outcomes',
         ],
-        redFlags: [
-          'Generic management platitudes lacking concrete mechanisms',
-        ],
+        redFlags: ['A generic project summary with no leadership in it'],
       },
       {
-        name: 'System Design & Architecture Review',
+        name: 'Coding',
+        roundType: 'coding',
+        durationMin: 60,
+        count: 'Depends on the team; may be absent',
+        format:
+          'CoderPad, one or two practical problems such as a cache, at a senior engineer level. Leadership questions are added onsite.',
+        gradingSignals: ['Clean code you would merge, plus how you would test it'],
+        redFlags: ['Basic mistakes that undermine technical credibility'],
+      },
+      {
+        name: 'System design',
         roundType: 'system-design',
         durationMin: 60,
-        count: '1–2 rounds',
+        count: 'A screen and an onsite round',
         format:
-          'Evaluates architectural judgment, operational readiness (Sev-1/Sev-2 mechanisms, COE culture), and multi-team interfaces; DSA coding is usually omitted.',
+          'Onsite, about half the hour is design and half leadership questions. Cover monitoring, rollout and recovery.',
         gradingSignals: [
-          'Identifies systemic failure modes, SLA bottlenecks, and team boundary contracts',
+          'Sound architecture with operational thinking',
         ],
-        redFlags: [
-          'Hand-waves operational durability or cannot critique team technical tradeoffs',
-        ],
+        redFlags: ['No view on how your team would run the system'],
       },
       {
-        name: 'People Management & Bar Raiser Loop',
+        name: 'Hiring manager, Bar Raiser and one more',
         roundType: 'behavioral',
         durationMin: 60,
-        count: '3 rounds (HM, Peers, Bar Raiser)',
+        count: '3 rounds',
         format:
-          'Deep STAR interrogation across Hire & Develop the Best, Deliver Results, Ownership, and Dive Deep.',
+          'Management scenarios: underperformance, conflict, hiring, coaching and delivery. The extra round varies by team.',
         gradingSignals: [
-          'Concrete mechanisms for coaching, underperformance, bar raising in hiring, and roadmap trade-offs',
+          'Results achieved through your team',
+          'People you helped grow',
+          'Decisions made with incomplete information',
         ],
-        redFlags: [
-          'Takes credit for team wins without explaining leadership mechanisms created',
-        ],
+        redFlags: ['Stories about your own coding instead of leading'],
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/in-a-hurry/key-technologies',
-        tier: 'must-know',
-        whyAsked: 'Sharpens storage, queue, and cache tradeoff vocabulary for SDM architecture rounds.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/notification-system',
-        tier: 'high-frequency',
-        whyAsked: 'Exercises reliability, DLQs, prioritization, and operational alerting mechanisms.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/job-scheduler',
-        tier: 'high-frequency',
-        whyAsked: 'Classic SDM/L6 operational reliability and SLA scheduling design.',
-      },
-      {
         moduleId: 'behavioral/course/special-interview-types',
         tier: 'must-know',
-        whyAsked: 'Prepares for Bar Raiser and people-management operational deep dives.',
+        whyAsked: 'Covers manager and Bar Raiser style interviews.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/google-docs',
+        tier: 'high-frequency',
+        whyAsked: 'A reported manager design prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/fb-news-feed',
+        tier: 'high-frequency',
+        whyAsked: 'Practices the reported "design Twitter" style of feed.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
+        tier: 'high-frequency',
+        whyAsked: 'Chat systems are a reported manager prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/uber',
+        tier: 'high-frequency',
+        whyAsked: 'A reported prompt with live location data.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/delivery',
+        tier: 'must-know',
+        whyAsked: 'You have about 30 minutes for design, so order matters.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/key-technologies',
+        tier: 'high-frequency',
+        whyAsked: 'Refreshes databases, queues and load balancers.',
+      },
+      {
+        moduleId: 'code/linked-list/overview',
+        tier: 'role-specific',
+        whyAsked: 'Only if your loop has coding: it underpins the common cache question.',
       },
     ],
   },
 ];
 
-export const AMAZON_GUIDES: GuidePlaybook[] = AMAZON_DELTAS.map((delta) =>
-  buildCompanyGuide(AMAZON_BASE, delta)
-);
+export const AMAZON_GUIDES: GuidePlaybook[] = AMAZON_DELTAS.map((delta) => {
+  const guide = buildCompanyGuide(AMAZON_BASE, delta);
+  // Manager loops differ a lot between teams, so do not label this one as checked.
+  return delta.slug === 'amazon/manager' ? { ...guide, calibrationStatus: 'general' } : guide;
+});

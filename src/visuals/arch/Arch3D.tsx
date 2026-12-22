@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Block, C3, Cyl, Glide, Label3, Mat, Rod, Viewport3D, type Vec3 } from '../kit3d';
-import { KIND_COLOR, STEP_COLOR, type ArchEdge, type ArchNode, type ArchStep, type NodeKind } from './types';
+import { KIND_COLOR, STEP_COLOR, placeEdgeLabels, type ArchEdge, type ArchNode, type ArchStep, type NodeKind } from './types';
 
 const DX = 2.35;
 const DZ = 2.15;
@@ -214,6 +214,7 @@ export function Arch3D({
   const pos = new Map(nodes.map((n) => [n.id, place(n)]));
   const camera = useMemo<Vec3>(() => [0, dist * 0.78, dist * 0.74], [dist]);
   const target = useMemo<Vec3>(() => [0, 0, 0.35], []);
+  const spots = useMemo(() => placeEdgeLabels(nodes, edges), [nodes, edges]);
   const lift = (p: Vec3): Vec3 => [p[0], 0.55, p[2]];
 
   return (
@@ -229,7 +230,8 @@ export function Arch3D({
         const p: Vec3 = [a[0] + dx * s, 0.04, a[2] + dz * s];
         const q: Vec3 = [b[0] - dx * s, 0.04, b[2] - dz * s];
         const hot = step && ((step.from === e.from && step.to === e.to) || (step.from === e.to && step.to === e.from));
-        const mid: Vec3 = [(p[0] + q[0]) / 2, 0.08, (p[2] + q[2]) / 2];
+        const k = spots.get(e) ?? 0.5;
+        const mid: Vec3 = [a[0] + dx * k, 0.08, a[2] + dz * k];
         return (
           <group key={`${e.from}-${e.to}`}>
             {e.dashed ? (

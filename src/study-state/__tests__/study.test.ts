@@ -57,8 +57,8 @@ function mkTmp(prefix = 'interview-studio-test-'): string {
 
 describe('curriculum invariants & layer boundaries', () => {
   it('contains exact curriculum counts and zero /vote slugs', () => {
-    expect(curriculumManifest.totalModules).toBe(280);
-    expect(allModules).toHaveLength(280);
+    expect(curriculumManifest.totalModules).toBe(317);
+    expect(allModules).toHaveLength(317);
     expect(allGuides).toHaveLength(23);
     expect(practiceSurfaces).toHaveLength(6);
 

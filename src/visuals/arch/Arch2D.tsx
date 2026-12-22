@@ -4,7 +4,7 @@ import {
   Bell, Box, CalendarClock, Cpu, Cylinder, Database, Globe, HardDrive, Layers, Monitor, Network, Scale, Search, Server,
   Smartphone, Waves, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
-import { KIND_COLOR, STEP_COLOR, type ArchEdge, type ArchNode, type ArchStep, type NodeKind } from './types';
+import { KIND_COLOR, STEP_COLOR, placeEdgeLabels, type ArchEdge, type ArchNode, type ArchStep, type NodeKind } from './types';
 
 export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   client: Monitor, mobile: Smartphone, gateway: Network, lb: Scale, service: Server, worker: Cpu, db: Database,
@@ -38,6 +38,8 @@ export function Arch2D({
   const at = (n: ArchNode) => ({ x: 12 + (n.at[0] - bounds.minC) * CW + NW / 2, y: 14 + (n.at[1] - bounds.minR) * RH + NH / 2 });
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
+  const spots = placeEdgeLabels(nodes, edges);
+
   /** Trims a segment so it stops at the box border. */
   const clip = (a: { x: number; y: number }, b: { x: number; y: number }, pad: number) => {
     const dx = b.x - a.x;
@@ -48,7 +50,7 @@ export function Arch2D({
 
   return (
     <div className="overflow-x-auto bg-surface p-3">
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%', height: 'auto', minWidth: Math.min(W, 560), margin: '0 auto', display: 'block' }} role="img" aria-label="Architecture diagram">
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%', height: 'auto', minWidth: Math.min(W, Math.max(560, W * 0.66)), margin: '0 auto', display: 'block' }} role="img" aria-label="Architecture diagram">
         <defs>
           <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M0 0 L8 4 L0 8 Z" fill="context-stroke" />
@@ -64,7 +66,7 @@ export function Arch2D({
             <g key={`${e.from}-${e.to}`}>
               <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} strokeWidth={1.5} strokeDasharray={e.dashed ? '6 5' : undefined} markerEnd="url(#arch-arrow)" style={{ stroke: 'var(--border-strong)' }} />
               {e.label && (
-                <text x={(p.x + q.x) / 2} y={(p.y + q.y) / 2 - 6} textAnchor="middle" fontSize={10.5} style={{ fill: 'var(--ink-muted)', paintOrder: 'stroke', stroke: 'var(--surface-card)', strokeWidth: 4 }}>
+                <text x={at(a).x + (at(b).x - at(a).x) * (spots.get(e) ?? 0.5)} y={at(a).y + (at(b).y - at(a).y) * (spots.get(e) ?? 0.5) - 6} textAnchor="middle" fontSize={10.5} style={{ fill: 'var(--ink-muted)', paintOrder: 'stroke', stroke: 'var(--surface-card)', strokeWidth: 4 }}>
                   {e.label}
                 </text>
               )}

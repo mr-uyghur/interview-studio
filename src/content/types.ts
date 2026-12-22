@@ -8,7 +8,8 @@ export type TrackId =
   | 'ml-system-design'
   | 'agentic-system-design'
   | 'behavioral'
-  | 'salary-negotiation';
+  | 'salary-negotiation'
+  | 'articles';
 
 export type Modality =
   | '3d'

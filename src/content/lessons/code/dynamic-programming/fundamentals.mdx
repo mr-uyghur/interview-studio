@@ -125,6 +125,8 @@ You can keep the recursion and cache it (**memoization**, top-down), or drop it 
   ]}
 />
 
+For amount `A` and `k` coin types, both versions take `O(A × k)` time and `O(A)` space. Here a cell reads at most 4 back, so bottom-up could keep just the last four values.
+
 <KeyIdeas
   items={[
     { icon: "branch", title: "Optimal substructure", text: "The best answer is built from best answers to smaller versions. The rest after the last coin must itself be optimal." },

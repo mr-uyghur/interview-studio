@@ -115,7 +115,7 @@ A million units would mean a million rows, so the pool is **capped at 1,000 per 
   edges={[{ from: "co", to: "db" }, { from: "fill", to: "db", since: 1 }]}
   flows={[
     { id: "buy", label: "Reserve, then claim", steps: [
-      { from: "co", to: "db", packet: "reserve 2", say: "One transaction: lock and delete two unit rows, insert a hold." },
+      { from: "co", to: "db", packet: "reserve 2", say: "One transaction: lock and delete two unit rows, insert a hold. If fewer than two come back, refill or roll back, never hold a partial order." },
       { from: "db", to: "co", packet: "held", say: "Locks are released at commit, after milliseconds. The hold itself is just data." },
       { from: "co", to: "db", packet: "claim", say: "After payment, one transaction removes the hold and deducts stock." }
     ] },
@@ -172,6 +172,7 @@ Let the refill count only holds whose `expires_at` is in the future. Expired uni
 <FollowUps
   items={[
     { question: "Why not keep Redis and add two-phase commit?", signal: "Redis does not take part in a MySQL transaction. An outbox or reconciliation only repairs afterwards." },
+    { question: "Could a TTL have expired holds in the old Redis design?", signal: "Not on a shared counter: it would drop every hold, and expiry runs no code to give one back. Keep deadlines in a sorted set and have a worker or script return expired units atomically." },
     { question: "When is a Redis counter still right?", signal: "When the hold need not commit together with durable stock, or a brief mismatch is harmless." },
     { question: "What did this cost?", signal: "A replenishment process to monitor, and write load on the main database.", redFlag: "Presenting it as free." }
   ]}

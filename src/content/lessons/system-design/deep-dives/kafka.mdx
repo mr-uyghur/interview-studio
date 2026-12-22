@@ -101,7 +101,8 @@ Servers in the cluster are **brokers**. Each partition has one **leader** that t
     { from: "lead", to: "kitchen" },
     { from: "kitchen", to: "db" },
     { from: "lead", to: "stats", since: 2 },
-    { from: "prod", to: "f1", label: "after failover", since: 1 }
+    { from: "prod", to: "f1", label: "after failover", since: 1 },
+    { from: "f1", to: "f2", since: 1 }
   ]}
   flows={[
     { id: "write", label: "Publish an order", steps: [
@@ -165,7 +166,7 @@ The order of "work" and "commit" picks your guarantee. Commit first and a crash 
 Idempotent producers stop duplicates from their own retries. Transactions make "read, process, write back to Kafka" atomic, for consumers that read only committed data. Neither covers an email, a card charge or a row in your database.
 </Callout>
 
-A record that always fails would block its partition. Retry a few times, move it to a retry topic with a delay, and finally to a **dead letter topic** for a person to inspect. You build this yourself (or with a framework), and retried records lose their place in line.
+A record that always fails would block its partition. Retry a few times, move it to a retry topic with a delay, and finally to a **dead letter topic** for a person to inspect. You build this yourself (or with a framework), and retried records lose their place in line. Keep each consumer step small too, so a crash redoes little work.
 
 </Section>
 
@@ -188,6 +189,8 @@ The partition is `hash(key) % partitions`. So changing the count sends some keys
   ]}
 />
 
+As a rough guide, one well-equipped broker can take hundreds of thousands of small records a second, so check that you need many brokers before designing for them.
+
 When one key is far busier than the rest, more partitions do not help: the key still maps to one.
 
 <Approaches
@@ -195,7 +198,8 @@ When one key is far busier than the rest, more partitions do not help: the key s
   items={[
     { name: "Drop the key", verdict: "breaks", how: "Spread records over all partitions.", bad: ["A cancel can be processed before the order it cancels"] },
     { name: "Use a finer key", verdict: "works", how: "Key by order id, not restaurant id. Each order stays in order and the load spreads.", good: ["No extra machinery"], bad: ["No order across one restaurant's orders"], pick: "Order only matters within one entity. Check this first." },
-    { name: "Split just the hot key", verdict: "works", how: "Append a small random suffix for keys known to be hot, then combine the partial results downstream.", good: ["Normal keys are untouched"], bad: ["Readers must merge", "Order within that key is gone"], pick: "Counting and summing, where order does not matter." }
+    { name: "Split just the hot key", verdict: "works", how: "Append a small random suffix for keys known to be hot, then combine the partial results downstream.", good: ["Normal keys are untouched"], bad: ["Readers must merge", "Order within that key is gone"], pick: "Counting and summing, where order does not matter." },
+    { name: "Slow the producer", verdict: "works", how: "Apply back pressure: throttle or buffer at the source when lag on that partition grows.", good: ["Order is kept"], bad: ["Callers wait or get rejected"], pick: "The surge is short and delay is acceptable." }
   ]}
 />
 

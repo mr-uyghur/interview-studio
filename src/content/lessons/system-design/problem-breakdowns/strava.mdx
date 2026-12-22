@@ -96,7 +96,7 @@ Distance is the sum of the short hops between good points. Time is the sum of th
     { title: "62 m in 2 s: rejected", note: "That is 31 metres a second. A signal bounced off a building. Do not add it, and keep the previous good point as the anchor.", panels: [{ kind: "array", values: [8, 9, 62, "?", "?", "?"], tones: { 0: "done", 1: "done", 2: "bad" }, hideIndex: true }], vars: { distance: 17 } },
     { title: "17 m since the last good point, 4 s", note: "Measured from before the glitch, so the real movement is not lost.", panels: [{ kind: "array", values: [8, 9, 62, 17, "?", "?"], tones: { 0: "done", 1: "done", 2: "bad", 3: "done" }, hideIndex: true }], vars: { distance: 34 } },
     { title: "Paused, then moved 240 m", note: "The runner took a lift. Nothing counts while paused, and on resume the next point becomes the new anchor.", panels: [{ kind: "array", values: [8, 9, 62, 17, 240, "?"], tones: { 0: "done", 1: "done", 2: "bad", 3: "done", 4: "mute" }, hideIndex: true }], vars: { distance: 34 } },
-    { title: "Resumed: 8 m in 2 s", note: "Counting again from the new anchor. The total is 42 m, not the 344 m a naive sum would give.", panels: [{ kind: "array", values: [8, 9, 62, 17, 240, 8], tones: { 0: "done", 1: "done", 2: "bad", 3: "done", 4: "mute", 5: "done" }, hideIndex: true }], vars: { distance: 42 } }
+    { title: "Resumed: 8 m in 2 s", note: "Counting again from the new anchor. The total is 42 m. Adding every cell would give 344 m.", panels: [{ kind: "array", values: [8, 9, 62, 17, 240, 8], tones: { 0: "done", 1: "done", 2: "bad", 3: "done", 4: "mute", 5: "done" }, hideIndex: true }], vars: { distance: 42 } }
   ]}
 />
 
@@ -144,19 +144,24 @@ Keep the small summary (owner, type, distance, time) in a database and the long 
       { from: "ranker", to: "board", packet: "add score", say: "The athlete appears in the ranking." }
     ] },
     { id: "watch", label: "Watch a friend live", steps: [
-      { from: "phone", to: "api", packet: "last 10 points", say: "A sharing athlete sends a small batch every 10 seconds or so." },
+      { from: "phone", to: "api", packet: "last 5 points", say: "A sharing athlete sends a small batch every 10 seconds or so." },
       { from: "api", to: "live", say: "Kept briefly, with an expiry." },
       { from: "friend", to: "api", packet: "where are they?", say: "The viewer asks every few seconds. A short delay is fine, so polling is enough." },
       { from: "api", to: "live", say: "Read the latest points." },
       { from: "api", to: "friend", packet: "recent path", say: "The dot moves on the map." }
     ] },
     { id: "offline", label: "No signal at the finish", steps: [
-      { from: "phone", to: "api", packet: "upload a7", tone: "fail", down: ["api"], say: "The request cannot get through. The activity stays on the phone, marked as not synced." },
+      { from: "phone", to: "api", packet: "upload a7", tone: "fail", say: "The request cannot get through. The activity stays on the phone, marked as not synced." },
       { from: "phone", to: "api", packet: "retry a7", say: "When the network returns, it resumes from the last confirmed chunk." },
       { from: "api", to: "db", packet: "save if new", tone: "ok", say: "Saving by id a7 means repeats are harmless." }
     ] }
   ]}
 />
+
+<FollowUps items={[
+  { question: "Activities are sharded by owner. How do you load a feed of 200 friends?", signal: "Sees that one feed now asks many shards. Queries them in parallel and caches the page, or pushes new summaries into each follower's feed on save.", redFlag: "Treats it as one indexed query on one database" },
+  { question: "Years of routes pile up. What keeps storage affordable?", signal: "Moves old route files to a colder storage tier, keeps summaries online, and can thin out points that add no shape." }
+]} />
 
 </Section>
 

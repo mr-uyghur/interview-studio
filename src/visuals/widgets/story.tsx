@@ -89,7 +89,7 @@ export function Approaches(props: z.infer<typeof ApproachesSchema>) {
       <div role="tabpanel" className="px-5 py-4">
         <p className="max-w-measure font-sans text-[0.9375rem] leading-relaxed text-ink-secondary"><Inline>{it.how}</Inline></p>
         {(it.good || it.bad) && (
-          <div className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+          <div className="mt-3 grid gap-x-8 gap-y-3 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
             {([['good', it.good, Check, 'done'], ['bad', it.bad, X, 'bad']] as const).map(([k, list, Icon, tone]) =>
               list?.length ? (
                 <ul key={k} className="space-y-1.5">
@@ -204,7 +204,7 @@ export function SequencePlayer(props: z.infer<typeof SequenceSchema>) {
       </div>
       <div className="flex items-start gap-3 border-t border-hairline px-5 py-3">
         <div className="min-h-12 flex-1" aria-live="polite">
-          <p className="font-sans text-sm leading-relaxed text-ink">{cur.note ?? cur.text}</p>
+          <p className="font-sans text-sm leading-relaxed text-ink"><Inline>{cur.note ?? cur.text}</Inline></p>
           {state && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {Object.entries(state).map(([k, v]) => (
@@ -257,7 +257,7 @@ export function StateFlow(props: z.infer<typeof StateFlowSchema>) {
   return (
     <VisualFrame title={title} caption={caption}>
       <div className="overflow-x-auto p-3">
-        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%', height: 'auto', minWidth: Math.min(W, 480), display: 'block', margin: '0 auto' }} role="img" aria-label={title ?? 'State machine'}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%', height: 'auto', minWidth: W * 0.72, display: 'block', margin: '0 auto' }} role="img" aria-label={title ?? 'State machine'}>
           <defs><marker id="sf-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="context-stroke" /></marker></defs>
           {moves.map((m, i) => {
             const a = p(m.from), b = p(m.to);
@@ -358,7 +358,7 @@ export function FlipCards(props: z.infer<typeof FlipSchema>) {
   return (
     <div className="visual-wide my-8">
       {props.title && <p className="mb-2 font-sans text-sm font-semibold text-ink">{props.title}</p>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
         {props.cards.map((c, i) => (
           <button key={c.front} type="button" aria-expanded={!!open[i]} onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${open[i] ? 'border-accent/50 bg-accent-soft' : 'border-hairline bg-surface hover:border-strong'}`}>
             <span className="block font-sans text-sm font-semibold leading-snug text-ink"><Inline>{c.front}</Inline></span>
@@ -410,14 +410,14 @@ export function ClassMap(props: z.infer<typeof ClassMapSchema>) {
   const near = new Set(props.links.filter((l) => l.from === sel || l.to === sel).flatMap((l) => [l.from, l.to]));
   return (
     <VisualFrame title={props.title} caption={props.caption}>
-      <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11.5rem),1fr))] gap-3 p-4">
         {props.classes.map((c) => {
           const on = sel === c.id, rel = near.has(c.id) && !on;
           return (
             <button key={c.id} type="button" aria-pressed={on} onClick={() => setSel(on ? null : c.id)} className="flex flex-col items-stretch justify-start overflow-hidden rounded-lg border bg-surface text-left transition-all" style={{ borderColor: on ? 'var(--accent-primary)' : rel ? 'var(--viz-active)' : 'var(--border-hairline)', borderWidth: on || rel ? 2 : 1, opacity: sel && !on && !rel ? 0.45 : 1 }}>
               <span className="block border-b border-hairline bg-subtle px-3 py-2">
                 {c.kind && c.kind !== 'class' && <span className="block font-sans text-[11px] text-ink-muted">{c.kind}</span>}
-                <span className="block font-mono text-sm font-bold text-ink">{c.name}</span>
+                <span className="block break-words font-mono text-sm font-bold text-ink">{c.name}</span>
                 <span className="mt-0.5 block font-sans text-xs leading-snug text-ink-secondary"><Inline>{c.job}</Inline></span>
               </span>
               {[c.fields, c.methods].map((list, i) => list?.length ? (
@@ -432,7 +432,7 @@ export function ClassMap(props: z.infer<typeof ClassMapSchema>) {
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 border-t border-hairline px-5 py-3">
         {props.links.map((l, i) => {
           const on = !sel || l.from === sel || l.to === sel;
-          return <li key={i} className="font-sans text-xs text-ink-secondary" style={{ opacity: on ? 1 : 0.35 }}><strong className="font-semibold text-ink">{name(l.from)}</strong> {l.kind} <strong className="font-semibold text-ink">{name(l.to)}</strong>{l.note ? ` (${l.note})` : ''}</li>;
+          return <li key={i} className="font-sans text-xs text-ink-secondary" style={{ opacity: on ? 1 : 0.35 }}><strong className="font-semibold text-ink">{name(l.from)}</strong> {l.kind} <strong className="font-semibold text-ink">{name(l.to)}</strong>{l.note ? <> (<Inline>{l.note}</Inline>)</> : null}</li>;
         })}
       </ul>
     </VisualFrame>

@@ -110,4 +110,10 @@ For a **shortest** window the roles flip. Shrink while the window is still good,
 
 This assumes `target` is positive.
 
+To **count** valid runs, not measure one, add `right - left + 1` after shrinking: that many valid runs end at `right`.
+
+<Callout tone="warn" title="Delete empty keys">
+If the rule counts distinct values with a map, remove a key when its count drops to 0. Otherwise the map's size still includes items that have left the window.
+</Callout>
+
 </Section>

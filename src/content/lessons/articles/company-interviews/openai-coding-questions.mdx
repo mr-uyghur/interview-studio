@@ -1,0 +1,139 @@
+---
+id: "articles/company-interviews/openai-coding-questions"
+subtitle: "Expect to build small working components with real edge cases, not to spot one clever trick."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The question list and format come from one source article dated 2025, built on candidate reports. Questions change."
+    - "The code, time split and grouping are our own."
+sections:
+  - id: "style"
+    title: "What the rounds are like"
+    eyebrow: "01 · Style"
+    checkpoint:
+      prompt: "Keys and values may contain any character. How do you write them to one string safely?"
+      options:
+        - "Separate them with a comma"
+        - "Separate them with a rare symbol"
+        - "Put the length before each piece"
+        - "Remove special characters first"
+      correctIndex: 2
+      explanation: "With a length prefix, the reader knows where each piece ends without searching for a delimiter."
+  - id: "families"
+    title: "Four families"
+    eyebrow: "02 · Questions"
+    checkpoint:
+      prompt: "Cell A1 refers to B1 and B1 refers to A1. Which technique detects this?"
+      options:
+        - "A depth-first search that marks cells currently being evaluated"
+        - "Sorting cells by name"
+        - "A heap of cell values"
+        - "Binary search over the cells"
+      correctIndex: 0
+      explanation: "Reaching a cell that is still on the current path means there is a cycle."
+  - id: "hour"
+    title: "Spend the hour well"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Delivers working code that passes basic and edge cases"
+  senior:
+    - "Structures it for new requirements and handles failures"
+  staff:
+    - "Moves fast while explaining concurrency and design limits"
+---
+
+<Section id="style" title="What the rounds are like" eyebrow="01 · Style">
+
+As of the source article, candidates write a lot of code, often for the whole hour, and are judged on whether it works, handles edge cases and could be maintained. Extra requirements may arrive as you go.
+
+One reported task is serialising a key-value store. The core idea in our own sketch:
+
+<CodeTabs
+  title="Length-prefixed encoding"
+  python={`def encode(pairs: dict[str, str]) -> str:
+    items = [s for kv in pairs.items() for s in kv]
+    return "".join(f"{len(s)}:{s}" for s in items)
+
+def decode(data: str) -> dict[str, str]:
+    out, i = [], 0
+    while i < len(data):
+        colon = data.index(":", i)
+        end = colon + 1 + int(data[i:colon])
+        out.append(data[colon + 1:end])
+        i = end
+    return dict(zip(out[::2], out[1::2]))`}
+  typescript={`const encode = (pairs: Map<string, string>) =>
+  [...pairs].flat().map((s) => s.length + ':' + s).join('');
+
+function decode(data: string): Map<string, string> {
+  const out: string[] = [];
+  for (let i = 0; i < data.length; ) {
+    const colon = data.indexOf(':', i);
+    const end = colon + 1 + Number(data.slice(i, colon));
+    out.push(data.slice(colon + 1, end));
+    i = end;
+  }
+  const result = new Map<string, string>();
+  for (let i = 0; i < out.length; i += 2) result.set(out[i], out[i + 1]);
+  return result;
+}`}
+/>
+
+A `:` inside a value is safe, because the length says how far to read.
+
+</Section>
+
+<Section id="families" title="Four families" eyebrow="02 · Questions">
+
+<TradeoffTable
+  headers={["Reported task", "What it really tests"]}
+  rows={[
+    ["Versioned key-value store (read at a timestamp)", "A sorted history per key and binary search"],
+    ["Resumable iterator over nested data", "Saving and restoring position exactly"],
+    ["In-memory database with simple queries", "Parsing and clean data modelling"],
+    ["`cd` with symbolic links", "Path normalising and cycle detection"],
+    ["Spreadsheet formulas", "Dependency graph and cycles"],
+    ["Multithreaded web crawler", "Shared visited set, limits, failures"]
+  ]}
+/>
+
+<FlipCards
+  title="Which tool?"
+  cards={[
+    { front: "Value at time t?", back: "Keep timestamps sorted; binary search for the last one at or before t." },
+    { front: "Two workers fetch the same URL?", back: "Check and add to the visited set as one locked step." },
+    { front: "A link that points back to its own folder?", back: "Remember links already followed and stop on a repeat." }
+  ]}
+/>
+
+Related lessons: [topological sort](/learn/code/graphs/topological-sort), [binary search](/learn/code/binary-search/overview) and [concurrency](/learn/low-level-design/concurrency/correctness).
+
+</Section>
+
+<Section id="hour" title="Spend the hour well" eyebrow="03 · Plan">
+
+A sample plan of our own:
+
+<Steps items={[
+  { title: "Clarify and outline", time: "5 min", text: "Inputs, errors, expected calls and the data shape." },
+  { title: "Core path working", time: "25 min", text: "Run it before adding anything." },
+  { title: "Edge cases", time: "15 min", text: "Empty input, missing keys, cycles, bad commands." },
+  { title: "New requirement and tidy", time: "15 min", text: "Extract helpers and name things well." }
+]} />
+
+<DecisionPath
+  title="Running out of time?"
+  start="q"
+  nodes={{
+    q: { ask: "Does the core case work?", options: [{ label: "No", to: "core" }, { label: "Yes", to: "edge" }] },
+    core: { answer: "Cut scope and finish one path", why: "Say what you are leaving out. Working code beats a design nobody can run." },
+    edge: { answer: "Cover the likely failures", why: "Then explain the improvements you would make." }
+  }}
+/>
+
+</Section>

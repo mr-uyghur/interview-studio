@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The public page stops part way, so composite, covering and specialised indexes could not be compared."
+    - "The public page stops after B-trees, so LSM trees, hash, geospatial, inverted, composite and covering indexes could not be compared."
     - "Timings and table sizes are our own round estimates, not benchmarks."
 sections:
   - id: "lookup"
@@ -83,7 +83,7 @@ Databases read in fixed-size **pages** (8 KB in Postgres). An index is a sorted 
   ]}
 />
 
-The same sorted order also serves ranges (`created_at > …`) and `ORDER BY`.
+The same sorted order also serves ranges (`created_at > …`) and `ORDER BY`. Postgres builds a B-tree for every primary key and `UNIQUE` constraint on its own.
 
 </Section>
 
@@ -109,7 +109,7 @@ An index can also **cover** a query: if it holds every column the query needs (i
 
 <Section id="engines" title="Paying for writes" eyebrow="03 · B-tree or LSM">
 
-Every insert must also add an entry to each index. A B-tree edits pages where they sit, which means scattered writes. An **LSM tree** collects writes in memory, writes them out as sorted files, and merges those files later. Turn compaction and Bloom filters off to see what they buy.
+Every insert must also add an entry to each index, and each index takes disk and memory. A log table that is written constantly and rarely read may need none beyond its key. A B-tree edits pages where they sit, which means scattered writes. An **LSM tree** collects writes in memory, writes them out as sorted files, and merges those files later. Turn compaction and Bloom filters off to see what they buy.
 
 <Concept3D scene="lsm" title="An LSM tree taking writes" />
 
@@ -155,7 +155,7 @@ Run `EXPLAIN` before you blame the database. These are the common causes.
 <FlipCards
   cards={[
     { front: "`WHERE name LIKE '%son'`", back: "A sorted index needs the start of the string. A leading wildcard has none. Use a trigram index, or full-text search if you mean whole words." },
-    { front: "A boolean column where half the rows match", back: "Fetching half the table through an index costs more random reads than scanning. The planner rightly scans." },
+    { front: "A boolean column where half the rows match", back: "Fetching half the table through an index costs more random reads than scanning. The planner rightly scans, as it does for a table of a few hundred rows." },
     { front: "Joins on a foreign key are slow", back: "Postgres does not index foreign key columns for you. Add the index on the referencing side." },
     { front: "Writes got slow over a year", back: "Unused or overlapping indexes. `(a)` is usually redundant next to `(a, b)`. Check usage statistics, then drop." },
     { front: "Adding an index froze writes", back: "A plain `CREATE INDEX` in Postgres blocks writes while it builds. Use `CREATE INDEX CONCURRENTLY`." }

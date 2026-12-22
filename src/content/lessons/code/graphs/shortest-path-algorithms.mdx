@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The source page is paywalled part way, so its treatment of the four algorithms was not compared"
+    - "Only the opening of the source page, on choosing by edge weight and on BFS, is public; its walkthroughs, complexity notes and problem lists for Dijkstra, Bellman-Ford and Floyd-Warshall were not compared"
 sections:
   - id: "cost"
     title: "What does a step cost?"
@@ -92,9 +92,9 @@ One negative edge can undo a decision already made.
 
 <StepPlayer title="A three-node counterexample" frames={[{"title": "Dijkstra settles B at 2", "note": "It is the smallest candidate, so the method declares it final.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "done", "badge": "2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "compare", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true, "tone": "active"}, {"from": "A", "to": "C", "label": "4", "directed": true}, {"from": "C", "to": "B", "label": "-3", "directed": true}]}]}, {"title": "Then C reveals a cheaper way", "note": "4 + (−3) = 1. The promise made about B was false, and anything built on it is wrong too.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "bad", "badge": "1 < 2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "active", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "A", "to": "C", "label": "4", "directed": true}, {"from": "C", "to": "B", "label": "-3", "directed": true, "tone": "active"}]}]}, {"title": "Bellman-Ford never promises early", "note": "It relaxes every edge V − 1 times, here twice, and ends with B = 1.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "done", "badge": "1"}, {"id": "C", "x": 0.5, "y": 1, "tone": "done", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "A", "to": "C", "label": "4", "directed": true, "tone": "active"}, {"from": "C", "to": "B", "label": "-3", "directed": true, "tone": "active"}]}]}]} />
 
-**Bellman-Ford** makes no early decisions. After pass `i`, every route of up to `i` edges has been accounted for, so `V − 1` passes are enough. Stop early if a pass changes nothing.
+**Bellman-Ford** makes no early decisions. After pass `i`, every route of up to `i` edges has been accounted for, so `V − 1` passes are enough. Stop early if a pass changes nothing. To cap a route at `k` edges, run `k` passes and read only the previous pass's distances, or one pass can chain several edges.
 
-**Floyd-Warshall** answers all pairs at once by allowing one more waypoint per round. A negative number on the diagonal afterwards means a node sits on a negative cycle.
+**Floyd-Warshall** answers all pairs at once by allowing one more waypoint per round, so the waypoint loop must be the outer one. A negative number on the diagonal afterwards means a node sits on a negative cycle.
 
 Adding a constant to every edge does **not** rescue Dijkstra: routes with more edges get penalised more, so the winner can change.
 

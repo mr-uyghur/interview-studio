@@ -96,6 +96,12 @@ export const ArchFlowSchema = z.strictObject({
       for (const id of [s.from, s.to]) {
         if (!visible(id)) ctx.addIssue({ code: 'custom', message: `"${id}" is not on screen at stage ${stage}`, path: ['flows', i, 'steps', j] });
       }
+      const linked = d.edges.some((e) =>
+        ((e.from === s.from && e.to === s.to) || (e.from === s.to && e.to === s.from)) &&
+        (e.since ?? 0) <= stage && stage <= (e.until ?? last));
+      if (!linked && s.from !== s.to) {
+        ctx.addIssue({ code: 'custom', message: `flow "${f.id}" goes ${s.from} → ${s.to}, but no edge joins them at stage ${stage}`, path: ['flows', i, 'steps', j] });
+      }
       s.down?.forEach((id) => miss(id, ['flows', i, 'steps', j, 'down']));
     });
   });
@@ -105,6 +111,33 @@ export type ArchNode = z.infer<typeof ArchNodeSchema>;
 export type ArchEdge = z.infer<typeof ArchEdgeSchema>;
 export type ArchStep = z.infer<typeof ArchFlowStepSchema>;
 export type ArchFlowProps = z.infer<typeof ArchFlowSchema>;
+
+/** For each labelled edge, the point along it (0 to 1) where its label covers no box and no other label. */
+export function placeEdgeLabels(nodes: ArchNode[], edges: ArchEdge[]): Map<ArchEdge, number> {
+  const byId = new Map(nodes.map((n) => [n.id, n.at]));
+  const spots = new Map<ArchEdge, number>();
+  const boxes = nodes.map((n) => ({ c: n.at[0], r: n.at[1], w: 0.42, h: 0.3 }));
+  for (const e of edges) {
+    const a = byId.get(e.from);
+    const b = byId.get(e.to);
+    if (!e.label || !a || !b) continue;
+    const w = e.label.length * 0.019;
+    let best = { t: 0.5, clash: Infinity };
+    for (const t of [0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72]) {
+      const c = a[0] + (b[0] - a[0]) * t;
+      const r = a[1] + (b[1] - a[1]) * t - 0.08;
+      const clash = boxes.reduce((sum, x) => {
+        const over = Math.min(x.w + w - Math.abs(x.c - c), 2 * w);
+        const down = x.h + 0.06 - Math.abs(x.r - r);
+        return over > 0 && down > 0 ? sum + over * down : sum;
+      }, 0);
+      if (clash < best.clash - 1e-6) best = { t, clash };
+    }
+    spots.set(e, best.t);
+    boxes.push({ c: a[0] + (b[0] - a[0]) * best.t, r: a[1] + (b[1] - a[1]) * best.t - 0.08, w, h: 0.07 });
+  }
+  return spots;
+}
 
 export const STEP_COLOR = {
   ok: '#2DD4BF',

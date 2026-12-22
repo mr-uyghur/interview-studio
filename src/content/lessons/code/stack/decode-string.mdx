@@ -56,7 +56,7 @@ A log shipper squeezes repeated text: `3[ab]` means `ab` three times. Groups can
 2[x3[y]z]w  →  xyyyz xyyyz w
 ```
 
-(The spaces are only there to show the copies.) Assume the input is well formed and digits appear only as repeat counts.
+(The spaces are only there to show the copies.) Letters are lowercase, counts are positive, the input is well formed and digits appear only as repeat counts.
 
 The inner group has to be finished before the outer one can be repeated. The group opened last completes first, so this is a stack problem.
 

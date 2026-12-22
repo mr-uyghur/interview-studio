@@ -136,7 +136,8 @@ The endpoints are `POST /fares` (returns an estimate with an id), `POST /rides` 
     { from: "gw", to: "loc", since: 1 },
     { from: "gw", to: "match", until: 0 },
     { from: "ride", to: "db" },
-    { from: "ride", to: "match", until: 1 },
+    { from: "ride", to: "match" },
+    { from: "push", to: "rider" },
     { from: "ride", to: "queue", since: 2 },
     { from: "queue", to: "match", since: 2 },
     { from: "gw", to: "db", until: 0 },
@@ -161,8 +162,17 @@ The endpoints are `POST /fares` (returns an estimate with an id), `POST /rides` 
       { from: "queue", to: "match", say: "A matcher for this region picks it up." },
       { from: "match", to: "geo", packet: "within 3 km", say: "Candidates come back, then get ranked by driving time and availability." },
       { from: "match", to: "lock", packet: "lock driver 9", say: "Driver 9 is free to be asked." },
+      { from: "match", to: "db", packet: "offered_to = 9", say: "Record who is being asked. Accept will check this." },
       { from: "match", to: "push", packet: "offer 501", say: "One driver, one countdown." },
       { from: "push", to: "driver", say: "The phone shows the pickup and rings." }
+    ] },
+    { id: "accept", label: "Driver accepts", steps: [
+      { from: "driver", to: "gw", packet: "accept 501", say: "The tap arrives within the countdown." },
+      { from: "gw", to: "ride", say: "The driver's id comes from the session." },
+      { from: "ride", to: "db", packet: "if offered_to = 9", tone: "ok", say: "A conditional update marks the ride accepted." },
+      { from: "ride", to: "match", packet: "accepted", say: "The workflow stops its timer and offers nobody else." },
+      { from: "match", to: "push", packet: "driver on the way", tone: "async", say: "Tell the rider." },
+      { from: "push", to: "rider", say: "The rider sees the car approach. The driver gets the pickup point in the accept reply." }
     ] },
     { id: "geodown", label: "Geo index crashes", steps: [
       { from: "driver", to: "gw", packet: "lat, lng", say: "Pings keep arriving." },

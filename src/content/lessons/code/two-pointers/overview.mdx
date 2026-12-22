@@ -73,6 +73,8 @@ The pointers do not have to face each other. Answer the questions:
   }}
 />
 
+The standard discard, for a pair with a given sum in a sorted list: if the two ends add to **too much**, the right value is too big even with the smallest partner, so move `right` in. If **too little**, move `left` up.
+
 This is the read and write shape. Compare how it moves with the mirror check:
 
 <AlgoTrace spec="code/two-pointers/move-zeroes" title="Same direction: move zeroes to the back" />

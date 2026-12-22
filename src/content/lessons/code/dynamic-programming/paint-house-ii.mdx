@@ -45,7 +45,7 @@ levelExpectations:
 
 <Section id="more" title="Now with k colours" eyebrow="01 · Problem">
 
-The paint shop now stocks `k` colours. `costs[i][c]` is the price of painting house `i` with colour `c`. Neighbours still may not match. Return the lowest total.
+The paint shop now stocks `k` colours. `costs[i][c]` is the price of painting house `i` with colour `c`. Neighbours still may not match. Return the lowest total, or 0 when there are no houses. There is at least one colour, and two or more houses need at least two.
 
 The three-colour method still works: for each colour, look at every **other** colour's total on the previous house.
 
@@ -71,7 +71,6 @@ No colour is ever blocked from both, so a third value is never needed. Find the 
 <Section id="edges" title="Edges that bite" eyebrow="03 · Interview">
 
 - **Store the winner's colour, not only its price.** Comparing prices to detect a clash breaks when another colour has the same total.
-- **No houses:** the answer is 0.
 - **One colour, two or more houses:** no legal plan exists. The code returns infinity, so ask what the caller expects.
 - **Do not overwrite too early.** Build the new two minimums on the side and swap after the row is done.
 

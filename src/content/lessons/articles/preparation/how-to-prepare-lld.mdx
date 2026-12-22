@@ -1,0 +1,110 @@
+---
+id: "articles/preparation/how-to-prepare-lld"
+subtitle: "Low-level design is a practical skill: a few principles, a fixed order of work and repeated blank-page practice."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Phase timings are one author's advice as of the source article. Ask your recruiter how long your round is."
+    - "The practice order and examples are our own."
+sections:
+  - id: "tools"
+    title: "A small set of tools"
+    eyebrow: "01 · Fundamentals"
+    checkpoint:
+      prompt: "A booking system has one payment method today. Should you add a payment strategy interface?"
+      options:
+        - "Yes, more patterns show seniority"
+        - "Yes, and a factory for it"
+        - "No, payments never change"
+        - "Not yet: keep it simple and say where you would add it"
+      correctIndex: 3
+      explanation: "An abstraction with one implementation costs time and clarity. Naming the extension point shows you saw it."
+  - id: "order"
+    title: "Work in one order"
+    eyebrow: "02 · In the room"
+    checkpoint:
+      prompt: "In a parking lot, when does a noun deserve its own class?"
+      options:
+        - "Whenever it appears in the prompt"
+        - "When it holds changing state or enforces a rule"
+        - "Only when it has a subclass"
+        - "When the interviewer says the word twice"
+      correctIndex: 1
+      explanation: "A ticket has a life cycle. A vehicle type can be a plain enum."
+  - id: "practice"
+    title: "Practise on a blank page"
+    eyebrow: "03 · Practice"
+levelExpectations:
+  mid:
+    - "Produces sensible classes and working core methods"
+  senior:
+    - "Places state well, handles edge cases and explains trade-offs"
+  staff:
+    - "Raises concurrency and change without over-building"
+---
+
+<Section id="tools" title="A small set of tools" eyebrow="01 · Fundamentals">
+
+**Low-level design** (LLD) is the inside of one service: its classes, data and method calls. [System design](/learn/system-design/in-a-hurry/introduction) is the boxes around it. Skip memorising all 23 classic patterns. Learn to notice these four situations.
+
+<TradeoffTable
+  headers={["You notice", "Reach for", "Example"]}
+  rows={[
+    ["A rule that varies", "Strategy", "Different pricing rules"],
+    ["Others must react to a change", "Observer", "Stock updates screens and alerts"],
+    ["Allowed actions depend on status", "State machine", "An order: new, paid, shipped"],
+    ["Creation logic spread around", "Factory", "Building notification types"]
+  ]}
+/>
+
+Around them, keep three habits: the simplest design that works, one clear job per class, and private state changed only through methods. Prefer composition (holding another object) to inheritance. More in [design principles](/learn/low-level-design/in-a-hurry/design-principles) and [patterns](/learn/low-level-design/in-a-hurry/patterns).
+
+</Section>
+
+<Section id="order" title="Work in one order" eyebrow="02 · In the room">
+
+Trying to think about classes, edge cases and extensions at once stalls people. Go in phases, as in the [delivery framework](/learn/low-level-design/in-a-hurry/delivery).
+
+<Steps items={[
+  { title: "Requirements", time: "~5 min", text: "Operations, success and failure, bad input, and what is out of scope. Write them down." },
+  { title: "Entities", time: "~3 min", text: "Choose classes and the one that coordinates them, such as a `Game` or `ParkingLot`." },
+  { title: "Class design", time: "10 to 15 min", text: "State and method signatures. Each must trace to a requirement." },
+  { title: "Implement", time: "~10 min", text: "The most telling methods, happy path first, then edges. Pseudocode is often fine; confirm." },
+  { title: "Verify", time: "2 to 5 min", text: "Walk one scenario: a car enters, gets ticket T1, pays and leaves. Does state change correctly?" }
+]} />
+
+Talk while you decide: "I am giving the ticket its own class because it has a life cycle." A hint is help, so use it.
+
+</Section>
+
+<Section id="practice" title="Practise on a blank page" eyebrow="03 · Practice">
+
+Reading solutions feels productive and teaches little by itself. Attempt each problem with a timer, then compare.
+
+<BarCompare
+  title="A practice ladder (higher means more moving parts)"
+  items={[
+    { label: "Connect Four: turns and win checks", value: 1 },
+    { label: "Parking lot: entities and orchestration", value: 2 },
+    { label: "Amazon Locker: slot rules and expiry", value: 3 },
+    { label: "Elevator: scheduling and state", value: 4 },
+    { label: "Inventory: richer business rules", value: 5 }
+  ]}
+/>
+
+Links: [Connect Four](/learn/low-level-design/problem-breakdowns/connect-four), [parking lot](/learn/low-level-design/problem-breakdowns/parking-lot), [Amazon Locker](/learn/low-level-design/problem-breakdowns/amazon-locker), [elevator](/learn/low-level-design/problem-breakdowns/elevator), [inventory](/learn/low-level-design/problem-breakdowns/inventory-management).
+
+<FlipCards
+  title="Review your attempt"
+  cards={[
+    { front: "Did you model too much or too little?", back: "Remove classes with no state or rule." },
+    { front: "Does the coordinator do everything?", back: "Move rules next to the data they need." },
+    { front: "Must callers know internals?", back: "Offer one method that does the job." }
+  ]}
+/>
+
+</Section>

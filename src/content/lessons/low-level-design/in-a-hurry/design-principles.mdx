@@ -57,7 +57,7 @@ Principles are answers to smells. Learn the smell and the name follows.
     { front: "The tax rate is typed into three classes", back: "DRY: give each fact one home, so a change cannot be half done." },
     { front: "\"We might support other currencies someday\"", back: "YAGNI: you aren't gonna need it. Mention it, do not build it." },
     { front: "A `Game` class that also prints the board and saves files", back: "Separation of concerns: rules, display and storage change for different reasons." },
-    { front: "`order.customer.wallet.card.charge(total)`", back: "Law of Demeter: talk to your direct collaborators. Ask `order.pay()` instead." }
+    { front: "`order.customer.wallet.card.charge(total)`", back: "Law of Demeter: talk to your direct collaborators. Ask `order.pay()` instead. A builder chain that returns itself is fine." }
   ]}
 />
 
@@ -108,7 +108,7 @@ A shop confirms orders and notifies the buyer. Here is the shape that satisfies 
 />
 
 <CodeTabs
-  title="Inversion is just passing it in"
+  title="Depend on the interface, and pass it in"
   python={`class OrderService:
     def __init__(self, notifier):
         self.notifier = notifier
@@ -130,7 +130,7 @@ A shop confirms orders and notifies the buyer. Here is the shape that satisfies 
 
 <Section id="tension" title="When principles disagree" eyebrow="03 · Judgement">
 
-Open/closed wants a seam. YAGNI says not yet. DRY wants one function, which may tie together two rules that will drift apart.
+Open/closed wants a seam. YAGNI says not yet. DRY wants one function, which may tie together two rules that will drift apart. (Passing a dependency in is injection, a technique. Inversion is depending on an interface shaped by the caller.)
 
 <DecisionPath
   title="Add the abstraction?"

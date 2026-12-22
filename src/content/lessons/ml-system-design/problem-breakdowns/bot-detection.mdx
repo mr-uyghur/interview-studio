@@ -111,7 +111,7 @@ Bots act in groups, so labels can spread through shared devices and addresses. S
   headers={["Signal family", "Examples", "Cost to fake"]}
   rows={[
     ["Activity rhythm", "Gaps between actions, no night rest, bursts", "Medium"],
-    ["Content", "Near-duplicate messages, the same link from many accounts", "Low"],
+    ["Content", "Near-duplicates, one link from many accounts, closeness to indexed bot posts", "Low"],
     ["Network", "Many requests sent, few accepted; dense new clusters", "High"],
     ["Account", "Age, signup path, completeness", "Low to medium"],
     ["Live session", "Impossible typing speed, scripted click paths", "Medium"]
@@ -143,11 +143,11 @@ Score the risky moments: signup, first messages, bursts, new reports. Match the 
     { id: "api", kind: "gateway", label: "Action API", at: [1.3, 1] },
     { id: "rules", kind: "service", label: "Rules + rate limits", at: [2.6, 1], why: "Runs inline in milliseconds." },
     { id: "bus", kind: "stream", label: "Action events", at: [2.6, 2.3], since: 1 },
-    { id: "light", kind: "model", label: "Light scorer", at: [3.9, 2.3], since: 1, why: "Trees on live counters. Sees every trigger." },
+    { id: "light", kind: "model", label: "Light scorer", at: [3.9, 2.3], since: 1, why: "Trees on live counters. Sees every trigger. Can learn to predict the deep score, so it passes on the right cases." },
     { id: "deep", kind: "model", label: "Deep scorer", at: [5.2, 2.3], since: 1, why: "Only the uncertain or high-reach cases." },
     { id: "act", kind: "service", label: "Enforcement", at: [5.2, 1], since: 1, why: "Allow, challenge, limit reach, or suspend." },
     { id: "review", kind: "external", label: "Investigators", at: [5.2, 0], since: 2, why: "Judge a sample of cases and appeals. Their verdicts are the best labels." },
-    { id: "train", kind: "worker", label: "Retraining", at: [3.9, 0], since: 2 }
+    { id: "train", kind: "worker", label: "Retraining", at: [3.9, 0], since: 2, why: "Rebuilds both scorers from investigator verdicts and weak labels." }
   ]}
   edges={[
     { from: "acct", to: "api" },
@@ -188,13 +188,13 @@ Score the risky moments: signup, first messages, bursts, new reports. Match the 
   ]}
 />
 
-Thresholds like these only mean something if scores are **calibrated**: of accounts scored 0.8, about 80% are bots. Fit the calibration on a random sample of investigator labels, because training on reweighted data distorts probabilities.
+Thresholds like these only mean something if scores are **calibrated**: of accounts scored 0.8, about 80% are bots. Weighted training distorts them, so refit on trusted labels sampled across score ranges and weighted back to real traffic. With few labels a two-parameter sigmoid (Platt scaling) is safer than isotonic regression.
 
 </Section>
 
 <Section id="adapt" title="They change, you measure" eyebrow="05 · Evaluation">
 
-Offline, report precision at the enforcement thresholds and recall on later weeks. Online, compare bot impressions per thousand views, appeal success and report rates. A/B tests are awkward, since each model flags different accounts, so label samples from both arms. Bots also move between arms.
+Offline, report PR-AUC, precision at the enforcement thresholds and recall on later weeks, plus how fast new bots are caught and whether false positives cluster in some countries or groups. Online, compare bot impressions per thousand views, appeal success and report rates. A/B tests are awkward, since each model flags different accounts, so label samples from both arms. Bots also move between arms.
 
 <SequencePlayer
   title="Why instant feedback helps the attacker"
@@ -211,5 +211,11 @@ Offline, report precision at the enforcement thresholds and recall on later week
     { from: "team", to: "sys", text: "review odd clusters", tone: "done", note: "Anomaly detection surfaces new patterns that no label describes yet." }
   ]}
 />
+
+<FlipCards title="Likely follow-ups" cards={[
+  { front: "Banned bots leave very short histories. So what?", back: "The model can learn that a long history means human. Keep a small, capped holdout of low-harm suspects that is watched but not acted on, or cut every training history at the same age." },
+  { front: "How do you find bots no label describes?", back: "An isolation forest on account and activity features flags odd ones cheaply. An autoencoder on action sequences flags behaviour it cannot rebuild. Odd is not guilty: send them to review." },
+  { front: "Are bots going down?", back: "Label a random sample of what people actually saw, and estimate the bot share. The model's own ban count cannot answer this." }
+]} />
 
 </Section>

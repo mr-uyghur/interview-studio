@@ -103,7 +103,7 @@ A permit says "you may". A **pool** says "use this one": database connections, b
     { from: "a", to: "p", text: "borrow conn", state: { free: 0 } },
     { from: "a", to: "a", text: "query throws", tone: "bad", note: "The return line is after the query, so it is skipped.", state: { free: 0 } },
     { from: "b", to: "p", text: "borrow: waits", tone: "compare", state: { free: 0 } },
-    { from: "b", to: "b", text: "waits forever", tone: "bad", note: "No crash, no error in the log. Just requests that never finish.", state: { free: 0 } }
+    { from: "b", to: "b", text: "waits forever", tone: "bad", note: "No crash, no error in the log. Just requests that never finish. A very slow query starves the pool the same way.", state: { free: 0 } }
   ]}
 />
 
@@ -141,7 +141,7 @@ Some limits are on a total, such as 512 MB of buffers, not on a count. Keep `use
   items={[
     { icon: "clock", title: "Hold it briefly", text: "Do parsing and other slow work before borrowing or after returning." },
     { icon: "gauge", title: "Size from the work", text: "In use on average = arrivals per second × seconds held. 200 per second held 50 ms means about 10, plus headroom." },
-    { icon: "users", title: "Keep workers busy", text: "Uneven jobs can be split small, or idle workers can steal from busy ones." }
+    { icon: "users", title: "Keep workers busy", text: "Split uneven jobs, let idle workers steal from busy ones, batch small items, or resize the pool with load, within a hard cap." }
   ]}
 />
 

@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Locking, isolation and deep dive material is our own."
+    - "Only the free preview of the source page was readable: the problem and the headings. All fixes and follow-ups are our own."
     - "Lock timings and throughput figures are illustrative estimates."
 sections:
   - id: "race"
@@ -18,10 +18,10 @@ sections:
     title: "Four ways to close the gap"
     eyebrow: "02 · Fixes"
     checkpoint:
-      prompt: "Under PostgreSQL's default isolation, two requests run `UPDATE shows SET left = left - 1 WHERE id = 7 AND left > 0` with one seat left. What does the second one get?"
+      prompt: "Under PostgreSQL's default isolation, two requests run `UPDATE shows SET stock = stock - 1 WHERE id = 7 AND stock > 0` with one seat left. What does the second one get?"
       options:
         - "An error saying the row is locked"
-        - "Success, and left becomes -1"
+        - "Success, and stock becomes -1"
         - "Zero rows changed, after waiting for the first"
         - "A deadlock"
       correctIndex: 2
@@ -196,8 +196,8 @@ The same idea as a system. Grow it, then play the two flows.
     { id: "pdown", label: "Payment is down", steps: [
       { from: "queue", to: "api", packet: "want seat 12", say: "A buyer is admitted." },
       { from: "api", to: "db", packet: "hold if free", say: "The hold is written." },
-      { from: "api", to: "pay", packet: "charge", tone: "fail", down: ["pay"], say: "The provider times out. The outcome is unknown, so check with it before charging again." },
-      { from: "api", to: "db", packet: "nothing", tone: "async", down: ["pay"], say: "No one has to unlock anything. The hold expires and the seat is free again." }
+      { from: "api", to: "pay", packet: "charge", tone: "fail", down: ["pay"], say: "The call times out. The charge may or may not have happened, so ask the provider before retrying, with the same idempotency key." },
+      { from: "api", to: "db", packet: "hold if free", tone: "ok", down: ["pay"], say: "Ten minutes later another buyer takes the seat. The old hold expired, so nobody had to unlock it." }
     ] }
   ]}
 />
@@ -218,6 +218,8 @@ The same idea as a system. Grow it, then play the two flows.
     lock: { answer: "Lock a row, then decide", why: "Waiting in line beats retrying over and over. Keep the transaction short." }
   }}
 />
+
+Do not over-build: if one database holds the data and collisions are rare, a conditional write or a version check is the whole answer.
 
 A single hot row is a queue. If each transaction holds it for 5 ms, about 200 writes a second get through, however many servers you add.
 

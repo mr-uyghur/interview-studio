@@ -1,0 +1,121 @@
+---
+id: "articles/company-interviews/how-to-prepare-meta-pa"
+subtitle: "Prepare for Meta's Product Architecture round by practising APIs and one product for each kind of hard problem."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Round length, expected output and whiteboard tool are dated, single-source facts from the source article."
+    - "The grouping of problems, the time split and the API example are our own."
+sections:
+  - id: "round"
+    title: "Know the round"
+    eyebrow: "01 · Shape"
+    checkpoint:
+      prompt: "Your endpoint creates a booking and the phone may retry it on a bad network. What should you add?"
+      options:
+        - "A longer timeout"
+        - "A request id from the client that the server checks before creating"
+        - "A GET request in place of POST"
+        - "A cache in front of the database"
+      correctIndex: 1
+      explanation: "With an idempotency key, a retry returns the first result and does not book twice."
+  - id: "cover"
+    title: "Cover the hard parts"
+    eyebrow: "02 · Practice"
+    checkpoint:
+      prompt: "You have solved three ticket booking problems well. What should you practise next?"
+      options:
+        - "A fourth booking problem"
+        - "A product with a different hard part, such as a live feed"
+        - "Memorising your booking answer"
+        - "Drawing faster"
+      correctIndex: 1
+      explanation: "Problems sharing a hard part teach the same moves. A new one teaches new ones."
+  - id: "loop"
+    title: "The practice loop"
+    eyebrow: "03 · Routine"
+levelExpectations:
+  mid:
+    - "Delivers requirements, APIs and a working diagram in time"
+  senior:
+    - "Handles retries, paging, consistency and load without prompting"
+  staff:
+    - "Chooses the decisive problem and defends what is left out"
+---
+
+<Section id="round" title="Know the round" eyebrow="01 · Shape">
+
+As of the source article, this is a 45 minute round for product engineers. You set requirements, design APIs and draw a high-level system for something people use, on an Excalidraw whiteboard. About 35 minutes are left for the work itself.
+
+<BarCompare
+  title="A sample split of 35 minutes"
+  unit="min"
+  items={[
+    { label: "Requirements", value: 5 },
+    { label: "Entities and API", value: 10, tone: "compare" },
+    { label: "High-level design", value: 10 },
+    { label: "Deep dives", value: 10, tone: "done" }
+  ]}
+/>
+
+The API gets more weight than usual. An invented example for a booking app:
+
+<CodeTabs
+  title="Endpoints"
+  python={`# POST /bookings          Idempotency-Key: <client uuid>
+# body: {"show_id": "s9", "seats": ["B4"]}
+# 201 {"booking_id": "k1", "hold_expires_at": "..."}
+# 409 {"taken": ["B4"]}
+# GET /shows?city=oslo&cursor=abc&limit=20`}
+  typescript={`// POST /bookings          Idempotency-Key: <client uuid>
+// body: { showId: 's9', seats: ['B4'] }
+// 201 { bookingId: 'k1', holdExpiresAt: '...' }
+// 409 { taken: ['B4'] }
+// GET /shows?city=oslo&cursor=abc&limit=20`}
+/>
+
+</Section>
+
+<Section id="cover" title="Cover the hard parts" eyebrow="02 · Practice">
+
+Do not collect problems. Collect hard parts, and practise one product for each.
+
+<DecisionPath
+  title="Pick your next practice problem"
+  start="q"
+  nodes={{
+    q: { ask: "Which hard part are you weakest on?", options: [{ label: "Many users want one thing", to: "a" }, { label: "Feeds and live updates", to: "b" }, { label: "Files and media", to: "c" }, { label: "Places or shared editing", to: "d" }] },
+    a: { answer: "Ticketmaster or a payment system", why: "Holds, locks, idempotency and no double selling." },
+    b: { answer: "News feed, chat or live comments", why: "Fan-out on write or read, WebSockets, pub/sub." },
+    c: { answer: "YouTube or Dropbox", why: "Chunked uploads, object storage, CDN, resumable sync." },
+    d: { answer: "Uber, Yelp or Google Docs", why: "Geospatial indexes for places; conflict resolution for shared editing." }
+  }}
+/>
+
+Lessons: [Ticketmaster](/learn/system-design/problem-breakdowns/ticketmaster), [news feed](/learn/system-design/problem-breakdowns/fb-news-feed), [Dropbox](/learn/system-design/problem-breakdowns/dropbox), [Uber](/learn/system-design/problem-breakdowns/uber), [Google Docs](/learn/system-design/problem-breakdowns/google-docs).
+
+</Section>
+
+<Section id="loop" title="The practice loop" eyebrow="03 · Routine">
+
+<Steps items={[
+  { title: "Start blind", time: "35 min", text: "Read only the title, set a timer and use the [delivery framework](/learn/system-design/in-a-hurry/delivery)." },
+  { title: "Mark the shaky spots", time: "5 min", text: "Write down each question you could not answer." },
+  { title: "Fill one gap", time: "20 min", text: "Study that concept, for example [caching](/learn/system-design/core-concepts/caching)." },
+  { title: "Compare and redo", text: "Read a worked answer, then redo the weak part two days later." }
+]} />
+
+<FlipCards
+  title="API quick checks"
+  cards={[
+    { front: "A list that grows while you scroll?", back: "Use a cursor, not a page number, so new items do not shift the pages." },
+    { front: "Who is calling?", back: "Take identity from the session or token, never from the request body." },
+    { front: "A slow action?", back: "Return 202 with a job id, then let the client poll or subscribe." }
+  ]}
+/>
+
+</Section>

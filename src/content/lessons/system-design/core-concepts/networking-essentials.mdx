@@ -130,8 +130,8 @@ For the layer above, start at HTTP and move only for a reason.
     rest: { answer: "REST over HTTP", why: "Understood everywhere, easy to cache and debug." },
     grpc: { answer: "gRPC", why: "Compact binary messages, typed contracts and streaming over HTTP/2. Browsers need a proxy to use it." },
     gql: { answer: "GraphQL", why: "One query names exactly the fields wanted. You take on harder caching and query cost limits." },
-    sse: { answer: "Server-Sent Events", why: "A long HTTP response with automatic reconnection. Plain long polling is the fallback." },
-    ws: { answer: "WebSockets", why: "A two-way channel on one connection. Each server now holds state, so you must track who is connected where." },
+    sse: { answer: "Server-Sent Events", why: "A long HTTP response. The browser reconnects by itself and sends the last event id, so the server can replay what was missed. Some proxies buffer the stream. Long polling is the fallback." },
+    ws: { answer: "WebSockets", why: "A two-way channel on one connection, which every proxy on the path must support. Each server now holds state, so you must track who is connected where." },
     rtc: { answer: "WebRTC", why: "Peers send media over UDP. You still need a signalling server, and relay servers when a direct path fails. Large calls go through a media server." }
   }}
 />
@@ -142,13 +142,15 @@ For the layer above, start at HTTP and move only for a reason.
 
 A **layer 4** balancer forwards TCP or UDP connections without reading them. A **layer 7** balancer reads HTTP, so it can route by path or header, request by request.
 
+A caller you control can also pick the server itself (**client-side balancing**), as gRPC and Redis Cluster clients do, saving a hop. DNS handing out several addresses is the crude version, slow to change because answers are cached. For stateless servers, round robin or random is enough.
+
 <ArchFlow
   title="From one server to two front doors"
   stages={["One server", "Layer 7 balancer", "Long-lived connections"]}
   nodes={[
     { id: "web", kind: "client", label: "Browser", at: [0, 1], why: "Sends ordinary requests." },
     { id: "one", kind: "service", label: "API server", at: [3, 1], until: 0, why: "Simple, but a crash or a deploy takes the product offline." },
-    { id: "l7", kind: "lb", label: "L7 balancer", sub: "reads the path", at: [1.5, 1], since: 1, copies: 2, why: "Routes each request and stops sending to servers that fail health checks. Run in a pair so it is not the single point of failure." },
+    { id: "l7", kind: "lb", label: "L7 balancer", sub: "reads the path", at: [1.5, 1], since: 1, copies: 2, why: "Routes each request and stops sending to servers that fail health checks. Run a pair, with a standby address or DNS, so it is not the single point of failure." },
     { id: "a", kind: "service", label: "API server A", sub: "stateless", at: [3, 0], since: 1, why: "Keeps no session of its own, so any server can take any request." },
     { id: "b", kind: "service", label: "API server B", sub: "stateless", at: [3, 1], since: 1, why: "A copy of A." },
     { id: "chat", kind: "client", label: "Chat app", at: [0, 2.4], since: 2 },
@@ -173,7 +175,8 @@ A **layer 4** balancer forwards TCP or UDP connections without reading them. A *
       { from: "web", to: "l7", packet: "GET /cart", say: "The browser connects to the balancer, not to a server." },
       { from: "l7", to: "b", say: "The balancer picks a healthy server." },
       { from: "b", to: "db", packet: "read cart", say: "Any server can do this because the cart is in the database." },
-      { from: "b", to: "l7", packet: "200", say: "The reply goes back the same way." }
+      { from: "b", to: "l7", packet: "200", say: "The reply goes back the same way." },
+      { from: "l7", to: "web", packet: "200", say: "The browser gets its cart." }
     ] },
     { id: "dead", label: "A server dies", stage: 1, steps: [
       { from: "l7", to: "a", packet: "health?", tone: "fail", down: ["a"], say: "Server A stops answering health checks. Requests already on it fail." },
@@ -184,7 +187,8 @@ A **layer 4** balancer forwards TCP or UDP connections without reading them. A *
       { from: "chat", to: "l4", packet: "connect", say: "The app opens one long connection." },
       { from: "l4", to: "ws", say: "Every byte on this connection now goes to the same server." },
       { from: "ws", to: "db", packet: "user → server", say: "The server records that this user is connected to it, so messages can find them." },
-      { from: "ws", to: "l4", packet: "new message", tone: "async", say: "Later the server pushes without being asked." }
+      { from: "ws", to: "l4", packet: "new message", tone: "async", say: "Later the server pushes without being asked." },
+      { from: "l4", to: "chat", packet: "new message", tone: "async", say: "It travels down the connection that is already open." }
     ] }
   ]}
 />
@@ -241,6 +245,6 @@ Light in optical fibre covers about 200,000 km per second. No code change beats 
   ]}
 />
 
-Move things closer: a **CDN** for static and cacheable content, regional servers for the rest. The hard part is data. A nearby server that must ask a database across the ocean has gained little, so place data with the users who own it, or accept slightly stale copies.
+Move things closer: a **CDN** for static and cacheable content, regional servers for the rest. If data splits by geography, as rides in one city do, give each region its own servers and database. The hard part is data. A nearby server that must ask a database across the ocean has gained little, so place data with the users who own it, or accept slightly stale copies.
 
 </Section>

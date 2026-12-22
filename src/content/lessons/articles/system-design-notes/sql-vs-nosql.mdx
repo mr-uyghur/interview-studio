@@ -1,0 +1,124 @@
+---
+id: "articles/system-design-notes/sql-vs-nosql"
+subtitle: "Choose a database from your queries, data size and guarantees. SQL or NoSQL is the wrong first question."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The gym booking example is invented."
+    - "How far one relational server goes depends on hardware and queries; no figure here is a benchmark."
+sections:
+  - id: "myth"
+    title: "Drop the slogan"
+    eyebrow: "01 · Framing"
+    checkpoint:
+      prompt: "Which statement holds up?"
+      options:
+        - "NoSQL databases are the only ones that scale"
+        - "SQL databases cannot store JSON"
+        - "A wide-column store is a good default for ad hoc reporting"
+        - "Many relational databases handle large workloads, and some NoSQL stores offer transactions"
+      correctIndex: 3
+      explanation: "The line between the families has blurred, so argue from the workload instead."
+  - id: "choose"
+    title: "Ask, then choose"
+    eyebrow: "02 · Decision"
+    checkpoint:
+      prompt: "Sensors append millions of readings a minute, always read by sensor and time range. What fits?"
+      options:
+        - "A partitioned store keyed by sensor, ordered by time"
+        - "A graph database"
+        - "A full-text search engine as the source of truth"
+        - "One table with no index"
+      correctIndex: 0
+      explanation: "Huge write volume with one known query is what wide-column and similar stores are built for."
+  - id: "mix"
+    title: "Use more than one"
+    eyebrow: "03 · In practice"
+levelExpectations:
+  mid:
+    - "Picks a database and ties it to the main queries"
+  senior:
+    - "Gets volumes first and names what the choice gives up"
+  staff:
+    - "Counts operating cost and team familiarity, and resists adding a second store early"
+---
+
+<Section id="myth" title="Drop the slogan" eyebrow="01 · Framing">
+
+"NoSQL for scale, SQL for consistency" is too crude. Postgres stores JSON, searches text and handles big tables. Some NoSQL stores, DynamoDB among them, support transactions. What still differs is how data is split across machines and which queries stay cheap.
+
+<TradeoffTable
+  headers={["Family", "Shines at", "You give up"]}
+  rows={[
+    ["Relational (Postgres, MySQL)", "Joins, transactions, new queries", "Easy spreading of writes across machines"],
+    ["Key-value and document (DynamoDB, MongoDB)", "Lookups by known key, flexible shape", "Cheap ad hoc joins"],
+    ["Wide-column (Cassandra)", "Very high write volume", "Queries you did not design for"],
+    ["Search (Elasticsearch)", "Text and filtering", "Usually not the source of truth"]
+  ]}
+/>
+
+</Section>
+
+<Section id="choose" title="Ask, then choose" eyebrow="02 · Decision">
+
+Find out four things: how much data, how it is read and written, how complex the queries are, and what must never be wrong. Then answer with a decision, not "it depends".
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "Does it outgrow one primary server (plus read replicas and a cache)?", options: [
+      { label: "No, or not yet", to: "sql" },
+      { label: "Yes", to: "shape" }
+    ] },
+    sql: { answer: "A relational database", why: "Flexible queries and transactions, and most engineers know it." },
+    shape: { ask: "What is the pressure?", options: [
+      { label: "Heavy writes, simple reads", to: "wide" },
+      { label: "Text search", to: "search" },
+      { label: "Need transactions across rows", to: "shard" }
+    ] },
+    wide: { answer: "Cassandra or DynamoDB", why: "Design tables around the queries and pick a partition key that spreads load." },
+    search: { answer: "A search index beside the main store", why: "Feed it from the source of truth and accept some lag." },
+    shard: { answer: "Sharded or distributed SQL", why: "Keep rows that change together on the same shard." }
+  }}
+/>
+
+</Section>
+
+<Section id="mix" title="Use more than one" eyebrow="03 · In practice">
+
+Systems often combine stores, each for one job. Add each only when a requirement asks. Grow this gym booking app and read why.
+
+<ArchFlow
+  title="Gym class booking"
+  stages={["One database", "Add only what hurts"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Member app", at: [0, 1] },
+    { id: "api", kind: "service", label: "Booking service", at: [1.5, 1] },
+    { id: "db", kind: "db", label: "Postgres", sub: "bookings, members", at: [3, 1], why: "The source of truth. A transaction stops a class overfilling." },
+    { id: "cache", kind: "cache", label: "Redis", sub: "timetable", at: [3, 0], since: 1, why: "The timetable is read constantly and can be slightly old." },
+    { id: "blob", kind: "blob", label: "Object storage", sub: "class videos", at: [3, 2], since: 1, why: "Large files do not belong in database rows." }
+  ]}
+  edges={[{ from: "app", to: "api" }, { from: "api", to: "db" }, { from: "api", to: "cache", since: 1 }, { from: "api", to: "blob", since: 1 }]}
+  flows={[{ id: "book", label: "Book a class", steps: [
+    { from: "app", to: "api", packet: "book 6pm spin", say: "The request arrives." },
+    { from: "api", to: "db", packet: "transaction", say: "Check space and insert the booking together." },
+    { from: "api", to: "cache", packet: "drop timetable", tone: "async", say: "The cached count is now out of date." }
+  ] }]}
+/>
+
+<FlipCards
+  title="Say this, not that"
+  cards={[
+    { front: "\"We need scale, so NoSQL.\"", back: "\"About how many writes per second, and what are the reads?\"" },
+    { front: "\"SQL does not scale.\"", back: "\"Replicas and caching cover reads; writes are the limit I would watch.\"" },
+    { front: "The interviewer insists on their favourite.", back: "Make your case once, then go along and design well with it." }
+  ]}
+/>
+
+Go deeper: [data modeling](/learn/system-design/core-concepts/data-modeling), [Postgres](/learn/system-design/deep-dives/postgres), [Cassandra](/learn/system-design/deep-dives/cassandra).
+
+</Section>

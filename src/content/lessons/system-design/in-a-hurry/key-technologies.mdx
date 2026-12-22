@@ -70,6 +70,7 @@ Pick one product per job and know it well. Below, a recipe site gains a tool onl
     { from: "api", to: "db" },
     { from: "user", to: "cdn", since: 1 },
     { from: "cdn", to: "blob", since: 1 },
+    { from: "user", to: "blob", label: "upload", since: 1 },
     { from: "api", to: "es", since: 2 },
     { from: "db", to: "es", label: "change feed", since: 2 },
     { from: "api", to: "q", since: 3 },
@@ -77,6 +78,13 @@ Pick one product per job and know it well. Below, a recipe site gains a tool onl
     { from: "wk", to: "blob", since: 3 }
   ]}
   flows={[
+    { id: "upload", label: "Upload a photo", steps: [
+      { from: "user", to: "gw", packet: "may I upload?", say: "The app asks for permission, not for a place to send bytes through." },
+      { from: "gw", to: "api", say: "The service checks the user and records a pending photo." },
+      { from: "api", to: "gw", packet: "presigned URL", say: "A short-lived link that allows this one upload." },
+      { from: "gw", to: "user", packet: "presigned URL", say: "The app receives it." },
+      { from: "user", to: "blob", packet: "photo bytes", tone: "slow", say: "Bytes go straight to storage. Large files go in parts, so a failed upload resumes." }
+    ] },
     { id: "search", label: "Search recipes", steps: [
       { from: "user", to: "gw", packet: "GET ?q=lentil", say: "A search arrives." },
       { from: "gw", to: "api", say: "Routed to any copy." },
@@ -87,6 +95,7 @@ Pick one product per job and know it well. Below, a recipe site gains a tool onl
       { from: "gw", to: "api", say: "The service checks it." },
       { from: "api", to: "q", packet: "resize job", tone: "async", say: "The reply does not wait for resizing." },
       { from: "q", to: "wk", packet: "job", tone: "async", say: "A worker takes it." },
+      { from: "blob", to: "wk", packet: "original", say: "It reads the uploaded file." },
       { from: "wk", to: "blob", packet: "thumbnail", say: "The small version is stored." }
     ] },
     { id: "dead", label: "Worker dies", steps: [
@@ -112,7 +121,7 @@ Pick one product per job and know it well. Below, a recipe site gains a tool onl
     pg: { answer: "Relational, such as Postgres", why: "Constraints and joins do work you would otherwise write yourself." },
     kv: { answer: "DynamoDB or Cassandra", why: "Partitioned by key from the start. Design tables around the queries, because ad hoc ones are expensive." },
     redis: { answer: "Redis", why: "In memory, with counters, sorted sets and expiry. Treat what it holds as losable unless you have configured durability and accept its gaps." },
-    search: { answer: "A search index", why: "An inverted index maps each word to the documents containing it. Feed it from the database." }
+    search: { answer: "A search index", why: "An inverted index maps each word to the documents containing it, with stemming and typo tolerance. Full-text search inside Postgres may be enough. A separate index is fed from the database." }
   }}
 />
 
@@ -125,11 +134,11 @@ Go deeper: [Postgres](/learn/system-design/deep-dives/postgres), [DynamoDB](/lea
 <TradeoffTable
   headers={["Block", "Its job", "Watch for"]}
   rows={[
-    ["Queue (SQS, RabbitMQ)", "Hand each job to one worker", "Redelivery, dead letters, a growing backlog"],
+    ["Queue (SQS, RabbitMQ)", "Hand each job to one worker", "Redelivery, dead letters, backpressure when work arrives faster than it leaves"],
     ["Log (Kafka)", "Keep ordered events for many readers", "Order only within a partition"],
     ["Pub/sub (Redis)", "Tell whoever is listening now", "Offline subscribers miss it"],
     ["Lock with a lease (Redis, ZooKeeper)", "Let one holder act for a while", "A paused holder whose lease expired"],
-    ["API gateway, load balancer", "Admit and spread requests", "Long-lived connections"]
+    ["API gateway, load balancer", "Admit and spread requests", "Layer 7 routes by request. Layer 4 is the usual pick for WebSockets"]
   ]}
 />
 
@@ -138,6 +147,8 @@ Go deeper: [Kafka](/learn/system-design/deep-dives/kafka), [API gateway](/learn/
 <FlipCards
   cards={[
     { front: "Queue or direct call?", back: "Call directly if the caller needs the answer now and the work is quick. Queue it when the work is slow, bursty or safe to do later." },
+    { front: "Why not hold a ticket for 10 minutes with a database row lock?", back: "A transaction would stay open all that time. Store a hold with an expiry instead: a status column, or a leased key such as in Redis." },
+    { front: "Write-through, write-around, write-back?", back: "Through: write cache and store together. Around: store only, so the next read misses. Back: cache first and store later, fast but losable." },
     { front: "CDN or cache?", back: "A CDN keeps responses and files near users. A cache such as Redis sits beside your services and saves them repeat work." }
   ]}
 />

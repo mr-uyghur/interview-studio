@@ -128,6 +128,7 @@ const spec: CodingSpec = {
   },
   testCases: [
     { id: 'shuffled', name: 'Shuffled bookings', inputDisplay: '[[12,16],[2,9],[22,24],[4,6],[16,19],[8,11]]', args: [[[12, 16], [2, 9], [22, 24], [4, 6], [16, 19], [8, 11]]], expected: [[2, 11], [12, 19], [22, 24]] },
+    { id: 'empty', name: 'Empty list', inputDisplay: '[]', args: [[]], expected: [] },
     { id: 'one', name: 'Single interval', inputDisplay: '[[3,7]]', args: [[[3, 7]]], expected: [[3, 7]] },
     { id: 'nested', name: 'One covers all', inputDisplay: '[[5,7],[1,20],[9,12]]', args: [[[5, 7], [1, 20], [9, 12]]], expected: [[1, 20]] },
     { id: 'touch', name: 'Touching ends', inputDisplay: '[[4,6],[1,4]]', args: [[[4, 6], [1, 4]]], expected: [[1, 6]] },

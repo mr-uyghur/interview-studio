@@ -1,0 +1,129 @@
+---
+id: "articles/system-design-notes/system-design-trackers-from-netflix-ad-tracking-launch"
+subtitle: "How an ad event pipeline grew from a partner integration into a platform, and four moves you can reuse."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The Netflix history and components come from one article summarising Netflix's engineering blog (single source, as of that article). We did not read the original."
+    - "The diagram is our simplification; the token sizes in the sketch are invented."
+sections:
+  - id: "path"
+    title: "Buy first, build later"
+    eyebrow: "01 · History"
+  - id: "token"
+    title: "Send a reference"
+    eyebrow: "02 · Payload size"
+    checkpoint:
+      prompt: "Replacing the tracking data in a token with ids shrinks it. What new risk appears?"
+      options:
+        - "Devices can no longer send events"
+        - "The lookup store must be available, and keep records until late events arrive"
+        - "Kafka stops preserving order"
+        - "Ads can no longer be encrypted"
+      correctIndex: 1
+      explanation: "Indirection moves the data to a service you now depend on, so its availability and retention matter."
+  - id: "fan"
+    title: "One stream, many readers"
+    eyebrow: "03 · Consumers"
+    checkpoint:
+      prompt: "Why publish all ad events in one agreed format?"
+      options:
+        - "So a new consumer can be added without touching the producers"
+        - "So there is no need for a schema"
+        - "So every consumer runs the same code"
+        - "So events never arrive twice"
+      correctIndex: 0
+      explanation: "A shared contract separates the teams that emit from the teams that use."
+levelExpectations:
+  mid:
+    - "Sends events through a queue instead of processing them in the request"
+  senior:
+    - "Defines the event contract and separates consumers by purpose"
+  staff:
+    - "Argues when to integrate a vendor and when to own the platform"
+---
+
+<Section id="path" title="Buy first, build later" eyebrow="01 · History">
+
+An ad platform must record that an ad was shown (an **impression**), because advertisers pay and report on it. As of the source article, Netflix's path looked like this.
+
+<Steps items={[
+  { title: "Launch on a partner", time: "Nov 2022", text: "The ad-supported tier started on Microsoft's ad server. Netflix built the layer between it and its players, plus an event handler." },
+  { title: "Decide to own it", time: "Jan 2024", text: "Netflix invested in its own ad platform, once it understood its needs better." },
+  { title: "Take on the rest", text: "Owning it meant frequency capping (not repeating an ad too often), billing, reporting, vendor feeds and new ad formats." }
+]} />
+
+The reusable move: integrate something that works, learn, then replace what limits you.
+
+</Section>
+
+<Section id="token" title="Send a reference" eyebrow="02 · Payload size">
+
+Players received an encrypted **token** and returned it with each event. It carried the tracking details, so more vendors meant a bigger token, a real cost on small TVs. The fix was a cached **ads metadata registry**: the token now holds only the ad id, a record id and the event name.
+
+<SequencePlayer
+  title="Small token, lookup later"
+  actors={[{ id: "a", label: "Ad service" }, { id: "r", label: "Registry" }, { id: "d", label: "TV" }, { id: "h", label: "Handler" }]}
+  steps={[
+    { from: "a", to: "r", text: "store full tracking data", note: "Perhaps kilobytes of URLs." },
+    { from: "a", to: "d", text: "ad + small token", note: "A few ids." },
+    { from: "d", to: "h", text: "impression + token", tone: "active" },
+    { from: "h", to: "r", text: "look up record id" },
+    { from: "r", to: "h", text: "tracking data", tone: "done" }
+  ]}
+/>
+
+The same idea applies to queues: pass a key and keep the large payload in storage.
+
+</Section>
+
+<Section id="fan" title="One stream, many readers" eyebrow="03 · Consumers">
+
+One publisher decrypts and enriches every event once, then writes a standard form to Kafka. Each consumer does a single job. Turn the stages to see the platform grow.
+
+<ArchFlow
+  title="Ad events, simplified"
+  stages={["Partner launch", "Own platform"]}
+  nodes={[
+    { id: "tv", kind: "client", label: "Player", at: [0, 1] },
+    { id: "pub", kind: "service", label: "Event publisher", sub: "decrypt, enrich", at: [1.4, 1], why: "Common work happens once, before the stream." },
+    { id: "k", kind: "stream", label: "Kafka", at: [2.8, 1], why: "Consumers read at their own pace." },
+    { id: "handler", kind: "worker", label: "Vendor handler", at: [4.4, 0], why: "Forwards tracking calls to outside parties." },
+    { id: "cap", kind: "worker", label: "Frequency capping", at: [4.4, 1], since: 1, why: "Feeds the ad server's next choice, so it must be fresh." },
+    { id: "metrics", kind: "worker", label: "Metrics job", sub: "Flink to Druid", at: [4.4, 2], since: 1, why: "Campaign health dashboards." },
+    { id: "bill", kind: "worker", label: "Sessions and billing", at: [4.4, 3], since: 1, why: "Joins events for one ad and prepares data used for money." }
+  ]}
+  edges={[
+    { from: "tv", to: "pub" },
+    { from: "pub", to: "k" },
+    { from: "k", to: "handler" },
+    { from: "k", to: "cap", since: 1 },
+    { from: "k", to: "metrics", since: 1 },
+    { from: "k", to: "bill", since: 1 }
+  ]}
+  flows={[{ id: "i", label: "One impression", steps: [
+    { from: "tv", to: "pub", packet: "impression", say: "The player reports what it showed." },
+    { from: "pub", to: "k", packet: "standard event", tone: "async", say: "One format for every ad type." },
+    { from: "k", to: "cap", packet: "read", tone: "async", say: "Capping updates its counts." },
+    { from: "k", to: "metrics", packet: "read", tone: "async", say: "Dashboards update." },
+    { from: "k", to: "bill", packet: "read", tone: "async", say: "Billing gets the same event." }
+  ] }]}
+/>
+
+<FlipCards
+  title="Questions to ask your own design"
+  cards={[
+    { front: "The registry is slow or down. What happens to impressions?", back: "Keep the event and retry the lookup later. Dropping it loses billable data." },
+    { front: "The same impression arrives twice.", back: "Give it an id and let billing and capping ignore repeats." },
+    { front: "Billing and dashboards want different freshness.", back: "Run them as separate consumers, so a slow one does not hold up the other." },
+    { front: "A new ad format appears.", back: "Map it to the shared event shape at the publisher." }
+  ]}
+/>
+
+Related design: [ad click aggregator](/learn/system-design/problem-breakdowns/ad-click-aggregator).
+
+</Section>

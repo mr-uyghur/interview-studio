@@ -64,6 +64,8 @@ A fixed list of phrases to find inside free text points to a trie. Other string 
   stack: { answer: "Stack or recursive parser", why: "Plain regular expressions cannot match arbitrary nesting." }
 }} />
 
+Real tickets often stack these. An import tool might split quoted rows with a state machine, check each date with a regex and map place names with a trie. Ask for each piece with its own test, then wire them together.
+
 For nesting, watch each open group wait on a stack. Trie mechanics are in [Trie](/learn/code/trie/overview).
 
 <AlgoTrace spec="code/stack/decode-string" title="Parsing nested groups" />

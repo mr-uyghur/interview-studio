@@ -49,7 +49,7 @@ levelExpectations:
 
 <Section id="trade" title="One trade" eyebrow="01 · Understand">
 
-`prices[d]` is what one share costs on day `d`. Buy on one day, sell on a **later** day, once. Return the largest profit, or 0 if every trade loses money.
+`prices[d]` is what one share costs on day `d`, and there is at least one day. Buy on one day, sell on a **later** day, once. Return the largest profit, or 0 if every trade loses money.
 
 The trap is "highest price minus lowest price". In `[9, 12, 2, 5]` that gives `12 − 2 = 10`, but the 12 happened before the 2. The real answer is 3.
 

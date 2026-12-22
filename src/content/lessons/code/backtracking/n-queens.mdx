@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="board" title="The puzzle" eyebrow="01 · Understand">
 
-Put `n` queens on an `n × n` board so that no two share a row, column or diagonal. Return every solution, each as a list of strings with `Q` and `.`.
+Put `n` queens on an `n × n` board so that no two share a row, column or diagonal. Return every solution in any order, each as a list of strings with `Q` and `.`. `n` is at least 1, and if no placement works, return an empty list.
 
 For `n = 4` there are exactly 2. For `n = 2` and `3` there are none, and `n = 8` has 92.
 
@@ -74,7 +74,7 @@ To test a square without scanning the board, give each line a number:
   ]}
 />
 
-A column in any of the three sets is pruned. A row with no free column is a dead end.
+Skip a square if its column or either diagonal is already in a set. A row with no free square is a dead end.
 
 </Section>
 
@@ -82,7 +82,7 @@ A column in any of the three sets is pruned. A row with no free column is a dead
 
 - **Undo all of it.** Pop the queen and remove it from all three sets. Forgetting one set silently loses solutions.
 - **Build strings only at a leaf.** Keeping column numbers during the search is cheaper than editing a board.
-- **Cost.** At most `n` choices, then `n - 1`, and so on, so about `O(n!)`. Diagonals cut much more in practice.
+- **Cost.** At most `n` choices, then `n - 1`, and so on: about `n!` partial boards at worst, each scanning `n` columns. Diagonals cut much more in practice.
 
 <FollowUps
   items={[

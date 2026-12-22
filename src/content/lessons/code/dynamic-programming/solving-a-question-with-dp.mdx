@@ -76,10 +76,10 @@ Ask these in order, out loud. Code comes last.
 
 <Steps
   items={[
-    { title: "What describes a smaller problem?", text: "State: best(i, w) = best value using only the first i items with w kg of room. If two situations share a state, they must have the same answer." },
+    { title: "What describes a smaller problem?", text: "State: best(i, w) = best value using only the first i items with w kg of room. If two situations share a state, they must have the same answer. Here i is a count, so item i sits at index i−1." },
     { title: "What is the last decision?", text: "Item i is either out or in. Out: best(i−1, w). In, if it fits: value + best(i−1, w − weight). Take the larger." },
     { title: "Where does it stop?", text: "No items or no room is worth 0." },
-    { title: "What must be ready first?", text: "Every formula reads row i−1, so fill row by row." },
+    { title: "What must be ready first?", text: "Recursion with a memo sorts this out for you. To turn it into loops: every formula reads row i−1, so fill row by row." },
     { title: "Which cell is the answer?", text: "best(n, capacity). Then count cells for time and space: (n+1) × (capacity+1), each O(1)." }
   ]}
 />
@@ -90,7 +90,7 @@ Watch the table: each cell has one arrow from above (skip) and, when the item fi
 
 <Section id="shrink" title="Shrink it, then avoid the traps" eyebrow="03 · Interview">
 
-Each row only reads the one above it, so a single array is enough, if you walk capacity **downward**:
+Each row only reads the one above it, so a single array is enough, if you walk capacity **downward**. Space drops to `O(capacity)`:
 
 <CodeTabs
   title="One row"

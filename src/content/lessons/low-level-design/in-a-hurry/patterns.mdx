@@ -49,7 +49,7 @@ levelExpectations:
 
 <Section id="pick" title="Start from the problem" eyebrow="01 · Choose">
 
-Never start from a pattern. Start from what keeps changing, then see whether a known shape fits. Often none is needed.
+Never start from a pattern. Start from what keeps changing, then see whether a known shape fits. Often none is needed, and three or more in one design usually means they are forced.
 
 <DecisionPath
   title="What keeps changing?"
@@ -64,7 +64,7 @@ Never start from a pattern. Start from what keeps changing, then see whether a k
     obs: { answer: "Observer", why: "Stock changes, and displays and alerts both want to know." },
     fac: { answer: "Factory", why: "One place maps a kind, such as \"truck\", to a class." },
     bld: { answer: "Builder", why: "Readable step-by-step assembly with a final check. In Python, keyword arguments often suffice." },
-    one: { answer: "Singleton, or just pass it in", why: "A singleton is hidden global state and makes tests share data. Creating one instance at start-up and passing it is usually better." },
+    one: { answer: "Singleton, or just pass it in", why: "A singleton is hidden global state and makes tests share data. Create one instance at start-up and pass it in. In Python a module-level object also works." },
     dec: { answer: "Decorator", why: "Same interface outside and inside." },
     facade: { answer: "Facade", why: "One class that coordinates several, such as a checkout over stock, payment and shipping." }
   }}
@@ -137,7 +137,7 @@ For a few states, an enum plus a transition table is plenty. Use a class per sta
 
 <Section id="make" title="Making and wrapping objects" eyebrow="03 · Factory, builder, singleton, decorator, facade">
 
-A **factory** keeps the "which class?" switch in one place. A **builder** collects optional parts, then validates once. A **facade** hides a multi-step dance behind one call. A **decorator** wraps an object in another with the same interface:
+A **factory** keeps the "which class?" switch in one place (strictly a "simple factory": the textbook Factory Method uses subclasses). A **builder** collects optional parts, then validates once. A **facade** hides a multi-step dance behind one call. A **decorator** wraps an object in another with the same interface:
 
 <CodeTabs
   title="Stacking decorators"

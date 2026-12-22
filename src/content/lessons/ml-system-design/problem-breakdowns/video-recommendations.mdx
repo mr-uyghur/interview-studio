@@ -63,7 +63,7 @@ The goal is **time people are glad they spent, over weeks**. That cannot be trai
   frames={[
     { title: "Predicted behaviour", note: "A has a tempting cover. B is what the viewer tends to finish.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["P(click)", "minutes", "P(like)", "P(hide)"], cells: [[0.3, 0.6, 0.01, 0.05], [0.12, 3, 0.08, 0.002]] }] },
     { title: "Rank by clicks alone", note: "A wins, and the viewer regrets it.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["P(click)", "minutes", "P(like)", "P(hide)"], cells: [[0.3, 0.6, 0.01, 0.05], [0.12, 3, 0.08, 0.002]], tones: { "0,0": "active", "1,0": "mute" } }] },
-    { title: "Combine the heads", note: "value = minutes + 20 × P(like) − 40 × P(hide). The weights are product choices, tuned in experiments.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["minutes", "20 × like", "−40 × hide", "value"], cells: [[0.6, 0.2, -2, -1.2], [3, 1.6, -0.08, 4.52]], tones: { "0,3": "bad", "1,3": "done" } }] }
+    { title: "Combine the heads", note: "value = expected minutes per showing + 20 × P(like) − 40 × P(hide). The weights are product choices, tuned in experiments.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["minutes", "20 × like", "−40 × hide", "value"], cells: [[0.6, 0.2, -2, -1.2], [3, 1.6, -0.08, 4.52]], tones: { "0,3": "bad", "1,3": "done" } }] }
   ]}
 />
 
@@ -155,7 +155,7 @@ The goal is **time people are glad they spent, over weeks**. That cannot be trai
   ]}
 />
 
-Features: for the video, title and frame embeddings, language, length, age and recent engagement rate. For the viewer, recent watch sequence, subscriptions and topic affinities.
+Features: for the video, title and frame embeddings, language, length, age and recent engagement rate. For the viewer, recent watch sequence, subscriptions and topic affinities. If the question is "up next" instead of the home page, the video being watched becomes a key feature and its own candidate source.
 
 <Approaches
   title="Models, simplest first"
@@ -168,7 +168,7 @@ Features: for the video, title and frame embeddings, language, length, age and r
 
 For retrieval, a user's non-watches are weak negatives. Mix random ones with harder ones, and correct in-batch sampling for popularity.
 
-Offline, measure recall@k for each candidate source and NDCG for the ranker, on a later time window. Online, A/B test watch time, return visits, hides and survey scores.
+Offline, measure recall@k for each candidate source and NDCG for the ranker, on a later time window. Online, A/B test watch time, return visits, hides and survey scores. Run long enough for the novelty of a new mix to wear off.
 
 </Section>
 
@@ -196,7 +196,10 @@ The model chooses what gets seen, then learns from what was seen.
     { front: "Position bias", back: "Top slots get clicked because they are on top. Feed position in during training and fix it to one value when serving, or randomise a small slice to measure it." },
     { front: "New viewer", back: "Start with context and popular items, ask for a few interests, and lean on the current session quickly." },
     { front: "Filter bubble", back: "Cap repeats per topic and creator in re-ranking, and keep exploring." },
-    { front: "Training and serving disagree", back: "Log the features used at serving and train on those." }
+    { front: "Training and serving disagree", back: "Log the features used at serving and train on those." },
+    { front: "Offline recall only rewards what the old system showed", back: "Keep a small slice of randomly chosen impressions, or use watches found through search and channel pages, to test candidate sources more fairly. Log each slot's probability and weight by its inverse." },
+    { front: "Where do you save latency and money?", back: "Compute video vectors offline, cache candidate lists that do not depend on the viewer, reuse viewer features within a session, and quantize the heavy model." },
+    { front: "A watch that ends the session", back: "Treat leaving right after a video as a possible negative signal. It is noisy, so weigh it gently." }
   ]}
 />
 

@@ -1,0 +1,101 @@
+---
+id: "articles/preparation/dealing-with-bad-interviewers"
+subtitle: "You cannot pick your interviewer. You can keep your footing, steer gently and report real problems."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Causes of poor interviews are one interviewer's observations."
+    - "The scripts and dialogue are our own."
+sections:
+  - id: "read"
+    title: "Name what you are facing"
+    eyebrow: "01 · Diagnose"
+  - id: "steer"
+    title: "Steer the hour"
+    eyebrow: "02 · In the room"
+    checkpoint:
+      prompt: "The interviewer insists your correct approach is wrong. What is best?"
+      options:
+        - "Drop it at once and agree"
+        - "Keep arguing until they concede"
+        - "Explain your reason once, then offer to go their way"
+        - "Say the question is flawed"
+      correctIndex: 2
+      explanation: "You may be being tested, so show your reasoning. Winning the argument does not get you hired."
+  - id: "after"
+    title: "After you hang up"
+    eyebrow: "03 · Aftermath"
+    checkpoint:
+      prompt: "Which of these is most clearly worth raising with your recruiter?"
+      options:
+        - "The interviewer did not smile"
+        - "The question was harder than expected"
+        - "You ran out of time on a follow-up"
+        - "You were asked whether family plans would limit your hours"
+      correctIndex: 3
+      explanation: "Questions about personal life have no place in the assessment. Report them factually."
+levelExpectations:
+  mid:
+    - "Stays calm and explains choices"
+  senior:
+    - "Redirects politely and manages time"
+  staff:
+    - "Turns a weak discussion into a structured one without taking it over"
+---
+
+<Section id="read" title="Name what you are facing" eyebrow="01 · Diagnose">
+
+Some rough interviews are your own nerves or gaps. Some are not: interviewing is often learned on the job, with little training. A guess about the cause helps you pick a response.
+
+<DecisionPath
+  start="see"
+  nodes={{
+    see: { ask: "What is going wrong?", options: [{ label: "Sneering or point scoring", to: "ego" }, { label: "Silent, lost or vague", to: "lost" }, { label: "Odd riddles", to: "riddle" }, { label: "Clock slipping", to: "time" }] },
+    ego: { answer: "Do not compete", why: "Stay factual and friendly. Accept a reasonable alternative and move on." },
+    lost: { answer: "Make your thinking easy to follow", why: "Say what you are doing and why, and summarise often." },
+    riddle: { answer: "Reason out loud", why: "Show how you break it down, even if no trick appears." },
+    time: { answer: "Raise the clock yourself", why: "Ask what they most want covered in the time left." }
+  }}
+/>
+
+</Section>
+
+<Section id="steer" title="Steer the hour" eyebrow="02 · In the room">
+
+You have more say than you think. Offer a short menu, say what you are deciding and check the time. Do not ask "Is this OK?" after every step.
+
+<SequencePlayer
+  title="Turning it around (invented)"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "y", label: "You" }]}
+  steps={[
+    { from: "i", to: "y", text: "Nobody uses that anymore", tone: "bad", note: "A dismissive remark about your cache choice." },
+    { from: "y", to: "i", text: "Here is why I picked it", note: "One reason, calmly: reads dominate and slight staleness is fine." },
+    { from: "y", to: "i", text: "Or we take yours: which?", note: "An exit that costs you nothing." },
+    { from: "y", to: "i", text: "Ten minutes left", note: "\"Should I go deeper here or cover failure handling?\"" },
+    { from: "i", to: "y", text: "Failures, please", tone: "done" }
+  ]}
+/>
+
+<KeyIdeas items={[
+  { icon: "shield", title: "Skip holy wars", text: "Favourite stacks and architecture feuds can only cost you." },
+  { icon: "clock", title: "Confirm timing early", text: "Ask how long you have, and keep a clock in view." },
+  { icon: "chat", title: "Stay a person", text: "Talk as with a teammate. Reciting a script tends to invite harder pushing." }
+]} />
+
+</Section>
+
+<Section id="after" title="After you hang up" eyebrow="03 · Aftermath">
+
+<Steps items={[
+  { title: "Write notes", time: "same hour", text: "What happened, what you did well, and any fair reading of their behavior." },
+  { title: "Report real problems", text: "For bias or hostility, send facts: \"I was asked about my family schedule. I wanted you to know.\" The company may offer another round, though it may not." },
+  { title: "Reset", text: "Take a walk, call someone, run a friendly mock. Do not carry it into the next interview." }
+]} />
+
+If it keeps happening across companies, look for patterns in your notes, and consider companies with a more structured process. [What happens after the interview](/learn/articles/company-interviews/what-happens-after-the-interview) shows where one round fits in the decision.
+
+</Section>

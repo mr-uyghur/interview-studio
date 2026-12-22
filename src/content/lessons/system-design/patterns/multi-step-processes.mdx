@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Versioning, history and timer material is our own."
+    - "Only the free preview of the source page was readable: the problem and the headings. All solutions and follow-ups are our own."
     - "Engine details are described in general terms; check your engine's documentation."
 sections:
   - id: "gap"
@@ -154,6 +154,8 @@ Engines such as Temporal let you write the flow as ordinary code. Each outside c
     ] }
   ]}
 />
+
+Managed services such as AWS Step Functions take another route: you declare the states and moves in a definition, and the service runs them. Skip all of this when one database transaction covers the steps, or when redoing the whole job is harmless.
 
 The gap that remains: a worker charges, then dies before reporting. The activity runs again. Only the idempotency key prevents a second charge.
 

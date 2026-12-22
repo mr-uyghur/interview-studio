@@ -8,8 +8,8 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
-    - "Traffic, follower and file size figures are our own round assumptions."
+    - "Only the requirements, the headline scale and section headings were public. Design and deep dives could not be compared."
+    - "Follower counts, stored media sizes and timeline length are our own round assumptions."
 sections:
   - id: "weight"
     title: "Where the weight is"
@@ -87,6 +87,8 @@ Media outweighs metadata by thousands of times. Treat them as two separate syste
 
 The API never carries the file. It creates the post record and returns short-lived **signed URLs**, and the phone sends the bytes straight to object storage, in parts. Processing then happens in the background: resize photos, transcode video into several qualities, strip location data.
 
+Ask for size limits: say 8 MB for a photo and 4 GB for a video.
+
 A post therefore has a life cycle, and followers only see it once it is ready.
 
 <StateFlow
@@ -131,7 +133,7 @@ A timeline is just a list of IDs. Keeping 500 per user at 8 bytes each is about 
     { id: "post", kind: "service", label: "Post service", at: [1.4, 0.4], why: "Creates records and signs upload URLs." },
     { id: "feed", kind: "service", label: "Feed service", at: [1.4, 2], copies: 3 },
     { id: "db", kind: "db", label: "Posts DB", sub: "metadata, state", at: [2.8, 1.2], why: "Sharded by author, so one profile's posts sit together." },
-    { id: "graph", kind: "db", label: "Follow graph", sub: "both directions", at: [5.6, 1.2], why: "Fan-out needs an author's followers; feeds need whom you follow. Store both." },
+    { id: "graph", kind: "db", label: "Follow graph", sub: "both directions", at: [5.6, 1.2], why: "A follow is written in both directions: fan-out needs an author's followers, and feeds need whom you follow." },
     { id: "s3", kind: "blob", label: "Object storage", at: [2.8, 3] },
     { id: "cdn", kind: "cdn", label: "CDN", at: [1.4, 3], since: 1, why: "Serves media from near the viewer." },
     { id: "mq", kind: "queue", label: "Media jobs", at: [2.8, 0], since: 1, why: "A job is retried if a worker dies." },

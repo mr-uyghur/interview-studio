@@ -1,0 +1,117 @@
+---
+id: "articles/company-interviews/meta-ai-enabled-coding"
+subtitle: "One long problem in a provided project: fix it, build it, then make it survive large input, with an assistant you must check."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Format, length, environment, languages, levels and scoring areas are dated facts from one source article that relies on candidate reports."
+    - "Reports that the assistant is weaker than in practice vary between candidates."
+    - "The timing and the friend-suggestion example are our own."
+sections:
+  - id: "format"
+    title: "What you walk into"
+    eyebrow: "01 · Format"
+    checkpoint:
+      prompt: "The assistant can see your files but cannot edit them. What follows?"
+      options:
+        - "You still have to place, read and run every change yourself"
+        - "You should avoid using it"
+        - "It cannot help with the code"
+        - "You should paste whole files back and forth"
+      correctIndex: 0
+      explanation: "Every line reaches the project through you, so you are accountable for each one."
+  - id: "phases"
+    title: "Three phases"
+    eyebrow: "02 · Flow"
+    checkpoint:
+      prompt: "Phase 3 input is huge and your search is too slow. What do you do first?"
+      options:
+        - "Ask the assistant to make it faster"
+        - "Look at the shape of the data and name where the time goes"
+        - "Rewrite in another language"
+        - "Add more print statements everywhere"
+      correctIndex: 1
+      explanation: "The right fix depends on the input, such as many short words or few long ones. Diagnose, then choose."
+  - id: "drive"
+    title: "Stay the driver"
+    eyebrow: "03 · Technique"
+levelExpectations:
+  mid:
+    - "Fixes the bug and finishes the core feature with tests run"
+  senior:
+    - "Explains complexity and reads large input for clues"
+  staff:
+    - "Compares approaches by input profile and owns every line"
+---
+
+<Section id="format" title="What you walk into" eyebrow="01 · Format">
+
+As of the source article, this replaces one of Meta's two onsite coding rounds. The other is a classic algorithm problem without AI. It lasts 60 minutes, including a few minutes of orientation.
+
+<TradeoffTable
+  headers={["Part", "What to expect"]}
+  rows={[
+    ["Editor", "CoderPad: files, code, assistant and instructions"],
+    ["Assistant", "A choice of models; chat only, no direct edits"],
+    ["Project", "Several files that you did not write"],
+    ["Languages", "Java, C++, C#, Python, Kotlin, TypeScript"]
+  ]}
+/>
+
+Ask your recruiter for the practice environment and use it. Some candidates found the live assistant less helpful than in practice, for example not pointing out bugs. Plan as if it will be.
+
+</Section>
+
+<Section id="phases" title="Three phases" eyebrow="02 · Flow">
+
+<StateFlow
+  title="One problem, three phases"
+  start="read"
+  states={[
+    { id: "read", label: "Read first", at: [0, 1], note: "Skim entry point, data types and tests. Worth it even if nobody suggests it." },
+    { id: "bug", label: "Fix a bug", at: [1, 1], note: "Often small: a wrong condition, a type slip, an off-by-one. Some interviewers disallow AI here." },
+    { id: "build", label: "Build the feature", at: [2, 1], note: "The main part. AI use is expected. Code is substantial." },
+    { id: "scale", label: "Handle big input", at: [3, 1], note: "Harder data files break the simple version.", tone: "compare" }
+  ]}
+  moves={[
+    { from: "read", to: "bug", label: "run tests" },
+    { from: "bug", to: "build", label: "tests pass" },
+    { from: "build", to: "scale", label: "it works" },
+    { from: "scale", to: "build", label: "new method" }
+  ]}
+/>
+
+Candidates report passing without finishing the last phase. Depth and reasoning in the earlier ones count.
+
+The four scored areas are problem solving, code quality, verification and communication.
+
+</Section>
+
+<Section id="drive" title="Stay the driver" eyebrow="03 · Technique">
+
+Invented example: suggest friends from a graph. Say the plan first: "Walk two steps from the user, count mutual friends, skip existing friends, keep the top k." Then ask for one small piece.
+
+<SequencePlayer
+  title="A good exchange"
+  actors={[{ id: "y", label: "You" }, { id: "a", label: "Assistant" }, { id: "i", label: "Interviewer" }]}
+  steps={[
+    { from: "y", to: "i", text: "Plan: count mutuals, then top k", note: "The idea is yours and on record." },
+    { from: "y", to: "a", text: "Write count_mutuals(graph, user)", note: "Name the types and say to exclude the user and current friends." },
+    { from: "a", to: "y", text: "Code, forgets current friends", tone: "bad", note: "Read before pasting." },
+    { from: "y", to: "i", text: "It misses a filter; I'll add it", tone: "active" },
+    { from: "y", to: "y", text: "Run the small test", tone: "done", note: "Then the next piece." }
+  ]}
+/>
+
+Practise [reading unfamiliar code](/learn/ai-coding/fundamentals/codebase-orientation), [checking output](/learn/ai-coding/fundamentals/verification-and-testing) and [narrating](/learn/ai-coding/fundamentals/communication). Good drills: [maze solver](/learn/ai-coding/problem-breakdowns/maze-solver) and [maximize unique chars](/learn/ai-coding/problem-breakdowns/maximize-unique-chars).
+
+<FlipCards cards={[
+  { front: "Algorithms worth knowing cold?", back: "Graph search, backtracking, greedy, tries, basic DP and bitmasks." },
+  { front: "Assistant gives a wrong answer twice?", back: "Stop re-prompting. Write the logic yourself and say why." }
+]} />
+
+</Section>

@@ -132,7 +132,7 @@ const matched = Boolean(rows[0].low_likes && rows[0].high_likes);`}
 
 <Section id="design" title="The whole app" eyebrow="03 · Architecture">
 
-The calls are `PUT /profile`, `GET /stack` and `POST /swipes` with a target id and yes or no. The swiper's identity comes from the login token, never from the body.
+The calls are `PUT /profile`, `GET /stack` (with the phone's current location) and `POST /swipes` with a target id and yes or no. The swiper's identity comes from the login token, never from the body.
 
 <ArchFlow
   title="Swipe and match"
@@ -140,21 +140,24 @@ The calls are `PUT /profile`, `GET /stack` and `POST /swipes` with a target id a
   nodes={[
     { id: "app", kind: "mobile", label: "Phone", sub: "holds a few cards", at: [0, 2], why: "Prefetches the next photos and remembers its latest swipes to filter repeats." },
     { id: "gw", kind: "gateway", label: "Gateway", at: [1.3, 2] },
-    { id: "profile", kind: "service", label: "Stack service", at: [2.7, 0.8], copies: 3, why: "Returns a batch of candidates that fit both people's preferences." },
+    { id: "profile", kind: "service", label: "Profile and stacks", at: [2.7, 0.8], copies: 3, why: "Saves profiles and preferences, and returns a batch of candidates that fit both people's filters." },
+    { id: "builder", kind: "worker", label: "Stack builder", at: [5.6, 1.4], since: 1, why: "Prepares the next stack ahead of time for people likely to return." },
     { id: "swipe", kind: "service", label: "Swipe service", at: [2.7, 3.2], copies: 3, why: "Records the decision and detects the match in one step." },
     { id: "db", kind: "db", label: "Profiles DB", at: [5.6, 0], why: "The source of truth for profiles and preferences." },
     { id: "search", kind: "search", label: "Geo search index", sub: "location, age, gender", at: [4.2, 0.8], since: 1, why: "Answers combined filters quickly. It is updated from the database and may lag a little." },
     { id: "stacks", kind: "cache", label: "Stack cache", sub: "next ~200 ids", at: [4.2, 1.9], since: 1, why: "Built ahead for active users. Expires within an hour or when filters or location change." },
     { id: "pairs", kind: "db", label: "Pair store", sub: "shard by pair key", at: [4.2, 3.2], why: "One record per pair of users, so the match check touches one shard." },
     { id: "log", kind: "stream", label: "Swipe stream", at: [2.7, 4.4], since: 1, why: "Feeds the seen-filters and history storage without slowing the swipe." },
-    { id: "seen", kind: "cache", label: "Seen filters", sub: "per user", at: [5.6, 2.6], since: 1, why: "A compact record of whom each user has already judged." },
+    { id: "seen", kind: "cache", label: "Seen filters", sub: "per user", at: [5.6, 2.6], since: 1, why: "A compact record of whom each user has already judged. If lost, it is rebuilt from swipe history, which takes time." },
     { id: "push", kind: "notify", label: "Push service", at: [1.3, 4.4], why: "Tells the person who is not looking at the screen." }
   ]}
   edges={[
     { from: "app", to: "gw" },
     { from: "gw", to: "profile" },
     { from: "gw", to: "swipe" },
-    { from: "profile", to: "db", until: 0 },
+    { from: "profile", to: "db" },
+    { from: "builder", to: "search", since: 1 },
+    { from: "builder", to: "stacks", since: 1 },
     { from: "db", to: "search", since: 1, dashed: true, label: "changes" },
     { from: "profile", to: "stacks", since: 1 },
     { from: "profile", to: "search", since: 1 },
@@ -170,13 +173,15 @@ The calls are `PUT /profile`, `GET /stack` and `POST /swipes` with a target id a
       { from: "gw", to: "profile", say: "The request reaches a stack server." },
       { from: "profile", to: "stacks", packet: "my next cards", say: "The list was prepared earlier, so this is one lookup." },
       { from: "profile", to: "seen", packet: "drop seen", say: "Anyone judged since the list was built is removed." },
-      { from: "profile", to: "app", packet: "20 profiles", say: "The phone preloads the photos." }
+      { from: "profile", to: "gw", packet: "20 profiles", say: "The batch goes back." },
+      { from: "gw", to: "app", say: "The phone preloads the photos." }
     ] },
     { id: "like", label: "A like that matches", steps: [
       { from: "app", to: "gw", packet: "yes to Bo", say: "Ana swipes right." },
       { from: "gw", to: "swipe", say: "Ana's id is taken from her session." },
       { from: "swipe", to: "pairs", packet: "upsert (ana, bo)", say: "The returned row shows Bo had already said yes." },
-      { from: "swipe", to: "app", packet: "match!", say: "Ana learns at once, in the reply." },
+      { from: "swipe", to: "gw", packet: "match!", say: "The result is part of the reply." },
+      { from: "gw", to: "app", tone: "ok", say: "Ana learns at once." },
       { from: "swipe", to: "push", packet: "tell Bo", tone: "async", say: "Bo gets a notification." },
       { from: "swipe", to: "log", packet: "event", tone: "async", say: "The swipe is also queued for filters and history." }
     ] },
@@ -184,7 +189,10 @@ The calls are `PUT /profile`, `GET /stack` and `POST /swipes` with a target id a
       { from: "app", to: "gw", packet: "GET /stack", say: "A normal request." },
       { from: "gw", to: "profile", say: "The stack server looks for the prepared list." },
       { from: "profile", to: "stacks", packet: "no answer", tone: "fail", down: ["stacks"], say: "The cache is unavailable." },
-      { from: "profile", to: "search", packet: "live query", tone: "slow", down: ["stacks"], say: "It asks the index directly for a small batch. Slower, but the app keeps working. Swiping is unaffected." }
+      { from: "profile", to: "search", packet: "live query", tone: "slow", down: ["stacks"], say: "It asks the index directly for a small batch. Slower, and swiping is unaffected." },
+      { from: "search", to: "profile", packet: "candidates", down: ["stacks"], say: "Seen profiles are still filtered out." },
+      { from: "profile", to: "gw", down: ["stacks"], say: "The batch goes back." },
+      { from: "gw", to: "app", tone: "ok", down: ["stacks"], say: "The app keeps working." }
     ] }
   ]}
 />

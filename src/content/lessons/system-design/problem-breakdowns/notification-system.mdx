@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Only the requirements, headline scale and section headings were public, so the design and deep dives could not be compared."
     - "Daily volume, campaign size and drain rates are our own example values."
 sections:
   - id: "shape"
@@ -78,14 +78,14 @@ The API takes `user_id`, `template`, `priority`, an optional `send_at` and an id
   stages={["It works", "Nothing lost", "Urgent lane"]}
   nodes={[
     { id: "team", kind: "service", label: "Product teams", at: [0, 1] },
-    { id: "api", kind: "service", label: "Send API", at: [1.2, 1], why: "Validates, dedupes by idempotency key and answers quickly." },
+    { id: "api", kind: "service", label: "Send API", at: [1.2, 1], why: "Validates, dedupes by idempotency key, limits each calling team and answers quickly." },
     { id: "db", kind: "db", label: "Messages + outbox", at: [1.2, 0], since: 1, why: "Each request and its outbox entry commit together." },
-    { id: "relay", kind: "worker", label: "Outbox relay", sub: "also send_at", at: [2.6, 0], since: 1, why: "Publishes rows that are due and marks them. Scheduled sends are rows with a later time." },
+    { id: "relay", kind: "worker", label: "Outbox relay", sub: "also send_at", at: [2.6, 0], since: 1, why: "Publishes due rows and marks them. Urgent rows are relayed separately, so millions of campaign rows never sit in front of a login code." },
     { id: "bulk", kind: "queue", label: "Bulk queue", at: [3.8, 0], since: 1, why: "Campaigns pile up here. A long queue is fine." },
     { id: "urgent", kind: "queue", label: "Urgent queue", at: [3.8, 2], since: 2, why: "Codes and security alerts. It should stay nearly empty." },
     { id: "bw", kind: "worker", label: "Bulk senders", at: [5, 0], since: 1, copies: 3, why: "Check preferences, render the template, call the provider within its rate limit." },
     { id: "uw", kind: "worker", label: "Urgent senders", at: [5, 2], since: 2, why: "Spare capacity on purpose. In practice each channel gets its own pool too." },
-    { id: "prefs", kind: "cache", label: "Preferences", sub: "tokens, opt-outs", at: [5, 3.2], why: "A cached copy of each user's settings and device tokens." },
+    { id: "prefs", kind: "cache", label: "Preferences", sub: "tokens, opt-outs", at: [5, 3.2], why: "A cached copy of each user's settings and device tokens. Tokens a provider reports as dead are removed." },
     { id: "direct", kind: "worker", label: "Sender", at: [3.8, 1], until: 0, why: "Called directly by the API. A slow provider makes every caller slow." },
     { id: "prov", kind: "external", label: "Providers", sub: "APNs, FCM, mail, SMS", at: [6.4, 1], why: "They rate limit, fail and time out. You control none of it." }
   ]}

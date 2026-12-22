@@ -92,7 +92,7 @@ A stop is a floor **plus a kind**. Store only floor numbers and the car cannot t
 
 <Section id="sweep" title="How one car moves" eyebrow="03 · First decision">
 
-Serving requests in arrival order makes a car zigzag. Instead it sweeps: keep going while there is work ahead, then turn.
+Serving requests in arrival order makes a car zigzag. Always taking the nearest stop can leave a far floor waiting while new nearby presses keep arriving. Instead it sweeps: keep going while there is work ahead, then turn. This is often called SCAN (strictly LOOK, since it turns at the last request, not the end of the shaft).
 
 <StateFlow
   start="idle"

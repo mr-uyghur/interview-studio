@@ -55,7 +55,7 @@ levelExpectations:
 
 <Section id="problem" title="Where the difficulty hides" eyebrow="01 · Scope">
 
-Users browse problems, submit solutions, get a verdict within a few seconds, and compete in timed contests with a live ranking. The catalogue is tiny: a few thousand problems. Nothing here needs sharding.
+Users browse problems, submit solutions, get a verdict within about 5 seconds, and compete in timed contests with a live ranking. The catalogue is tiny: a few thousand problems. Nothing here needs sharding.
 
 The hard parts are that you **execute untrusted code**, and that a contest sends everyone at once.
 
@@ -90,7 +90,7 @@ The hard parts are that you **execute untrusted code**, and that a contest sends
     { id: "api", kind: "service", label: "Web API", at: [1.3, 1], why: "Lists problems, records submissions, answers status polls." },
     { id: "run", kind: "service", label: "Runner", sub: "one machine", at: [3.9, 1], until: 0, why: "Takes work straight from the API. A burst leaves requests hanging." },
     { id: "queue", kind: "queue", label: "Submission queue", at: [2.6, 2], since: 1, why: "Absorbs spikes. A message is removed only after its verdict is stored." },
-    { id: "box", kind: "worker", label: "Sandbox fleet", sub: "one use each", at: [4, 2], since: 1, copies: 3, why: "Runs one submission in a locked sandbox, then throws the sandbox away." },
+    { id: "box", kind: "worker", label: "Sandbox fleet", sub: "one use each", at: [4, 2], since: 1, copies: 3, why: "A trusted worker starts a locked sandbox for one submission, compares the output outside it, then throws the sandbox away." },
     { id: "db", kind: "db", label: "Main database", sub: "problems, verdicts", at: [2.6, 1], why: "Problems, test file references, submissions and results." },
     { id: "rank", kind: "cache", label: "Ranking", sub: "Redis sorted set", at: [2.6, 0], since: 2, why: "Keeps users ordered by score, so top 50 and my rank are cheap." }
   ]}
@@ -114,11 +114,13 @@ The hard parts are that you **execute untrusted code**, and that a contest sends
       { from: "api", to: "queue", packet: "sub 9812", tone: "async", say: "Only the id travels. The worker reads the rest." },
       { from: "queue", to: "box", packet: "sub 9812", say: "A free worker starts a fresh sandbox and runs the tests." },
       { from: "box", to: "db", packet: "accepted, 84 ms", say: "The trusted side compares output and stores the verdict." },
-      { from: "box", to: "rank", packet: "set score", tone: "async", say: "An accepted contest submission updates the ranking." }
+      { from: "box", to: "rank", packet: "set score", tone: "async", say: "An accepted contest submission updates the ranking." },
+      { from: "user", to: "api", packet: "GET /submissions/9812", say: "Meanwhile the browser has been polling with the id it got back at once." },
+      { from: "api", to: "user", packet: "accepted", say: "The poll that finds a stored verdict returns it." }
     ] },
     { id: "board", label: "Watch the ranking", steps: [
       { from: "user", to: "api", packet: "GET top 50", say: "Browsers ask every few seconds." },
-      { from: "api", to: "rank", packet: "ZREVRANGE", say: "The sorted set returns the top page. The database is not asked to sort anything." },
+      { from: "api", to: "rank", packet: "ZRANGE 0 49 REV", say: "The sorted set returns the top page. The database is not asked to sort anything." },
       { from: "api", to: "user", packet: "ranks", say: "A few seconds of staleness is fine here." }
     ] },
     { id: "crash", label: "A runner is lost", steps: [

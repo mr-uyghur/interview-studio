@@ -55,7 +55,7 @@ levelExpectations:
 area = min(height[i], height[j]) × (j − i)
 ```
 
-Walls in between do not get in the way. Return the largest area.
+Walls in between do not get in the way. Return the largest area. Heights are zero or more, and with fewer than two walls the answer is 0.
 
 Checking every pair is `O(n²)`: five billion pairs for 100,000 walls.
 

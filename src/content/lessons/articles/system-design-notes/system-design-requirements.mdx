@@ -1,0 +1,118 @@
+---
+id: "articles/system-design-notes/system-design-requirements"
+subtitle: "Spend five to seven minutes turning a vague prompt into a short list that decides your architecture."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The five to seven minute budget and the 35 to 40 minute working time are the source article's rule of thumb, as of that article."
+    - "The library lending example and its numbers are invented."
+sections:
+  - id: "clock"
+    title: "Work to a clock"
+    eyebrow: "01 · The first minutes"
+    checkpoint:
+      prompt: "Six minutes in, you still have eight possible features. What now?"
+      options:
+        - "Keep asking until all eight are fully specified"
+        - "Pick the three that carry the problem, say the rest are out of scope and move on"
+        - "Design all eight and see which ones fit"
+        - "Ask the interviewer to write the requirements for you"
+      correctIndex: 1
+      explanation: "Saying what you leave out is evidence of judgment, and it protects the time for design."
+  - id: "sharp"
+    title: "Make them bite"
+    eyebrow: "02 · Non-functional"
+    checkpoint:
+      prompt: "Which non-functional requirement tells you the most?"
+      options:
+        - "The system should be highly available"
+        - "The system should scale well"
+        - "The system should be secure"
+        - "A copy is never lent twice; search may lag by a minute"
+      correctIndex: 3
+      explanation: "It assigns different consistency to different paths, which decides where you need a transaction and where a stale index is fine."
+  - id: "shape"
+    title: "Watch them shape the design"
+    eyebrow: "03 · Payoff"
+levelExpectations:
+  mid:
+    - "Lists core features and a few measurable qualities without prompting"
+  senior:
+    - "Uses the requirements to name the hard part and sets consistency per path"
+  staff:
+    - "Questions whether a requirement is real before designing for it"
+---
+
+<Section id="clock" title="Work to a clock" eyebrow="01 · The first minutes">
+
+Two failures are common. Some people hear "design an ebook lending system" and start drawing. Others ask questions until half the interview is gone.
+
+<Steps items={[
+  { title: "Picture the user", time: "1 min", text: "Who uses it, and what do they see? Include what goes wrong: no copy free, loan expired." },
+  { title: "Choose features", time: "2 min", text: "About three, as \"users can...\" lines. Say what you are leaving out." },
+  { title: "Choose qualities", time: "2 min", text: "Speed, consistency, availability, with numbers where you can." },
+  { title: "Get the scale", time: "1 min", text: "Ask for users and items. Derive requests per second yourself, and only when it matters." },
+  { title: "Confirm and name the hard part", time: "30 s", text: "Read the list back, then say where you expect to spend time." }
+]} />
+
+Ask for facts about the product ("how many members?"), not for your own design's numbers ("how many reads per second?").
+
+<FlipCards
+  title="Turn a wish into a requirement"
+  cards={[
+    { front: "\"Holds should work well.\"", back: "\"When a copy returns, the next person in line is offered it within a minute.\"" },
+    { front: "\"It should be highly available.\"", back: "\"Reading a borrowed book keeps working if the catalogue is down.\"" }
+  ]}
+/>
+
+</Section>
+
+<Section id="sharp" title="Make them bite" eyebrow="02 · Non-functional">
+
+A good requirement rules something out. "Fast" rules out nothing. "Search answers within 200 ms" rules out scanning every book on each request.
+
+<Approaches
+  title="One requirement, three drafts"
+  items={[
+    { name: "It must be consistent", verdict: "breaks", how: "Sounds safe, but says nothing about which data or what goes wrong.", bad: ["Pushes you to pay for strong consistency everywhere"] },
+    { name: "Loans are consistent, the rest is not", verdict: "works", how: "Separates the path that can cause harm from the paths that cannot.", good: ["Lets you cache the catalogue freely"], bad: ["Still no limits"] },
+    { name: "Never over-lend; search may lag 60 s", verdict: "scales", how: "Names the invariant (a rule that must always hold) and the staleness you accept.", good: ["Picks a transaction for loans and an index for search"], pick: "Write yours like this." }
+  ]}
+/>
+
+</Section>
+
+<Section id="shape" title="Watch them shape the design" eyebrow="03 · Payoff">
+
+Each requirement should show up as something on the board. If it changes nothing, drop it. Add the stages one at a time.
+
+<ArchFlow
+  title="Ebook lending"
+  stages={["Borrow a book", "Search in 200 ms", "Survive release day"]}
+  nodes={[
+    { id: "app", kind: "client", label: "Reader app", at: [0, 1] },
+    { id: "api", kind: "service", label: "Lending service", at: [1.5, 1], copies: 2, why: "Borrow and return." },
+    { id: "db", kind: "db", label: "Loans database", sub: "copies counted here", at: [3, 1], why: "The invariant lives here: one transaction checks free copies and records the loan." },
+    { id: "search", kind: "search", label: "Search index", sub: "may lag 60 s", at: [3, 0], since: 1, why: "Exists only because of the latency requirement. The lag is allowed, so it can be fed after the write." },
+    { id: "queue", kind: "queue", label: "Waiting list", at: [3, 2], since: 2, why: "Exists because a famous new title has far more readers than licences." }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "search", since: 1 },
+    { from: "api", to: "queue", since: 2 }
+  ]}
+  flows={[
+    { id: "borrow", label: "Last copy, two readers", steps: [
+      { from: "app", to: "api", packet: "borrow", say: "Two people tap at the same moment." },
+      { from: "api", to: "db", packet: "take 1 if free", say: "The database lets only one succeed." },
+      { from: "api", to: "queue", packet: "join list", tone: "async", say: "The other is queued instead of being told a lie." }
+    ] }
+  ]}
+/>
+
+</Section>

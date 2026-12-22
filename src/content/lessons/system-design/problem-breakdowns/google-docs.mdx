@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Only the functional requirements and section headings were public. Targets, design and deep dives could not be compared."
     - "Connection counts, operation sizes and typing rates are our own assumptions."
 sections:
   - id: "clash"
@@ -152,7 +152,7 @@ Choose OT and send every editor of a document to the **same** collaboration serv
     { id: "crash", label: "The owner crashes", steps: [
       { from: "a", to: "router", packet: "op 58?", say: "Ana sends an edit and hears nothing." },
       { from: "router", to: "collab", packet: "timeout", tone: "fail", down: ["collab"], say: "The server is dead and its sockets drop." },
-      { from: "router", to: "coord", packet: "new owner", tone: "slow", say: "After the lease expires, another server takes the document." },
+      { from: "router", to: "coord", packet: "new owner", tone: "slow", say: "After the lease expires, another server takes over and rebuilds the text from snapshot and log." },
       { from: "a", to: "router", packet: "resend, same op ID", say: "Ana reconnects and resends anything unconfirmed. The ID stops a double insert." }
     ] }
   ]}
@@ -170,7 +170,7 @@ A dropped client catches up like this:
   items={[
     { title: "Reconnect with a delay", text: "Back off with random jitter, so a restarted server is not hit by everyone at once." },
     { title: "Report the last revision", text: "The server sends only the operations after it, or a snapshot if that point is gone." },
-    { title: "Rebase and resend", text: "The client transforms its unconfirmed edits over what it missed, then sends them again with their original IDs." }
+    { title: "Rebase and resend", text: "Its own edits found there, matched by ID, count as confirmed. The rest are transformed over what it missed and sent again." }
   ]}
 />
 
@@ -202,7 +202,7 @@ That growth is why you **compact**: write a snapshot every few thousand operatio
     { front: "When may the server confirm an edit?", back: "After it is durably in the log. Broadcasting first risks showing text that disappears on a crash." },
     { front: "Two inserts at the same position?", back: "Use a fixed tie-break, such as the lower client ID goes first. Every copy must apply the same rule." },
     { front: "100,000 people read one document.", back: "Cap editors at a modest number. Serve viewers from separate fan-out servers that subscribe to the owner, with slightly delayed updates." },
-    { front: "How do you deploy without chaos?", back: "Drain a server: hand its documents over, close sockets gradually, and let clients reconnect." },
+    { front: "How do you deploy without chaos?", back: "Drain a server: hand its documents over, close sockets gradually, and let clients reconnect. Adding a server to the hash ring moves documents the same way." },
     { front: "Why keep the log and snapshots?", back: "The log is the truth and gives history. Snapshots only make loading fast and can be rebuilt." }
   ]}
 />

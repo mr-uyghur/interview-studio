@@ -1,0 +1,128 @@
+---
+id: "articles/system-design-notes/the-system-design-interview-what-is-expected-at-each-level"
+subtitle: "The question stays the same. What rises with level is what is taken for granted, how deep you go and who steers."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The level expectations are one interviewer's view (single source). Companies and interviewers differ, and titles do not map cleanly between them."
+    - "The delivery example and follow-up lines are our own."
+sections:
+  - id: "axes"
+    title: "Three things that move"
+    eyebrow: "01 · The bar"
+    checkpoint:
+      prompt: "A senior candidate explains for three minutes what a load balancer does. What is the problem?"
+      options:
+        - "Load balancers are out of scope in most questions"
+        - "It spends time on knowledge already assumed, so there is less left for depth"
+        - "Senior candidates should never draw one"
+        - "The interviewer wanted the algorithm named first"
+      correctIndex: 1
+      explanation: "At higher levels basics are presumed unless you show a gap. The time is better spent on the hard part."
+  - id: "same"
+    title: "One design, three answers"
+    eyebrow: "02 · Depth"
+  - id: "prepare"
+    title: "Prepare for your level"
+    eyebrow: "03 · Practice"
+    checkpoint:
+      prompt: "You are preparing for staff and already know the standard components. What adds most?"
+      options:
+        - "Memorising more product designs"
+        - "Listing every technology in each category"
+        - "Writing up your own past decisions, why you made them and what you would change"
+        - "Drawing faster"
+      correctIndex: 2
+      explanation: "Depth at that level comes from judgment you can defend, and your own history is where it lives."
+levelExpectations:
+  mid:
+    - "Drives requirements, API, data model and a working high-level design"
+    - "Explains what each box does and why it is there"
+  senior:
+    - "Names the hard part early and goes deep in about two places"
+    - "Points out limits of their own design before being asked"
+  staff:
+    - "Leads most of the conversation and chooses where to spend it"
+    - "Goes deep in several areas, drawing on things they have run"
+---
+
+<Section id="axes" title="Three things that move" eyebrow="01 · The bar">
+
+The interview looks the same at every level: an open problem, a whiteboard, under an hour. The grading changes along three lines.
+
+<TradeoffTable
+  headers={["Signal", "Mid-level", "Senior", "Staff and above"]}
+  rows={[
+    ["Breadth you must show", "Wide: basics may be probed", "Basics assumed", "Fully assumed, judged on how you apply it"],
+    ["Depth", "Solid concepts", "Specific, from experience", "Deep in several areas"],
+    ["Who steers", "You start, interviewer guides later", "You find the hard part and push", "You lead nearly all of it"]
+  ]}
+/>
+
+Breadth does not stop mattering. It stops earning points. Depth means saying why, with details: not "I'd use a key-value store" but which key, which traffic it takes and what breaks first.
+
+</Section>
+
+<Section id="same" title="One design, three answers" eyebrow="02 · Depth">
+
+Take "track a courier on a map". The boxes barely differ between levels. Turn the stages to see what a stronger answer adds, and read each node.
+
+<ArchFlow
+  title="Courier tracking"
+  stages={["Mid: it works", "Senior: the hard part", "Staff: failure and cost"]}
+  nodes={[
+    { id: "courier", kind: "mobile", label: "Courier phone", at: [0, 0], why: "Sends its position every few seconds. A stronger answer asks how often it really needs to." },
+    { id: "eater", kind: "mobile", label: "Customer app", at: [0, 2], why: "Shows the dot moving." },
+    { id: "api", kind: "service", label: "Location service", at: [1.5, 1], copies: 3, why: "Mid-level: stateless, so add copies for load." },
+    { id: "db", kind: "db", label: "Order database", at: [3, 2], why: "Orders and history. Fine for reads and writes that are rare." },
+    { id: "cache", kind: "cache", label: "Latest positions", sub: "in memory, short TTL", at: [3, 0], since: 1, why: "Senior: only the newest point matters, so do not write every ping to disk." },
+    { id: "stream", kind: "stream", label: "Ping stream", at: [4.5, 1], since: 2, why: "Staff: history goes here in batches, so a slow analytics store never slows live tracking." }
+  ]}
+  edges={[
+    { from: "courier", to: "api" },
+    { from: "eater", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "cache", since: 1 },
+    { from: "api", to: "stream", since: 2 }
+  ]}
+  flows={[
+    { id: "ping", label: "A position update", steps: [
+      { from: "courier", to: "api", packet: "lat, lng, time", say: "One small write, repeated by every active courier." },
+      { from: "api", to: "cache", packet: "overwrite", say: "Keep only the newest point." },
+      { from: "api", to: "stream", packet: "append", tone: "async", say: "History is saved later, off the live path." }
+    ] },
+    { id: "lost", label: "Cache node dies", steps: [
+      { from: "courier", to: "api", packet: "next ping", say: "The next ping arrives seconds later." },
+      { from: "api", to: "cache", packet: "new node", tone: "fail", say: "Positions are lost for a moment, then rebuilt by new pings. So durability is not worth paying for here." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="prepare" title="Prepare for your level" eyebrow="03 · Practice">
+
+<Steps items={[
+  { title: "Mid-level: build coverage", text: "Learn the common components and patterns, then design whole systems end to end. Start with [the delivery framework](/learn/system-design/in-a-hurry/delivery)." },
+  { title: "Senior: add depth", text: "Refresh the basics, then study a few technologies closely, such as [Kafka](/learn/system-design/deep-dives/kafka) or [DynamoDB](/learn/system-design/deep-dives/dynamodb). Pick two areas you can defend from your own work." },
+  { title: "Staff: mine your history", text: "Write down past design decisions, the alternatives and what has changed since. Rehearse teaching one of them." }
+]} />
+
+A follow-up shows the gap. Play it.
+
+<SequencePlayer
+  title="The same choice, probed"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "c", label: "Candidate" }]}
+  steps={[
+    { from: "c", to: "i", text: "I'll use NoSQL.", note: "A category, not a decision.", tone: "bad" },
+    { from: "i", to: "c", text: "Why, and keyed on what?" },
+    { from: "c", to: "i", text: "Keyed by courier id.", note: "Better: ties the choice to an access pattern.", tone: "compare" },
+    { from: "c", to: "i", text: "Busy areas are fine, one key each.", note: "Strong: spots the hot-key question before it is asked.", tone: "done" }
+  ]}
+/>
+
+</Section>

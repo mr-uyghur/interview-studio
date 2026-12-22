@@ -58,7 +58,7 @@ Press play. Watch `cart` reuse `car`'s nodes, then watch a query walk down and s
 
 <Section id="choose" title="Trie or hash set?" eyebrow="02 · Choose">
 
-A walk takes `L` steps for a string of length `L`, however many words are stored. A hash set matches that for exact words, so the trie has to earn its memory.
+A walk takes `L` steps for a string of length `L`, however many words are stored, and inserting does too. Memory is at most one node per letter inserted. A hash set matches that for exact words, so the trie has to earn its memory.
 
 <TradeoffTable
   headers={["Question", "Trie", "Hash set", "Sorted array"]}
@@ -80,7 +80,8 @@ Reach for a trie when you extend a string **one character at a time** and want t
   items={[
     { icon: "check", title: "A path is not a word", text: "Mark where words end. Without the mark, every prefix looks stored." },
     { icon: "layers", title: "Children: map or array", text: "A map holds only letters that occur. A 26-slot array indexes faster and wastes space on sparse nodes." },
-    { icon: "target", title: "Put answers in the nodes", text: "A count, a best score or a top-3 list, updated on insert, saves a subtree walk on every query." }
+    { icon: "target", title: "Put answers in the nodes", text: "A count, a best score or a top-3 list, updated on insert, saves a subtree walk on every query." },
+    { icon: "refresh", title: "Deleting a word", text: "Clear its end mark, then prune upward any node with no children and no mark. Also lower any counters on the path. A missing word changes nothing." }
   ]}
 />
 

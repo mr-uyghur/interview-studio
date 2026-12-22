@@ -55,7 +55,7 @@ levelExpectations:
 
 <Section id="math" title="One comment, a million copies" eyebrow="01 · Shape of the load">
 
-Viewers post comments, see new ones within a second or two, and can scroll back. Writing comments is easy. Copying each one to every viewer is the problem.
+Viewers post comments, see new ones almost at once (a few hundred milliseconds is a good target), and can scroll back. Writing comments is easy. Copying each one to every viewer is the problem.
 
 <Estimator
   title="Deliveries for one popular stream"
@@ -150,11 +150,19 @@ A **real-time server** holds viewers' connections and a map from video to the co
   ]}
 />
 
+<FollowUps
+  items={[
+    { question: "Millions of videos. A channel for each?", signal: "Cheap in a lightweight relay, not as Kafka topics. You can hash videos onto a fixed set of channels, but then servers receive traffic they discard, so route viewers of a video together." },
+    { question: "Is there an alternative to pub/sub?", signal: "A dispatcher keeps a map of which servers hold viewers of each video and sends each comment to them. You get routing control, and must keep that map correct as viewers move." },
+    { question: "One video has tens of millions of viewers. Still push?", signal: "Consider pull: write the latest comments to a small file each second, cache it on a CDN and let clients poll it. Delay grows to a second or two. Show the author their own comment at once, and switch modes with a gap between thresholds so it does not flap." }
+  ]}
+/>
+
 </Section>
 
 <Section id="catchup" title="Arriving late, dropping out" eyebrow="04 · History">
 
-A newcomer should not see an empty box. Load the latest 50, then scroll with `GET /videos/{id}/comments?before={comment_id}&limit=50`.
+A newcomer should not see an empty box. Load the latest 50, then scroll with `GET /videos/{id}/comments?before={comment_id}&limit=50`. After a dropped connection, replay from the last ID seen, but cap it at a few minutes and offer "jump to live" for longer gaps.
 
 Basic pub/sub such as Redis Pub/Sub does not store messages: whoever is not listening misses them. The stored comments close that hole.
 

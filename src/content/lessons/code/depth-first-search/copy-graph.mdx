@@ -29,7 +29,7 @@ sections:
     title: "Follow-ups"
     eyebrow: "03 · Interview"
     checkpoint:
-      prompt: "Why is the map keyed by the original node object and not only useful for marking visits?"
+      prompt: "Why keep a map from original to twin, not just a set of visited originals?"
       options:
         - "Objects are faster to hash than numbers"
         - "It keeps the neighbour lists sorted"
@@ -50,7 +50,7 @@ levelExpectations:
 
 <Section id="goal" title="A copy that shares nothing" eyebrow="01 · Understand">
 
-You are given one node of a connected, undirected graph. Each node has a `val` and a list of `neighbors`. Return the matching node of a **deep copy**: all new objects, linked the same way.
+You are given one node of a connected, undirected graph. Each node has a `val` and a list of `neighbors`. Return the matching node of a **deep copy**: all new objects, linked the same way. If there is no node, return none.
 
 A shallow copy gets this wrong in a quiet way. The new node's list still points at old nodes, so editing the "copy" edits the original.
 
@@ -79,6 +79,10 @@ Watch the copy's arrows: each one appears as a call returns. Every link ends up 
 
 <FollowUps
   items={[
+    {
+      question: "Return a dictionary of value to neighbour values instead of new nodes.",
+      signal: "Same DFS with no twins. The dictionary is also the visited set: return if the value is already a key, else write its neighbour values, then recurse. Needs unique values. Output is O(v + e)."
+    },
     {
       question: "Could you key the map by `val` instead?",
       signal: "Only if values are promised to be unique. Keying by the node itself is correct either way.",

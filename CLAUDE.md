@@ -89,7 +89,7 @@ Largest files, worth grepping instead of reading whole: `curriculum.json` (~10k 
 
 - **Module id** is `<track>/<section>/<slug>`, e.g. `code/two-pointers/3-sum`. The same string keys the MDX path, the
   frontmatter `id`, the coding spec, playbook references and DB rows. Renaming one orphans saved user data.
-- **Status**: 280 modules in 8 tracks, all with finished lessons; `PROGRESS.md` has the table. A module without an MDX
+- **Status**: 317 modules in 9 tracks, all with finished lessons; `PROGRESS.md` has the table. A module without an MDX
   file would be `indexed` and render `PlannedModuleView` from its outline.
 - **Guide / lens**: 23 playbooks across 7 companies, with slugs like `google/l4`. The active one is a user preference;
   it sets the default level bar and highlights modules. A module's `companyTags` are derived from the playbooks'
@@ -136,7 +136,7 @@ Enforced by tests:
 - Lessons: section ids, word limits, required visuals, checkpoints and provenance (`content/__tests__/lessons.test.tsx`).
 - Specs: both solutions pass their tests, highlighted lines exist, animations end with the right answer
   (`content/__tests__/specs.test.ts`).
-- Counts are hard-coded: 280 modules, 23 guides, 6 practice surfaces. 
+- Counts are hard-coded: 317 modules, 23 guides, 6 practice surfaces.
   Intentional changes need those tests updated; the guide count is also checked in the generator.
 
 Conventions:

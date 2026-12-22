@@ -146,7 +146,7 @@ const spec: CodingSpec = {
     { id: 'tail', name: 'Triangle with a tail', inputDisplay: '[[2,3],[1,3],[1,2,4],[3]]', args: [[[2, 3], [1, 3], [1, 2, 4], [3]]], expected: [[2, 3], [1, 3], [1, 2, 4], [3]] },
     { id: 'full', name: 'Everyone linked', inputDisplay: '[[2,3,4],[1,3,4],[1,2,4],[1,2,3]]', args: [[[2, 3, 4], [1, 3, 4], [1, 2, 4], [1, 2, 3]]], expected: [[2, 3, 4], [1, 3, 4], [1, 2, 4], [1, 2, 3]] },
   ],
-  complexity: { bruteForce: 'O(v² + e) time (list lookup per node), O(v + e) space', optimal: 'O(v + e) time, O(v) extra space' },
+  complexity: { bruteForce: 'O(v·e) time (twins found by scanning a list), O(v + e) space', optimal: 'O(v + e) time, O(v) extra space' },
   trace,
 };
 

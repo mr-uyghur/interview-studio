@@ -98,20 +98,23 @@ An **API gateway** is a reverse proxy that takes all of that to one place. Clien
       { from: "app", to: "lb", packet: "GET /orders/81", say: "An encrypted request with a signed token." },
       { from: "lb", to: "gw", say: "The gateway checks the shape and size, then the token's signature and expiry. No database call is needed for that." },
       { from: "gw", to: "rl", packet: "count user 7", say: "Under the limit, so it continues." },
-      { from: "gw", to: "orders", packet: "user = 7", say: "The path picks the service. The gateway strips any identity header the client sent and adds its own." },
+      { from: "gw", to: "orders", packet: "user = 7", say: "The path picks the service, and the gateway picks one healthy copy of it. It strips any identity header the client sent and adds its own." },
       { from: "orders", to: "gw", packet: "order 81", say: "The service confirms that order 81 belongs to user 7." },
-      { from: "gw", to: "app", packet: "200", say: "The gateway logs the status and timing and returns the reply." }
+      { from: "gw", to: "lb", packet: "200", say: "The gateway logs the status and timing and can reshape the reply, for example gRPC back to JSON." },
+      { from: "lb", to: "app", packet: "200", say: "The reply goes back the way the request came." }
     ] },
     { id: "reject", label: "Turned away early", steps: [
       { from: "app", to: "lb", packet: "POST /payments", say: "This token expired an hour ago." },
       { from: "lb", to: "gw", say: "The gateway checks it." },
-      { from: "gw", to: "app", packet: "401", tone: "fail", say: "Refused at the door. The payment service never sees it. Over the rate limit would be a 429." }
+      { from: "gw", to: "lb", packet: "401", tone: "fail", say: "Refused at the door. The payment service never sees it. Over the rate limit would be a 429." },
+      { from: "lb", to: "app", packet: "401", tone: "fail", say: "The phone must get a new token and try again." }
     ] },
     { id: "slow", label: "Payments are down", steps: [
       { from: "app", to: "lb", packet: "POST /payments", down: ["pay"], say: "The payment service has stopped answering." },
       { from: "lb", to: "gw", down: ["pay"], say: "The gateway accepts the request as usual." },
       { from: "gw", to: "pay", packet: "wait 2 s", tone: "slow", down: ["pay"], say: "A timeout bounds the wait. Without it, stuck requests pile up and use every connection." },
-      { from: "gw", to: "app", packet: "503", tone: "fail", down: ["pay"], say: "Fail fast and say so." },
+      { from: "gw", to: "lb", packet: "503", tone: "fail", down: ["pay"], say: "Fail fast and say so." },
+      { from: "lb", to: "app", packet: "503", tone: "fail", down: ["pay"], say: "The app can show a clear message instead of a spinner." },
       { from: "gw", to: "orders", packet: "other traffic", down: ["pay"], say: "Orders still work, because payments can use only its own capped share of connections." }
     ] }
   ]}
@@ -155,6 +158,8 @@ The gateway is also on every request path. Run several copies across zones, and 
     ["Service mesh", "Secure and observe service-to-service calls", "Many services call each other"]
   ]}
 />
+
+Common choices are a managed one (AWS API Gateway, Azure API Management, Google Apigee) or a self-run one (Kong, Tyk). Managed is less work, usually at a higher price per request.
 
 With one service behind it, a gateway adds a hop and another thing to operate. A load balancer or your web framework covers it.
 

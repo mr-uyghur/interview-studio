@@ -49,7 +49,7 @@ levelExpectations:
 
 <Section id="rules" title="The rules" eyebrow="01 · Understand">
 
-Cards lie face up in a row, each worth some points. You must take exactly `k` of them, one at a time, and each must come from the **left end or the right end** of what remains. Return the highest total you can collect.
+Cards lie face up in a row, each worth some points. You must take exactly `k` of them, one at a time, and each must come from the **left end or the right end** of what remains. Return the highest total you can collect. `k` is at least 1 and at most the number of cards.
 
 Every turn has two choices, so a plain search tries `2^k` move sequences. Most of them end with the same hand.
 

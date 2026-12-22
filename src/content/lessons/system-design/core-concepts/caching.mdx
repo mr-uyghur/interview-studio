@@ -99,7 +99,7 @@ A request can be answered before it ever reaches your database. Each layer is fa
   stages={["Database only", "Shared cache", "Edge and local copies"]}
   nodes={[
     { id: "user", kind: "client", label: "Browser", sub: "HTTP cache", at: [0, 1], why: "Obeys your Cache-Control headers. You cannot reach in and delete what it holds." },
-    { id: "cdn", kind: "cdn", label: "CDN", sub: "images, pages", at: [1.4, 0], since: 2, why: "Serves public content from a location near the user. Purging takes an extra step." },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "images, pages", at: [1.4, 0], since: 2, why: "Serves public content from a location near the user. The biggest win is large static files such as images and video. Purging takes an extra step." },
     { id: "app", kind: "service", label: "App servers", sub: "small local copy", at: [2.7, 1], copies: 3, why: "A tiny in-process cache avoids even the network hop. Each server has its own copy, so keep lifetimes very short." },
     { id: "redis", kind: "cache", label: "Redis", sub: "shared by all", at: [4.1, 0], since: 1, why: "One copy that every app server sees. This is the cache people usually mean." },
     { id: "db", kind: "db", label: "Database", sub: "source of truth", at: [5.4, 1], why: "Everything else can be thrown away and rebuilt from here." }
@@ -117,7 +117,9 @@ A request can be answered before it ever reaches your database. Each layer is fa
       { from: "cdn", to: "app", packet: "miss", tone: "slow", say: "So it asks the origin." },
       { from: "app", to: "redis", packet: "item:42?", say: "The app checks its own memory, then Redis." },
       { from: "app", to: "db", packet: "SELECT", tone: "slow", say: "Nobody has it. Only now does the database work." },
-      { from: "app", to: "redis", packet: "SET, TTL 300 s", tone: "async", say: "The result is kept for the next reader." }
+      { from: "app", to: "redis", packet: "SET, TTL 300 s", tone: "async", say: "The result is kept for the next reader." },
+      { from: "app", to: "cdn", packet: "200, cacheable", say: "The page goes back with headers that let the edge keep a copy." },
+      { from: "cdn", to: "user", packet: "200", say: "The first visitor gets it. The edge now holds it too." }
     ] },
     { id: "hit", label: "Later read", steps: [
       { from: "user", to: "cdn", packet: "GET /items/42", say: "Another visitor nearby asks for the same page." },
@@ -164,7 +166,7 @@ It is rare, because a read is usually quicker than a write. A TTL bounds the dam
   rows={[
     ["Cache-aside", "App writes DB, deletes key", "Simple, caches only what is read", "First read is slow, small stale window"],
     ["Read-through", "Same, but the cache loads misses", "Load logic in one place", "Needs a cache layer that can load"],
-    ["Write-through", "Cache layer writes DB before replying", "Cache is warm after writes", "Slower writes, both can disagree on failure"],
+    ["Write-through", "Cache layer writes DB before replying", "Cache is warm after writes", "Slower writes, caches unread data, can disagree on failure"],
     ["Write-behind", "Cache replies, saves to DB later", "Very fast, batches writes", "A cache crash loses acknowledged writes"]
   ]}
 />

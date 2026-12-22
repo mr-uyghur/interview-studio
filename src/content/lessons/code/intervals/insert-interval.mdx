@@ -16,14 +16,14 @@ sections:
     title: "Before, touching, after"
     eyebrow: "02 · Idea"
     checkpoint:
-      prompt: "In the absorbing loop, why test `intervals[i][0] <= end` using the grown end rather than the original one?"
+      prompt: "The newcomer [7, 9] absorbs [5, 12], so its end grows to 12. Can this pull in a later old interval that starts after 9?"
       options:
-        - "The original end is lost after sorting"
-        - "Because the original intervals overlap each other"
-        - "It only changes the running time"
-        - "An absorbed interval can stretch far enough to reach the next one"
+        - "Yes, any that starts soon after 12"
+        - "Yes, if it is longer than [5, 12]"
+        - "Only when the list is very long"
+        - "No, old intervals are disjoint, so it starts after 12"
       correctIndex: 3
-      explanation: "Inserting [7, 9] into [5, 12], [11, 14] must merge all three, though [11, 14] does not touch [7, 9]."
+      explanation: "The old intervals never overlap or touch each other. The one after [5, 12] starts past 12, so only the newcomer's own end decides how far the run goes."
   - id: "traps"
     title: "Where people slip"
     eyebrow: "03 · Interview"

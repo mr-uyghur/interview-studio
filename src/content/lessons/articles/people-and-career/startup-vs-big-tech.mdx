@@ -1,0 +1,120 @@
+---
+id: "articles/people-and-career/startup-vs-big-tech"
+subtitle: "Compare what you can count on, what you might win, and what you will learn."
+readingMinutes: 5
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Dated, single source: early startups usually paying a lower base, and options often expiring soon after you leave. Terms vary widely, so read your own grant."
+    - "All calculator defaults are invented. This is not financial or tax advice, and it ignores tax."
+sections:
+  - id: "money"
+    title: "Price the lottery ticket"
+    eyebrow: "01 · Money"
+    checkpoint:
+      prompt: "Investors are owed $100M before anyone else and the company sells for $80M. What does your 1% of common stock likely get?"
+      options:
+        - "$800,000"
+        - "$200,000"
+        - "$1,000,000"
+        - "Nothing"
+      correctIndex: 3
+      explanation: "Liquidation preferences are paid first. If they exceed the sale price, common shares can get zero."
+  - id: "growth"
+    title: "What you learn"
+    eyebrow: "02 · Growth"
+  - id: "ask"
+    title: "Ask before you sign"
+    eyebrow: "03 · Diligence"
+    checkpoint:
+      prompt: "A startup will not say how many months of money it has left. What should you conclude?"
+      options:
+        - "All startups keep this secret, so ignore it"
+        - "Treat it as a serious warning"
+        - "It proves the company is profitable"
+        - "Ask only after your first year"
+      correctIndex: 1
+      explanation: "You are investing your time. A healthy company can usually say how long it can last."
+  - id: "decide"
+    title: "Decide in a week"
+    eyebrow: "04 · Choose"
+levelExpectations:
+  mid:
+    - "Can say which skill the next job should teach"
+  senior:
+    - "Weighs team, manager and company health, not only the offer total"
+  staff:
+    - "Judges where their scope and influence would be larger, and what they can afford to lose"
+---
+
+<Section id="money" title="Price the lottery ticket" eyebrow="01 · Money">
+
+Big Tech pay is mostly predictable: salary, bonus, and stock you can sell once it vests. An early startup usually pays a lower base and adds options. Those are a chance of money. Three things shrink it: most startups fail, later funding **dilutes** your share, and **liquidation preferences** pay investors first. Options can also cost cash to buy, often within a short window after you leave.
+
+<Estimator
+  title="What is the equity worth per year?"
+  caption="Invented numbers. Move the chance of a sale and watch the answer."
+  inputs={[
+    { id: "stake", label: "Your share today (%)", min: 0.05, max: 2, value: 0.8, step: 0.05 },
+    { id: "exit", label: "Sale price ($ millions)", min: 0, max: 1000, value: 200, step: 10 },
+    { id: "prefs", label: "Investors paid first ($ millions)", min: 0, max: 300, value: 60, step: 10 },
+    { id: "dil", label: "Later dilution (%)", min: 0, max: 80, value: 50, step: 5 },
+    { id: "cost", label: "Cost to exercise", min: 0, max: 100000, value: 20000, step: 5000, unit: "$" },
+    { id: "p", label: "Chance of that sale (%)", min: 0, max: 100, value: 10, step: 1 }
+  ]}
+  outputs={[
+    { id: "pay", label: "Your payout if it happens", formula: "max(exit - prefs, 0) * 1000000 * stake / 100 * (1 - dil / 100)", unit: "$" },
+    { id: "yr", label: "Expected gain per year over 4 years", formula: "max(pay - cost, 0) * p / 100 / 4", unit: "$", note: "Assumes you only exercise if it pays" }
+  ]}
+/>
+
+The test: set equity to zero. Can you live well on the rest? If not, you are betting money you need.
+
+</Section>
+
+<Section id="growth" title="What you learn" eyebrow="02 · Growth">
+
+Over a few years, the team and the manager often matter more than the logo. Early on, favour the job that stretches you fastest.
+
+<TradeoffTable
+  headers={["", "Early startup", "Big Tech"]}
+  rows={[
+    ["Range", "Wide: deploys, data, customers", "Narrower, deeper"],
+    ["Scale and tooling", "Often thin", "Mature, very large"],
+    ["Your visible effect", "High", "Easy to lose in the machine"],
+    ["Mentoring", "Close to founders, little structure", "Formal, but varies by team"],
+    ["If it goes wrong", "Company may close", "Layoffs and cancelled projects still happen"]
+  ]}
+/>
+
+</Section>
+
+<Section id="ask" title="Ask before you sign" eyebrow="03 · Diligence">
+
+Headline funding and valuation say little. Ask for the working facts.
+
+<FlipCards
+  title="What to ask, and why"
+  cards={[
+    { front: "Startup: revenue, churn and months of money left?", back: "Shows whether customers stay and how soon the next raise is needed." },
+    { front: "Startup: what if the next round does not happen?", back: "Tests whether there is a plan beyond hope." },
+    { front: "Big Tech: what did the team ship lately?", back: "Shows pace, and how decisions get made." },
+    { front: "Big Tech: why is this role open?", back: "A vague answer or high turnover is a warning." }
+  ]}
+/>
+
+</Section>
+
+<Section id="decide" title="Decide in a week" eyebrow="04 · Choose">
+
+<Steps items={[
+  { title: "Write where you want to be", text: "Skills, people and savings, two jobs from now." },
+  { title: "Pick two priorities", text: "For example learning speed and stable income. You cannot max every factor." },
+  { title: "Score both offers", text: "Weight each factor by importance. Let a surprising total make you ask why." },
+  { title: "Commit", text: "After a week of asking and thinking, choose and give it full effort.", time: "1 week" }
+]} />
+
+</Section>

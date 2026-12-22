@@ -123,6 +123,7 @@ In the animation, watch a long pause earn more than the bucket can hold.
   items={[
     { question: "Requests come from many threads.", signal: "Refill and spend must be one step: a lock per key, plus a safe way to create a missing limiter.", redFlag: "A thread-safe map alone. Two threads can still both spend the last token." },
     { question: "Millions of clients, most seen once.", signal: "Evict idle keys. A bucket idle long enough to be full is identical to a new one, so dropping it changes nothing." },
+    { question: "Rules change while the service runs.", signal: "Build a new rule table and swap the reference in one step. Say whether existing keys keep their old state or start fresh, and remember a fresh bucket is a full one." },
     { question: "Add a sliding window counter.", signal: "A new class with `check`, one entry in the table. `allow` does not change." },
     { question: "Now run on twenty servers.", signal: "Shared store with an atomic script, or a local share per server if roughly right is fine." }
   ]}

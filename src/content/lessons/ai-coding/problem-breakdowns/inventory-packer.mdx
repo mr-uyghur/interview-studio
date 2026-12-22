@@ -126,7 +126,7 @@ Sorting does not guarantee the best answer. The second preset in the trace holds
 
 <FollowUps
   items={[
-    { question: "Items now arrive on a conveyor, one by one. What changes?", signal: "No sorting. Use first fit or best fit, and accept a weaker result. A small buffer that releases large items first helps.", redFlag: "Keeps the sort and waits for all items." },
+    { question: "Items now arrive on a conveyor, one by one. What changes?", signal: "No sorting. Use first fit, or best fit (the tightest bin with room), and accept a weaker result. A small buffer that releases large items first helps.", redFlag: "Keeps the sort and waits for all items." },
     { question: "Bins come in several sizes with different prices. Still first fit?", signal: "The goal is now cost. Pick the bin type per opening by cost per useful share, and compare against a bound or an exact solver on small cases." }
   ]}
 />

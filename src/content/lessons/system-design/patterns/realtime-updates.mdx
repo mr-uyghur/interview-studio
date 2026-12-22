@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Recovery, ordering and fan-out material is our own."
+    - "Only the free preview of the source page was readable: the problem and networking basics. Protocols, routing, recovery and fan-out are our own."
     - "Connection counts per server and traffic numbers are rough estimates that depend on hardware."
 sections:
   - id: "two-hops"
@@ -133,7 +133,7 @@ With many connection servers, the one that receives Kai's message is rarely the 
       { from: "a", to: "db", packet: "save #43", down: ["b"], say: "Saving does not depend on Noor." },
       { from: "a", to: "bus", packet: "to: Noor", tone: "fail", down: ["b"], say: "Nobody is subscribed, so pub/sub drops it." },
       { from: "noor", to: "a", packet: "after #42?", down: ["b"], say: "Noor reconnects to another server, after a short random delay." },
-      { from: "a", to: "db", packet: "read > 42", down: ["b"], say: "The server fetches what she missed." },
+      { from: "a", to: "db", packet: "read > 42", down: ["b"], say: "A subscribes to her topic first, then fetches what she missed, so nothing slips between." },
       { from: "a", to: "noor", packet: "#43", tone: "ok", down: ["b"], say: "Nothing is lost." }
     ] }
   ]}
@@ -142,6 +142,7 @@ With many connection servers, the one that receives Kai's message is rarely the 
 <TradeoffTable
   headers={["Routing", "How an event finds the user", "Watch out"]}
   rows={[
+    ["Clients poll", "No routing: each request reads new rows from the database", "Delay up to one interval; heavy read load"],
     ["Pub/sub", "Servers subscribe for their own users", "Extra hop; absent subscribers miss it"],
     ["Consistent hashing", "A hash of the user or document picks the server", "Adding servers moves connections; needs a shared ring"],
     ["Registry", "A table records user → server", "Entries go stale when a server dies; expire them"]
@@ -149,6 +150,8 @@ With many connection servers, the one that receives Kai's message is rarely the 
 />
 
 Hashing suits servers that hold heavy per-item state, such as an open document.
+
+Check the load balancer too. Long connections need a layer 4 balancer (it forwards TCP) or a layer 7 one (it reads HTTP) set up for WebSocket upgrades, streaming and long idle timeouts. Spread new connections to the server with the fewest.
 
 </Section>
 

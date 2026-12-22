@@ -1,63 +1,137 @@
-import type { GuidePlaybook } from '../types';
+import type { GuidePlaybook, LoopStage } from '../types';
 import { buildCompanyGuide, type CompanyBase, type LevelDelta } from './helpers';
 
 const ANTHROPIC_BASE: CompanyBase = {
   company: 'Anthropic',
-  asOf: '2026-11',
-  calibrationStatus: 'verified',
-  sources: [
-    'https://www.hellointerview.com/guides/anthropic',
-    'https://www.anthropic.com/careers',
-    'https://www.anthropic.com/responsible-scaling-policy',
-  ],
+  asOf: '2026-12',
+  calibrationStatus: 'general',
+  sources: ['https://www.hellointerview.com/guides/anthropic'],
   behavioralRubric: {
-    framework: 'Mission, AI Safety & Culture Evaluation (Highest Signal Filter)',
+    framework: 'Culture interview: the company mission, AI safety and how you reason about hard choices',
     keySignals: [
-      'Authentic, nuanced reasoning on AI safety, Responsible Scaling Policy (RSP), and transformative AI risks',
-      'Intellectual honesty: readily updates beliefs when presented with new evidence or counterarguments',
-      'Collaborative low-ego rigor: debates hard ethical/technical tradeoffs respectfully without posturing',
-      'High agency & craftsmanship: cares deeply about correctness, observability, and safe deployment',
+      'Your own, considered view on AI safety, including what you doubt or disagree with',
+      'Willingness to change your mind, with a real example',
+      'Honesty about what a values-based choice cost you',
+      'Working well with people who disagree with you',
     ],
   },
   trackVariants: [
     {
-      name: 'Non-LeetCode Practical & Concurrency Coding',
+      name: 'AI tools are off by default',
       description:
-        'Anthropic deliberately replaces trick algorithmic puzzles with multi-part, production-style coding (in-memory DBs, web crawlers, data pipelines, thread-safe concurrency) and select Claude Code / AI-assisted sessions.',
+        'Do not use AI in assessments or live interviews unless the instructions allow it. Using AI to prepare is encouraged.',
     },
     {
-      name: 'Aggressive Leveling Calibration (~L+1 vs FAANG)',
+      name: 'Loops differ by team',
       description:
-        'Anthropic levels run roughly one band higher in scope expectations than traditional Big Tech; Senior/Staff loops demand genuine architectural ownership.',
+        'Infrastructure roles lean toward concurrency (many tasks running at once) and capacity. Product roles lean toward APIs, data models and user flows.',
     },
   ],
   sharedModules: [
     {
-      moduleId: 'ai-coding/overview/introduction',
+      moduleId: 'behavioral/course/answering-ai-questions',
       tier: 'must-know',
-      whyAsked: 'Explains non-LeetCode practical multi-file and AI-assisted coding expectations.',
-    },
-    {
-      moduleId: 'ai-coding/fundamentals/verification-and-testing',
-      tier: 'must-know',
-      whyAsked: 'Anthropic coding rounds grade passing real test suites and edge-case rigor.',
-    },
-    {
-      moduleId: 'low-level-design/concurrency/correctness',
-      tier: 'must-know',
-      whyAsked: 'Concurrency, race conditions, and async task coordination are central Anthropic coding filters.',
+      whyAsked: 'Helps you form honest answers about AI for the Culture interview.',
     },
     {
       moduleId: 'system-design/in-a-hurry/delivery',
       tier: 'must-know',
-      whyAsked: 'Anthropic SD rounds often run in shared docs requiring candidate-driven structure.',
-    },
-    {
-      moduleId: 'behavioral/course/answering-ai-questions',
-      tier: 'must-know',
-      whyAsked: 'Directly prepares for Anthropic’s Culture & AI Safety alignment evaluation.',
+      whyAsked: 'Design rounds expect you to set the structure, sometimes in a shared document.',
     },
   ],
+};
+
+const ASSESSMENT_STAGE: LoopStage = {
+  name: 'Online assessment',
+  roundType: 'coding',
+  durationMin: 90,
+  count: '1 when required, before or after the recruiter call',
+  format:
+    'A timed CodeSignal project, often in four levels that build on each other, such as an in-memory database. Tests for a level must pass before the next opens. Some versions differ.',
+  gradingSignals: [
+    'Get each level passing quickly',
+    'Code you can extend without breaking earlier behavior',
+  ],
+  redFlags: ['Polishing level 1 while later levels wait'],
+};
+
+const CODING_STAGE: LoopStage = {
+  name: 'Practical coding',
+  roundType: 'coding',
+  durationMin: 60,
+  count: 'A live screen plus onsite coding',
+  format:
+    'Build or change a working component while running your code, for example a web crawler you then make concurrent, or a duplicate file finder.',
+  gradingSignals: [
+    'Working, tested code that handles new requirements',
+    'Correct handling of shared data when tasks run in parallel',
+  ],
+  redFlags: [
+    'Two workers doing the same job or corrupting shared data',
+    'Running out of time with nothing that runs',
+  ],
+};
+
+const DESIGN_STAGE: LoopStage = {
+  name: 'System design',
+  roundType: 'system-design',
+  durationMin: 60,
+  count: '1 round',
+  format:
+    'Reported prompts include chat, sending large model files to many machines and grouping model requests into batches. Some candidates review an existing design instead.',
+  gradingSignals: [
+    'Clear requirements, APIs and data model',
+    'Explain how it handles the load and a real failure',
+  ],
+  redFlags: [
+    'Diving into one part before the whole design exists',
+    'Components you cannot explain',
+  ],
+};
+
+const CULTURE_STAGE: LoopStage = {
+  name: 'Culture interview',
+  roundType: 'behavioral',
+  durationMin: 60,
+  count: '1 round, separate from the manager interview',
+  format:
+    'A conversation about safety, effects on society and moral trade-offs in your own work. Candidates say it rejects many technically strong people.',
+  gradingSignals: [
+    'You give real opinions and defend or revise them',
+    'Concrete examples from your own life',
+  ],
+  redFlags: [
+    'Saying what you think they want to hear',
+    'Rehearsed lines with no personal view',
+  ],
+};
+
+const MANAGER_CHAT_STAGE: LoopStage = {
+  name: 'Hiring manager',
+  roundType: 'behavioral',
+  durationMin: 60,
+  count: '1 round',
+  format:
+    'Past projects, disagreement, ownership, unclear work and mistakes, with technical follow-ups.',
+  gradingSignals: [
+    'What you decided, kept separate from what the team did',
+    'What you changed after something failed',
+  ],
+  redFlags: ['Unable to go into detail on your own project'],
+};
+
+const PROJECT_STAGE: LoopStage = {
+  name: 'Project deep dive',
+  roundType: 'project-deep-dive',
+  durationMin: 60,
+  count: '1 round (length not confirmed; ask about slides)',
+  format:
+    'You present a system you built, then answer detailed questions on decisions, rollout and results.',
+  gradingSignals: [
+    'You know the real numbers for scale, reliability and cost',
+    'You worked across teams and can say how',
+  ],
+  redFlags: ['Your own decisions are unclear'],
 };
 
 const ANTHROPIC_DELTAS: LevelDelta[] = [
@@ -66,94 +140,61 @@ const ANTHROPIC_DELTAS: LevelDelta[] = [
     level: 'Overview & Hiring Philosophy',
     defaultLevelBar: 'senior',
     summary:
-      'Anthropic’s engineering loop centers on practical production coding, concurrency, collaborative document-style System Design, and a make-or-break Culture & AI Safety interview.',
+      'Engineers typically face practical coding, system design, a hiring manager conversation and a separate Culture interview about the mission. Details differ by role and team. No internships.',
     roundFocus: [
-      'Practical Multi-Part & Concurrency Coding (No Trick LeetCode)',
-      'Collaborative System Design / Design Doc Critique',
-      'AI Safety & Culture Interview (Top Filter)',
-      'Project Deep Dive (Senior+)',
+      'Practical coding',
+      'System design',
+      'Culture interview',
+      'Past project discussion',
     ],
-    priorityTracks: ['ai-coding', 'system-design', 'low-level-design', 'behavioral'],
+    priorityTracks: ['code', 'system-design', 'low-level-design', 'behavioral'],
     loopStages: [
-      {
-        name: 'CodeSignal / Practical Coding Screen',
-        roundType: 'ai-coding',
-        durationMin: 60,
-        count: '1–2 pre-onsite stages',
-        format:
-          'Multi-part progressive implementation (e.g., in-memory KV/DB with TTLs, file/stream processing, or concurrent web crawler) running real unit tests.',
-        gradingSignals: [
-          'Clean modular abstractions that extend gracefully across Parts 1 -> 4',
-          'Defensive edge-case handling and passing test suites under time pressure',
-        ],
-        redFlags: [
-          'Brittle monolithic functions that collapse when Part 3 adds TTLs or transactions',
-        ],
-      },
-      {
-        name: 'Concurrency & Production Coding Onsite',
-        roundType: 'coding',
-        durationMin: 60,
-        count: '1–2 rounds',
-        format:
-          'Hands-on coding testing multi-threading/async locks, throughput bottlenecks, or AI-assisted repo debugging.',
-        gradingSignals: [
-          'Reasons accurately about race conditions, deadlocks, and lock granularity',
-        ],
-        redFlags: [
-          'Coarse global locks killing concurrency or subtle async race bugs',
-        ],
-      },
-      {
-        name: 'System Design (Doc-Style / Product & Infra)',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Often conducted in a shared Google Doc or collaborative canvas covering data pipelines, LLM/chat streaming, or web crawlers.',
-        gradingSignals: [
-          'Drives clear data models, backpressure, and failure recovery without textbook fluff',
-        ],
-        redFlags: [
-          'Name-dropping distributed components without tracing actual bottlenecks',
-        ],
-      },
-      {
-        name: 'Culture & AI Safety Interview',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round (make-or-break)',
-        format:
-          'Deep conversation exploring safety mindset, ethical tradeoffs, belief updating, and mission alignment.',
-        gradingSignals: [
-          'Nuanced, independent engagement with RSP / AI safety tradeoffs',
-          'Intellectual honesty and non-defensive self-reflection',
-        ],
-        redFlags: [
-          'Rehearsed PR talking points or indifference to safety/catastrophic risk tradeoffs',
-        ],
-      },
+      ASSESSMENT_STAGE,
+      CODING_STAGE,
+      DESIGN_STAGE,
+      MANAGER_CHAT_STAGE,
+      CULTURE_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'system-design/problem-breakdowns/chatgpt',
+        moduleId: 'low-level-design/concurrency/intro',
         tier: 'must-know',
-        whyAsked: 'Models token streaming, GPU affinity, rate limiting, and safety guardrails.',
+        whyAsked: 'Coding rounds often turn a simple solution into a concurrent one.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/web-crawler',
-        tier: 'high-frequency',
-        whyAsked: 'Mirrors Anthropic’s classic async/concurrent crawler coding & SD prompts.',
+        tier: 'must-know',
+        whyAsked: 'A crawler is a commonly reported coding task.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/distributed-rate-limiter',
+        moduleId: 'system-design/problem-breakdowns/chatgpt',
         tier: 'high-frequency',
-        whyAsked: 'Token-bucket quotas & distributed coordination are core LLM API primitives.',
+        whyAsked: 'Shows how an AI chat product streams replies and shares limited compute.',
       },
       {
-        moduleId: 'code/two-pointers/overview',
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
         tier: 'high-frequency',
-        whyAsked: 'Fast invariant sharpening for parsing/windowing subproblems.',
+        whyAsked: 'Chat design is a reported prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/job-scheduler',
+        tier: 'high-frequency',
+        whyAsked: 'Practices queuing and grouping work, as in batched model runs.',
+      },
+      {
+        moduleId: 'ai-coding/patterns/data-structure-design',
+        tier: 'must-know',
+        whyAsked: 'The assessment asks you to build a small data store and keep extending it.',
+      },
+      {
+        moduleId: 'behavioral/course/preparing-for-the-big-three-questions',
+        tier: 'high-frequency',
+        whyAsked: 'The manager conversation asks about projects, conflict and mistakes.',
+      },
+      {
+        moduleId: 'ai-coding/fundamentals/verification-and-testing',
+        tier: 'high-frequency',
+        whyAsked: 'Coding work is checked by running tests, so practice writing and reading them.',
       },
     ],
   },
@@ -162,97 +203,65 @@ const ANTHROPIC_DELTAS: LevelDelta[] = [
     level: 'Software Engineer',
     defaultLevelBar: 'mid',
     summary:
-      'Anthropic SWE evaluates production coding fluency across progressive multi-part tasks, concurrency fundamentals, pragmatic System Design, and Culture/Safety alignment.',
+      'Expect a recruiter call, often a 90 minute coding assessment and a live coding screen, then an onsite with coding, system design, a hiring manager conversation and the Culture interview.',
     roundFocus: [
-      'Multi-Part Practical Coding (CodeSignal / Pair IDE)',
-      'Concurrency & Debugging Coding',
-      'System Design (Product / API / Pipeline)',
-      'Culture & AI Safety Round',
+      'Online assessment',
+      'Practical and concurrent coding',
+      'System design',
+      'Culture interview',
     ],
-    priorityTracks: ['ai-coding', 'low-level-design', 'system-design', 'behavioral'],
+    priorityTracks: ['code', 'low-level-design', 'system-design', 'behavioral'],
     loopStages: [
+      ASSESSMENT_STAGE,
+      CODING_STAGE,
+      DESIGN_STAGE,
       {
-        name: 'Practical Multi-Part Coding',
-        roundType: 'ai-coding',
-        durationMin: 60,
-        count: '2 rounds (+ CodeSignal OA / screen)',
+        ...MANAGER_CHAT_STAGE,
         format:
-          'Progressive 3–4 level implementation task (stateful store, parser, or task scheduler) in a real test-running environment.',
-        gradingSignals: [
-          'Refactorable data structures and clean incremental test verification',
-        ],
-        redFlags: [
-          'Over-engineering Part 1 or failing to finish Part 3–4 cleanly',
-        ],
+          'A feature you owned or a production problem you fixed is enough; you need not show company-wide strategy.',
       },
-      {
-        name: 'Concurrency / Async Execution Coding',
-        roundType: 'coding',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Implementing thread-safe or asyncio-safe pipelines, rate limiters, or concurrent crawlers.',
-        gradingSignals: [
-          'Prevents race conditions, starvation, and unbounded memory queues',
-        ],
-        redFlags: [
-          'Spawning unbounded threads/tasks or missing synchronization primitives',
-        ],
-      },
-      {
-        name: 'System Design',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Collaborative architecture design for user-facing or data-processing systems.',
-        gradingSignals: [
-          'Clean API/data schemas, scaling math, and pragmatic bottleneck fixes',
-        ],
-        redFlags: [
-          'Ignoring latency/throughput math or failure recovery',
-        ],
-      },
-      {
-        name: 'Culture & Values',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Evaluates mission alignment, safety reasoning, and collaborative humility.',
-        gradingSignals: [
-          'Candid reflection on mistakes and grounded perspective on AI safety',
-        ],
-        redFlags: [
-          'Performative answers or rigid dogmatism',
-        ],
-      },
+      CULTURE_STAGE,
     ],
     levelModules: [
       {
+        moduleId: 'ai-coding/patterns/data-structure-design',
+        tier: 'must-know',
+        whyAsked: 'The assessment builds a data store level by level.',
+      },
+      {
         moduleId: 'low-level-design/concurrency/coordination',
         tier: 'must-know',
-        whyAsked: 'Producer-consumer coordination and bounded queues appear directly in Anthropic coding.',
+        whyAsked: 'Concurrent crawlers need workers that share a queue safely.',
       },
       {
-        moduleId: 'ai-coding/problem-breakdowns/task-scheduler',
-        tier: 'high-frequency',
-        whyAsked: 'Models multi-part stateful scheduling & priority updates.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/distributed-rate-limiter',
+        moduleId: 'low-level-design/concurrency/correctness',
         tier: 'must-know',
-        whyAsked: 'Core API gateway / token quota problem.',
+        whyAsked: 'Teaches how to stop two workers from handling the same item.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/ticketmaster',
+        moduleId: 'code/breadth-first-search/graphs-overview',
         tier: 'high-frequency',
-        whyAsked: 'Wave 1 authored module practicing contention locks & SSE queues.',
+        whyAsked: 'Crawling pages is a breadth-first search over links.',
       },
       {
-        moduleId: 'code/two-pointers/3-sum',
+        moduleId: 'system-design/problem-breakdowns/web-crawler',
         tier: 'high-frequency',
-        whyAsked: 'Wave 1 coding module for clean invariant & edge-case testing.',
+        whyAsked: 'Gives the bigger picture behind the crawler coding task.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
+        tier: 'high-frequency',
+        whyAsked: 'A chat system is the reported design prompt for this level.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/chatgpt',
+        tier: 'high-frequency',
+        whyAsked: 'Practices the design of an AI chat product.',
+      },
+      {
+        moduleId: 'ai-coding/fundamentals/verification-and-testing',
+        tier: 'high-frequency',
+        whyAsked: 'You run and debug your own code under time pressure.',
       },
     ],
   },
@@ -261,97 +270,71 @@ const ANTHROPIC_DELTAS: LevelDelta[] = [
     level: 'Senior SWE',
     defaultLevelBar: 'senior',
     summary:
-      'Anthropic Senior SWE pairs high-bar concurrency and practical coding with deep System Design, a rigorous Technical Project Deep Dive, and the Culture filter.',
+      'Senior loops use the same stages: assessment when required, a coding screen, then coding, system design, hiring manager and Culture. Some design rounds are reviews of an existing design.',
     roundFocus: [
-      'Practical & Concurrency Coding (High Throughput)',
-      'System Design (Distributed / LLM Systems)',
-      'Technical Project Deep Dive',
-      'Culture & AI Safety Interview',
+      'Practical and concurrent coding',
+      'System design or design review',
+      'Ownership in the manager interview',
+      'Culture interview',
     ],
-    priorityTracks: ['system-design', 'ai-coding', 'low-level-design', 'behavioral'],
+    priorityTracks: ['system-design', 'code', 'low-level-design', 'behavioral'],
     loopStages: [
+      ASSESSMENT_STAGE,
       {
-        name: 'Practical & Concurrency Coding',
-        roundType: 'ai-coding',
-        durationMin: 60,
-        count: '2 rounds',
-        format:
-          'High-volume implementation, concurrency synchronization, or Claude Code / multi-file repo debugging.',
+        ...CODING_STAGE,
         gradingSignals: [
-          'Writes production-grade concurrent code quickly and validates failure edge cases',
-        ],
-        redFlags: [
-          'Subtle race conditions or slow, unmodular implementation',
+          'Real test cases passing on multi-part problems within the hour',
+          'Safe, correct concurrency',
         ],
       },
+      DESIGN_STAGE,
       {
-        name: 'System Design (Senior Bar)',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 round',
+        ...MANAGER_CHAT_STAGE,
         format:
-          'Deep architectural design in a shared doc/canvas covering data pipelines, LLM inference/streaming, or realtime messaging.',
-        gradingSignals: [
-          'Proactively uncovers scaling walls, backpressure, and operational safety guards',
-        ],
-        redFlags: [
-          'Superficial textbook boxes without deep data-flow and failure math',
-        ],
+          'Have one large project ready even if no separate deep dive is scheduled: your decisions, the alternatives and how you judged success.',
       },
-      {
-        name: 'Technical Project Deep Dive',
-        roundType: 'project-deep-dive',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Grills a major system you architected end-to-end: design choices, incidents, and cross-team execution.',
-        gradingSignals: [
-          'Deep mastery of internals and honest dissection of mistakes',
-        ],
-        redFlags: [
-          'Cannot explain lower-level implementation or trade-offs you supposedly owned',
-        ],
-      },
-      {
-        name: 'Culture & Hiring Manager',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1–2 rounds',
-        format:
-          'Evaluates safety mission fit, handling high ambiguity, and principled disagreement.',
-        gradingSignals: [
-          'Thoughtful views on Responsible Scaling and intellectual honesty',
-        ],
-        redFlags: [
-          'Dismissive attitude toward safety processes or slow-down tradeoffs',
-        ],
-      },
+      CULTURE_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
+        moduleId: 'low-level-design/concurrency/correctness',
         tier: 'must-know',
-        whyAsked: 'Foundational for stateful worker routing and KV-cache affinity.',
+        whyAsked: 'Infrastructure coding rounds test safe access to shared state.',
+      },
+      {
+        moduleId: 'low-level-design/concurrency/coordination',
+        tier: 'must-know',
+        whyAsked: 'Covers worker pools and queues for concurrent crawling.',
+      },
+      {
+        moduleId: 'ai-coding/patterns/data-structure-design',
+        tier: 'must-know',
+        whyAsked: 'Practices the multi-part data store style of task.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/chatgpt',
         tier: 'must-know',
-        whyAsked: 'Covers SSE token streaming, KV-cache routing, and GPU fair queuing.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/google-docs',
-        tier: 'high-frequency',
-        whyAsked: 'Frequently reported Anthropic collaborative doc / realtime state SD problem.',
+        whyAsked: 'Covers prompts, streaming replies and limited model capacity.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/whatsapp',
         tier: 'high-frequency',
-        whyAsked: 'Tests real-time messaging durability and connection gateway scaling.',
+        whyAsked: 'Chat design is reported and tests delivery guarantees.',
       },
       {
-        moduleId: 'low-level-design/concurrency/scarcity',
-        tier: 'must-know',
-        whyAsked: 'Models resource pools, semaphores, and contention-safe allocation.',
+        moduleId: 'system-design/patterns/large-blobs',
+        tier: 'high-frequency',
+        whyAsked: 'Sending very large model files is a reported prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/job-scheduler',
+        tier: 'high-frequency',
+        whyAsked: 'Practices batching and handing out work.',
+      },
+      {
+        moduleId: 'ai-coding/problem-breakdowns/task-scheduler',
+        tier: 'role-specific',
+        whyAsked: 'A larger coding exercise where requirements keep growing.',
       },
     ],
   },
@@ -360,97 +343,78 @@ const ANTHROPIC_DELTAS: LevelDelta[] = [
     level: 'Staff SWE',
     defaultLevelBar: 'staff',
     summary:
-      'Anthropic Staff SWE demands hands-on coding/concurrency mastery alongside multi-team System Design, a bulletproof Project Retrospective, and deep AI Safety leadership.',
+      'Staff candidates still code. Expect a screen (coding or design), then coding, system design, a project deep dive, a hiring manager conversation and Culture, sometimes split in two groups.',
     roundFocus: [
-      'Hands-On Concurrency & Systems Coding',
-      'Multi-Team System Design / Design Critique',
-      'Staff Project Retrospective',
-      'Culture & AI Safety Alignment',
+      'Hands-on coding',
+      'System design',
+      'Project deep dive across teams',
+      'Culture interview',
     ],
-    priorityTracks: ['system-design', 'ai-coding', 'low-level-design', 'behavioral'],
+    priorityTracks: ['system-design', 'code', 'low-level-design', 'behavioral'],
     loopStages: [
+      ASSESSMENT_STAGE,
       {
-        name: 'Hands-On Systems & Concurrency Coding',
-        roundType: 'ai-coding',
-        durationMin: 60,
-        count: '1–2 rounds',
+        ...CODING_STAGE,
         format:
-          'Staff engineers still write real code—testing multi-file architecture, concurrency, and performance optimization.',
-        gradingSignals: [
-          'Zero rustiness; crisp abstractions and rock-solid concurrency invariants',
-        ],
-        redFlags: [
-          'Over-abstracts without producing working, tested code',
-        ],
+          'Practical tasks such as processing profiler data or building a crawler. Follow-ups get harder. You write and debug it yourself.',
       },
       {
-        name: 'Staff System Design / Design Critique',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1–2 rounds',
-        format:
-          'Evaluates large-scale distributed infrastructure or critiquing an existing flawed architecture doc.',
+        ...DESIGN_STAGE,
+        count: '1 or more design-related sessions',
         gradingSignals: [
-          'Identifies non-obvious tail-latency, consensus, and safety/auditability bottlenecks',
-        ],
-        redFlags: [
-          'Misses organizational rollout risks or quantitative capacity constraints',
+          'What breaks under a given failure and what gets expensive with growth',
+          'Capacity and scheduling reasoning with numbers',
         ],
       },
-      {
-        name: 'Staff Project Deep Dive',
-        roundType: 'project-deep-dive',
-        durationMin: 60,
-        count: '1 round',
-        format:
-          'Deep technical & leadership examination of an org-critical architecture you drove.',
-        gradingSignals: [
-          'Proves direct authorship of high-stakes technical pivots and measurable outcomes',
-        ],
-        redFlags: [
-          'Scope limited to single-team execution',
-        ],
-      },
-      {
-        name: 'Culture & Leadership',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1–2 rounds',
-        format:
-          'Probes AI safety judgment, setting engineering standards, and navigating existential/policy ambiguity.',
-        gradingSignals: [
-          'Demonstrates principled technical leadership aligned with safety-first scaling',
-        ],
-        redFlags: [
-          'Superficial engagement with AI safety or rigid ego',
-        ],
-      },
+      PROJECT_STAGE,
+      MANAGER_CHAT_STAGE,
+      CULTURE_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/sharding',
-        tier: 'must-know',
-        whyAsked: 'Staff infra rounds test shard rebalancing, hot partitions, and tail-latency math.',
-      },
-      {
         moduleId: 'system-design/problem-breakdowns/chatgpt',
         tier: 'must-know',
-        whyAsked: 'Staff-level inference serving, batching, and KV-cache locality.',
+        whyAsked: 'Covers serving an AI model to many users.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/distributed-cache',
-        tier: 'high-frequency',
-        whyAsked: 'Exercises Staff-level consistency, invalidation storms, and failover.',
+        moduleId: 'system-design/problem-breakdowns/job-scheduler',
+        tier: 'must-know',
+        whyAsked: 'The source guide suggests it for work distribution and batching.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/metrics-monitoring',
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
         tier: 'high-frequency',
-        whyAsked: 'Observability and telemetry pipelines for large training/inference clusters.',
+        whyAsked: 'Messaging is a reported prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/fb-live-comments',
+        tier: 'high-frequency',
+        whyAsked: 'Practices the reported livestream chat prompt.',
+      },
+      {
+        moduleId: 'system-design/patterns/large-blobs',
+        tier: 'high-frequency',
+        whyAsked: 'Large model file distribution is a reported prompt.',
       },
       {
         moduleId: 'low-level-design/concurrency/correctness',
         tier: 'must-know',
-        whyAsked: 'Ensures hands-on lock/async correctness under Staff scrutiny.',
+        whyAsked: 'Your concurrent code must hold up even at Staff level.',
+      },
+      {
+        moduleId: 'low-level-design/concurrency/scarcity',
+        tier: 'high-frequency',
+        whyAsked: 'Covers sharing a limited number of resources, such as workers or connections.',
+      },
+      {
+        moduleId: 'ai-coding/patterns/data-structure-design',
+        tier: 'high-frequency',
+        whyAsked: 'Timed implementation practice if your recent work was mostly design.',
+      },
+      {
+        moduleId: 'behavioral/course/special-interview-types',
+        tier: 'must-know',
+        whyAsked: 'Covers how to run a project deep dive.',
       },
     ],
   },
@@ -459,92 +423,105 @@ const ANTHROPIC_DELTAS: LevelDelta[] = [
     level: 'Engineering Manager',
     defaultLevelBar: 'staff',
     summary:
-      'Anthropic EM loops replace live DSA coding with an Architecture / Existing-System Critique round, People & Execution Strategy, and the mandatory Culture & AI Safety filter.',
+      'Manager loops are mostly conversation: two hiring manager talks, people leadership, a design review, a project presentation, Culture and a short leadership chat. A weak first round can end the process.',
     roundFocus: [
-      'Existing-Architecture / System Design Critique',
-      'People Leadership & Team Scaling',
-      'Execution Strategy & Hiring Manager Alignment',
-      'Culture & AI Safety Interview',
+      'People leadership',
+      'Design review',
+      'Strategy and project presentation',
+      'Culture interview',
     ],
     priorityTracks: ['system-design', 'behavioral'],
     loopStages: [
       {
-        name: 'Architecture Critique & System Design',
+        name: 'Hiring manager screen',
+        roundType: 'behavioral',
+        durationMin: 30,
+        count: '1, after the recruiter call',
+        format: 'What you have led, team size, and why this company.',
+        gradingSignals: ['A specific reason for wanting to work on safe AI'],
+        redFlags: ['General excitement about AI and nothing more'],
+      },
+      {
+        name: 'People and team leadership',
+        roundType: 'behavioral',
+        durationMin: 60,
+        count: '1 round (length not confirmed)',
+        format:
+          'Questions tied to one team you managed: mentoring, disagreement, ambiguity, poor performance and hard feedback. Choose the team closest to this role.',
+        gradingSignals: ['Detail on your own actions and what you rejected'],
+        redFlags: ['Vague "we" answers'],
+      },
+      {
+        name: 'Design review',
         roundType: 'system-design',
         durationMin: 60,
-        count: '1 round',
+        count: '1 round (length not confirmed)',
         format:
-          'Evaluates an existing system architecture or guides a greenfield design to test technical credibility with Staff+ ICs.',
+          'You critique an existing design, for example a service that batches model requests, and suggest fixes. It is usually not designed from scratch.',
         gradingSignals: [
-          'Diagnoses real scaling/reliability flaws and guides pragmatic architectural simplification',
+          'State load assumptions, do the arithmetic, then pick the simplest design that works',
+          'Spot what happens when requests arrive faster than they can be served',
         ],
-        redFlags: [
-          'Disconnected from modern distributed/AI infrastructure constraints',
-        ],
+        redFlags: ['An elaborate design you cannot explain'],
       },
       {
-        name: 'People Management & Coaching',
+        name: 'Strategy and execution',
         roundType: 'behavioral',
         durationMin: 60,
-        count: '1–2 rounds',
+        count: '1 round with the hiring manager (length not confirmed)',
         format:
-          'Probes managing senior researchers/engineers, hiring bar calibration, and navigating rapid hypergrowth.',
-        gradingSignals: [
-          'High-trust coaching without stifling elite IC autonomy',
-        ],
-        redFlags: [
-          'Process-heavy bureaucracy or avoidance of hard performance feedback',
-        ],
+          'Priorities between research and product, sequencing a large project, a plan that was wrong.',
+        gradingSignals: ['You know what projects cost and returned'],
+        redFlags: ['No view on whether an investment was worth it'],
       },
       {
-        name: 'Execution Strategy',
-        roundType: 'project-deep-dive',
-        durationMin: 60,
-        count: '1 round',
+        ...PROJECT_STAGE,
+        name: 'Technical project discussion',
         format:
-          'Reviews how you sequence technical roadmaps under rapidly shifting AI research/product priorities.',
-        gradingSignals: [
-          'Balances shipping velocity with reliability and safety guardrails',
-        ],
-        redFlags: [
-          'Rigid waterfall planning ill-suited to frontier AI iteration',
-        ],
+          'About 20 minutes presenting one initiative you led, then questions from a small panel.',
       },
-      {
-        name: 'Culture & AI Safety Interview',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1 round (make-or-break)',
-        format:
-          'Assesses deep personal alignment with Anthropic’s mission and safety culture.',
-        gradingSignals: [
-          'Models safety-first judgment when velocity conflicts with safety checks',
-        ],
-        redFlags: [
-          'Treats safety reviews as external compliance hurdles',
-        ],
-      },
+      { ...CULTURE_STAGE, count: '1 round' },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/in-a-hurry/patterns',
+        moduleId: 'behavioral/course/special-interview-types',
         tier: 'must-know',
-        whyAsked: 'Equips EMs for rapid bottleneck diagnosis in architecture critique rounds.',
+        whyAsked: 'Covers leadership interviews and project presentations.',
+      },
+      {
+        moduleId: 'behavioral/course/deliver-telling-a-good-story',
+        tier: 'high-frequency',
+        whyAsked: 'Interviewers follow up several layers deep, so stories need real detail.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/chatgpt',
-        tier: 'high-frequency',
-        whyAsked: 'Core AI product/inference architecture context for Anthropic EMs.',
+        tier: 'must-know',
+        whyAsked: 'Practices request handling and streaming for an AI product.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/job-scheduler',
-        tier: 'high-frequency',
-        whyAsked: 'Models cluster scheduling, GPU job queues, and priority preemption.',
+        tier: 'must-know',
+        whyAsked: 'Batching and queuing work is the most reported review topic.',
       },
       {
-        moduleId: 'behavioral/course/special-interview-types',
+        moduleId: 'system-design/core-concepts/numbers-to-know',
         tier: 'must-know',
-        whyAsked: 'Covers EM strategy & management retrospective formats.',
+        whyAsked: 'The design review expects capacity arithmetic said aloud.',
+      },
+      {
+        moduleId: 'system-design/patterns/long-running-tasks',
+        tier: 'high-frequency',
+        whyAsked: 'Explains queues and workers when requests take a long time.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/core-concepts',
+        tier: 'high-frequency',
+        whyAsked: 'A quick refresher if you have not designed systems recently.',
+      },
+      {
+        moduleId: 'low-level-design/concurrency/intro',
+        tier: 'role-specific',
+        whyAsked: 'Crawler and concurrency topics have appeared in manager reports.',
       },
     ],
   },

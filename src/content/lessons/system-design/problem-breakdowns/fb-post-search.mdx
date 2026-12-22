@@ -129,7 +129,14 @@ Size the writes before drawing boxes, because the answer is surprising.
       { from: "write", to: "posts", say: "The post is saved first. Search is a copy, never the only home." },
       { from: "write", to: "log", packet: "post 91", tone: "async", say: "An event goes on the log and the author gets a reply at once." },
       { from: "log", to: "indexer", packet: "post 91", tone: "async", say: "An indexer picks it up within seconds." },
-      { from: "indexer", to: "index", packet: "40 appends", say: "The ID is added under each term, spread across many shards." }
+      { from: "indexer", to: "index", packet: "40 appends", say: "The ID is added under each term. Parallel workers and retries mean order and uniqueness are not free, so each list is a set sorted by ID." }
+    ] },
+    { id: "like", label: "A like milestone", steps: [
+      { from: "author", to: "write", packet: "like post 91", say: "Someone likes the post." },
+      { from: "write", to: "posts", packet: "count = 512", say: "The exact count is updated in the source of truth." },
+      { from: "write", to: "log", packet: "91 hit 512", tone: "async", say: "Only a doubling is announced. The other likes never reach search." },
+      { from: "log", to: "indexer", packet: "91 hit 512", tone: "async", say: "An indexer picks up the event." },
+      { from: "indexer", to: "index", packet: "score = 512", say: "The score changes in the by-likes list of each term in the post." }
     ] },
     { id: "search", label: "Search, not cached", steps: [
       { from: "user", to: "cache", packet: "panda, likes", say: "A searcher asks for the most liked posts." },

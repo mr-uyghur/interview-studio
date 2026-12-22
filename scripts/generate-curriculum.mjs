@@ -47,7 +47,10 @@ const MODALITY_3D_SLUGS = new Set([
   'embeddings',
 ]);
 
+const TITLE_SMALL_WORDS = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+
 const TITLE_OVERRIDES = {
+  'knowing-who-youre-talking-to': "Knowing Who You're Talking To",
   'api-design': 'API Design',
   'db-indexing': 'Database Indexing',
   'cap-theorem': 'CAP Theorem',
@@ -94,15 +97,56 @@ const TITLE_OVERRIDES = {
   'adapting-to-big-tech-behaviorals': 'Adapting to Big Tech Behaviorals',
 };
 
+/** Titles for the articles track, by `<section>/<slug>`. Our own wording, not the source's headlines. */
+const ARTICLE_TITLES = {
+  'company-interviews/google-interview-process': 'Google: From Application to Offer',
+  'company-interviews/the-meta-swe-interview': 'Meta: The Software Engineer Loop',
+  'company-interviews/meta-system-vs-product-design': 'Meta: System or Product Design?',
+  'company-interviews/how-to-prepare-meta-pa': 'Meta: Preparing for Product Architecture',
+  'company-interviews/meta-ai-enabled-coding': 'Meta: Coding With an AI Assistant',
+  'company-interviews/linkedin-ai-enabled-coding': 'LinkedIn: Coding With an AI Assistant',
+  'company-interviews/shopify-ai-enabled-coding': 'Shopify: Coding With an AI Assistant',
+  'company-interviews/openai-coding-questions': 'OpenAI: What Coding Rounds Look Like',
+  'company-interviews/companies-without-leetcode': 'Interviews Without Algorithm Puzzles',
+  'company-interviews/tips-meta-em-interviews': 'Meta: Engineering Manager Interviews',
+  'company-interviews/meta-people-management': 'Meta: The People Management Round',
+  'company-interviews/understanding-job-levels-at-faang-companies': 'Job Levels at Big Tech Companies',
+  'company-interviews/what-happens-after-the-interview': 'After Your Last Round',
+  'company-interviews/team-match-survival-guide': 'Getting Through Team Match',
+  'preparation/how-id-prepare': 'A Preparation Plan From Scratch',
+  'preparation/prepare-as-experienced-engineer': 'Preparing as an Experienced Engineer',
+  'preparation/how-to-prepare-lld': 'Preparing for Low-Level Design',
+  'preparation/pattern-matching': 'Learning to Recognise Patterns',
+  'preparation/dealing-with-bad-interviewers': 'When the Interviewer Is Difficult',
+  'system-design-notes/the-system-design-interview-what-is-expected-at-each-level': 'What Each Level Must Show',
+  'system-design-notes/system-design-requirements': 'Choosing Requirements That Matter',
+  'system-design-notes/mastering-estimation': 'Estimation That Changes a Decision',
+  'system-design-notes/patterns': 'Seven Patterns for Most Designs',
+  'system-design-notes/networking-tricks': 'Networking Techniques for Fast Services',
+  'system-design-notes/sql-vs-nosql': 'SQL or NoSQL?',
+  'system-design-notes/kafka-vs-rabbitmq': 'Kafka or RabbitMQ?',
+  'system-design-notes/event-driven-architecture': 'Event-Driven Architecture',
+  'system-design-notes/counting-events-at-scale': 'Counting Events at Scale',
+  'system-design-notes/system-design-trackers-from-netflix-ad-tracking-launch': 'Ad Event Tracking, Learned From Netflix',
+  'system-design-notes/over-engineering-is-getting-you-down-levelled': 'Why Overbuilding Costs You a Level',
+  'system-design-notes/staff-level-system-design': 'System Design at Staff Level',
+  'people-and-career/how-behavioral-interviews-really-work': 'What Happens in a Behavioral Interview',
+  'people-and-career/ace-faang-behavioral-interview': 'Behavioral Rounds at Big Tech',
+  'people-and-career/story-crafting-101': 'Building a Good Story',
+  'people-and-career/soft-skills-in-software-engineering': 'Soft Skills for Engineers',
+  'people-and-career/startup-vs-big-tech': 'Startup or Big Tech?',
+  'people-and-career/ramp-up-like-a-pro': 'Your First 90 Days',
+};
+
 function toTitle(slug) {
   if (TITLE_OVERRIDES[slug]) return TITLE_OVERRIDES[slug];
   return slug
     .split('-')
-    .map((w) =>
-      w.length <= 2 && ['ii', 'ai', 'ml'].includes(w)
-        ? w.toUpperCase()
-        : w.charAt(0).toUpperCase() + w.slice(1)
-    )
+    .map((w, i, all) => {
+      if (['ii', 'ai', 'ml', 'dp', 'llm', 'api', 'sql'].includes(w)) return w.toUpperCase();
+      if (i > 0 && i < all.length - 1 && TITLE_SMALL_WORDS.has(w)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
     .join(' ');
 }
 
@@ -575,6 +619,55 @@ const NEGOTIATION_SECTIONS = {
   ],
 };
 
+/** Short articles on the topics of Hello Interview's public blog. */
+const ARTICLE_SECTIONS = {
+  'company-interviews': [
+    'google-interview-process',
+    'the-meta-swe-interview',
+    'meta-system-vs-product-design',
+    'how-to-prepare-meta-pa',
+    'meta-ai-enabled-coding',
+    'linkedin-ai-enabled-coding',
+    'shopify-ai-enabled-coding',
+    'openai-coding-questions',
+    'companies-without-leetcode',
+    'tips-meta-em-interviews',
+    'meta-people-management',
+    'understanding-job-levels-at-faang-companies',
+    'what-happens-after-the-interview',
+    'team-match-survival-guide',
+  ],
+  preparation: [
+    'how-id-prepare',
+    'prepare-as-experienced-engineer',
+    'how-to-prepare-lld',
+    'pattern-matching',
+    'dealing-with-bad-interviewers',
+  ],
+  'system-design-notes': [
+    'the-system-design-interview-what-is-expected-at-each-level',
+    'system-design-requirements',
+    'mastering-estimation',
+    'patterns',
+    'networking-tricks',
+    'sql-vs-nosql',
+    'kafka-vs-rabbitmq',
+    'event-driven-architecture',
+    'counting-events-at-scale',
+    'system-design-trackers-from-netflix-ad-tracking-launch',
+    'over-engineering-is-getting-you-down-levelled',
+    'staff-level-system-design',
+  ],
+  'people-and-career': [
+    'how-behavioral-interviews-really-work',
+    'ace-faang-behavioral-interview',
+    'story-crafting-101',
+    'soft-skills-in-software-engineering',
+    'startup-vs-big-tech',
+    'ramp-up-like-a-pro',
+  ],
+};
+
 const TRACK_MAP = [
   ['system-design', SD_SECTIONS],
   ['code', CODE_SECTIONS],
@@ -584,6 +677,7 @@ const TRACK_MAP = [
   ['agentic-system-design', AGENTIC_SECTIONS],
   ['behavioral', BEHAVIORAL_SECTIONS],
   ['salary-negotiation', NEGOTIATION_SECTIONS],
+  ['articles', ARTICLE_SECTIONS],
 ];
 
 function assignSourceUrl(track, section, slug) {
@@ -599,6 +693,7 @@ function assignSourceUrl(track, section, slug) {
   if (track === 'behavioral' && section === 'workspace') {
     return 'https://www.hellointerview.com/learn/behavioral/story-builder';
   }
+  if (track === 'articles') return `https://www.hellointerview.com/blog/${slug}`;
   if (track === 'salary-negotiation') {
     return `https://www.hellointerview.com/learn/salary-negotiation/${slug}`;
   }
@@ -723,7 +818,7 @@ const modules = rawModules.map(({ track, section, slug, id }) => {
     track,
     section,
     slug,
-    title: toTitle(slug),
+    title: ARTICLE_TITLES[`${section}/${slug}`] ?? toTitle(slug),
     status: isLive ? 'live' : 'indexed',
     ...(liveMeta?.tier !== undefined ? { tier: liveMeta.tier } : {}),
     ...(liveMeta?.layout !== undefined ? { layout: liveMeta.layout } : {}),
@@ -762,7 +857,7 @@ const tracks = [
     id: 'system-design',
     title: 'System Design',
     description:
-      'In a Hurry, Core Concepts, Scaling Patterns, Deep Dives, 32 Problem Breakdowns, and 6 In-the-Wild Architectures.',
+      'How to run the round, the building blocks, seven scaling patterns, and 32 full designs to walk through.',
     order: 1,
     expectedCount: 77,
   },
@@ -770,7 +865,7 @@ const tracks = [
     id: 'code',
     title: 'Coding Patterns',
     description:
-      '16 algorithmic pattern clusters with dual-mode trace steppers and Python/TypeScript WASM sandboxes.',
+      'Sixteen patterns. Each problem has a step-by-step animation and a Python and TypeScript editor.',
     order: 2,
     expectedCount: 120,
   },
@@ -778,7 +873,7 @@ const tracks = [
     id: 'ai-coding',
     title: 'AI-Enabled Coding',
     description:
-      'Codebase orientation, driving AI pair-programming, verification tests, and 13 multi-file problem breakdowns.',
+      'Rounds where you may use an assistant: plan, prompt, check its work, and practise on 13 problems.',
     order: 3,
     expectedCount: 30,
   },
@@ -786,7 +881,7 @@ const tracks = [
     id: 'low-level-design',
     title: 'Low-Level Design',
     description:
-      'OOP foundations, concurrency correctness/coordination/scarcity, and 9 object-oriented system breakdowns.',
+      'Turning requirements into classes, writing thread-safe code, and nine worked designs.',
     order: 4,
     expectedCount: 18,
   },
@@ -794,7 +889,7 @@ const tracks = [
     id: 'ml-system-design',
     title: 'ML System Design',
     description:
-      'Embeddings, feature engineering, offline/online evaluation, and ranking/safety breakdowns.',
+      'From a product goal to data, features, a model and honest evaluation.',
     order: 5,
     expectedCount: 9,
   },
@@ -802,23 +897,33 @@ const tracks = [
     id: 'agentic-system-design',
     title: 'Agentic System Design',
     description:
-      'LLM fundamentals, agent loops, context, retrieval and evals, plus 4 agent problem breakdowns.',
+      'How LLM agents work, how to test them, and four worked designs.',
     order: 6,
     expectedCount: 11,
   },
   {
     id: 'behavioral',
     title: 'Behavioral',
-    description: '10-part hiring committee course and interactive CARL Story Builder matrix.',
+    description:
+      'Pick your stories, tell them well, and keep them in your own story bank.',
     order: 7,
     expectedCount: 11,
   },
   {
     id: 'salary-negotiation',
     title: 'Salary Negotiation',
-    description: 'Compensation structure, leveling leverage, and multi-year offer modeling.',
+    description:
+      'What an offer is made of, who you are talking to, and how to ask for more.',
     order: 8,
     expectedCount: 4,
+  },
+  {
+    id: 'articles',
+    title: 'Articles',
+    description:
+      'Short reads: how company loops work, how to prepare, system design judgement, and life after the offer.',
+    order: 9,
+    expectedCount: 37,
   },
 ];
 

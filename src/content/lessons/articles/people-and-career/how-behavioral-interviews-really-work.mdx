@@ -1,0 +1,113 @@
+---
+id: "articles/people-and-career/how-behavioral-interviews-really-work"
+subtitle: "Your interviewer is collecting evidence for a write-up. Hand them evidence that is easy to copy down."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Interviewer training, rubrics and banned question styles differ by company. The general picture comes from a single source."
+sections:
+  - id: "form"
+    title: "The form behind the chat"
+    eyebrow: "01 · What happens"
+    checkpoint:
+      prompt: "You tell a flawless story about splitting a large class, in a staff interview. What is the likely problem?"
+      options:
+        - "Refactoring stories are not allowed"
+        - "The story was too well structured, so it sounds rehearsed and untrustworthy"
+        - "It may earn a hire signal but show too little scope for the level"
+        - "It should have been told without any numbers"
+      correctIndex: 2
+      explanation: "Hire or no hire and which level are separate calls. A good story can pass the first and fail the second."
+  - id: "questions"
+    title: "Read the question"
+    eyebrow: "02 · Question types"
+    checkpoint:
+      prompt: "\"Walk me through a project you are proud of.\" What is the best first move?"
+      options:
+        - "Give a short outline and ask which part to open up"
+        - "Start with the database schema"
+        - "Recite your team history"
+        - "Ask them to pick a more specific question before you say anything"
+      correctIndex: 0
+      explanation: "An open question is a doorway to follow-ups. An outline lets the interviewer steer you to what they need to score."
+  - id: "trust"
+    title: "Be believable"
+    eyebrow: "03 · The unasked tests"
+levelExpectations:
+  mid:
+    - "Answers with a specific event and can say what their own part was"
+  senior:
+    - "Shows the stakes and the trade-off before the action"
+  staff:
+    - "Picks stories whose scope spans teams and offers the interviewer a choice of depth"
+---
+
+<Section id="form" title="The form behind the chat" eyebrow="01 · What happens">
+
+It feels like a conversation. Behind it, the interviewer usually has a list of qualities to check, and later has to defend a verdict to people who were not there. "I liked them" does not survive that meeting. A quoted action does.
+
+<SequencePlayer
+  actors={[{ id: "you", label: "You" }, { id: "int", label: "Interviewer" }, { id: "notes", label: "Their notes" }]}
+  steps={[
+    { from: "int", to: "you", text: "A time you disagreed on a design?", note: "They are testing a named quality, such as handling conflict." },
+    { from: "you", to: "int", text: "I ran a load test on both options", note: "A concrete action. Invented example." },
+    { from: "int", to: "notes", text: "+ settles disputes with data", tone: "done" },
+    { from: "int", to: "you", text: "And the other engineer?", note: "A probe for how you treat people." },
+    { from: "you", to: "int", text: "They were just wrong", tone: "bad" },
+    { from: "int", to: "notes", text: "- dismisses the other view", tone: "bad" },
+    { from: "notes", to: "int", text: "Two calls: hire? at what level?", note: "Each call needs its own evidence." }
+  ]}
+/>
+
+</Section>
+
+<Section id="questions" title="Read the question" eyebrow="02 · Question types">
+
+Most questions come in three shapes, and each wants a different opening.
+
+<TradeoffTable
+  headers={["Shape", "Sounds like", "What to do"]}
+  rows={[
+    ["Open", "Tell me about your best work", "Stay high level, offer two or three threads, let them choose"],
+    ["Specific event", "Tell me about a time you missed a date", "Name the problem, then spend most time on your actions and the result"],
+    ["Approach", "How do you run code reviews?", "Pause, say what good looks like, then how you get there, with one real case"]
+  ]}
+/>
+
+Some companies do not allow the third kind, so it can surprise you. For event questions, set the stakes early: what was broken, what competed, what happens if nobody acts. Without that, your action has no size.
+
+<Steps items={[
+  { title: "Offer a menu", text: "\"I have a migration, a production incident and a team disagreement. Which helps you most?\"" },
+  { title: "Show a fork", text: "Mid-story: \"I can go into the technical choice or how I got others on board.\"" },
+  { title: "Check once", text: "After a long answer, ask if the depth was right. Asking after every answer sounds unsure." }
+]} />
+
+The [full course lesson](/learn/behavioral/course/decode-how-behavioral-interviews-work) covers the signals one by one.
+
+</Section>
+
+<Section id="trust" title="Be believable" eyebrow="03 · The unasked tests">
+
+While you answer, three things are judged without being asked.
+
+<KeyIdeas items={[
+  { icon: "check", title: "Do I believe this?", text: "Real stories have details, doubts and surprises. A memorised script invites harder probing." },
+  { icon: "chat", title: "Would I work with them?", text: "The listener never met your difficult colleague. Describe that person fairly, or the doubt lands on you." },
+  { icon: "layers", title: "Can they order a thought?", text: "Lead with the point, then add detail. If interrupted, the important part is already out." }
+]} />
+
+<FlipCards
+  title="Rescue lines"
+  cards={[
+    { front: "You have no story that matches", back: "Say so, then offer the nearest real one and say how it differs." },
+    { front: "You lose the thread", back: "Stop and say you will restate it more clearly. That reads as self-awareness, not failure." },
+    { front: "You have no exact number", back: "Give a rough relative change that you can defend, such as about half. Never invent precision." },
+    { front: "\"So what changed?\"", back: "Give before and after: how it worked, how it works now, and who could then do what." }
+  ]}
+/>
+
+</Section>

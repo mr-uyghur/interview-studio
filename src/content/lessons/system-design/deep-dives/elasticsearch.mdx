@@ -71,7 +71,7 @@ A normal table goes from row to words. To find "shoes" you read every row. A sea
   ]}
 />
 
-The **mapping** is the schema. A `text` field is analyzed into words. A `keyword` field stays whole, for filters and sorting. Sorting and aggregations use **doc values**, a column-by-column copy of the field.
+The **mapping** is the schema. A `text` field is analyzed into words. A `keyword` field stays whole, for filters and sorting. A `geo_point` field holds a location, for "within 5 km" searches. Sorting and aggregations use **doc values**, a column-by-column copy of the field.
 
 </Section>
 
@@ -85,7 +85,7 @@ An **index** (roughly a table) is split into **primary shards**, each a self-con
   nodes={[
     { id: "app", kind: "service", label: "Shop API", at: [0, 1] },
     { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [1.5, 0], why: "Orders and prices live here. The search index can always be rebuilt from it." },
-    { id: "cdc", kind: "worker", label: "Sync worker", sub: "reads changes", at: [3, 0], since: 1, why: "Follows the database change stream and writes documents to the index, in order for each product." },
+    { id: "cdc", kind: "worker", label: "Sync worker", sub: "reads changes", at: [3, 0], since: 1, why: "Follows the database change stream and writes documents to the index. It sends the row version, so an older change cannot overwrite a newer one." },
     { id: "coord", kind: "coordinator", label: "Coordinating node", at: [1.5, 1.6], since: 1, why: "Sends the query out, then merges the answers." },
     { id: "s1", kind: "search", label: "Shard 1", sub: "primary", at: [3.2, 1.3], since: 1, why: "Holds part of the documents and their inverted index." },
     { id: "s2", kind: "search", label: "Shard 2", sub: "primary", at: [3.2, 2.5], since: 2, why: "Adds capacity for more documents." },
@@ -118,7 +118,7 @@ An **index** (roughly a table) is split into **primary shards**, each a self-con
     ] },
     { id: "fail", label: "A node dies", steps: [
       { from: "app", to: "coord", packet: "red shoes", down: ["s1"], tone: "fail", say: "The node holding shard 1's primary is gone." },
-      { from: "coord", to: "r1", packet: "top 10?", down: ["s1"], say: "The replica answers instead and is promoted to primary." },
+      { from: "coord", to: "r1", packet: "top 10?", down: ["s1"], say: "The replica answers instead. The elected master node, which manages cluster state, promotes it to primary." },
       { from: "coord", to: "s2", packet: "top 10?", down: ["s1"], say: "Search carries on while a new replica is built elsewhere." }
     ] }
   ]}
@@ -169,7 +169,7 @@ For `from` plus `size`, every shard must return that many hits, and the coordina
   ]}
 />
 
-Use `search_after` instead: send the last result's sort values and ask for what comes next. Add a **point in time** if results must not shift while the user scrolls. You give up jumping to an arbitrary page.
+Use `search_after` instead: send the last result's sort values (ending in a unique tie-breaker) and ask for what comes next. Add a **point in time** if results must not shift while the user scrolls. You give up jumping to an arbitrary page.
 
 </Section>
 
@@ -184,6 +184,14 @@ Use `search_after` instead: send the last result's sort values and ask for what 
     pg: { answer: "Start with the database's full-text search", why: "Postgres full-text search covers many products and stays consistent with your data." },
     es: { answer: "Add a search index beside the database", why: "Feed it by change data capture, accept stale results, and keep a way to rebuild it from scratch." }
   }}
+/>
+
+<FollowUps
+  items={[
+    { question: "A product page shows the seller's name and reviews. How do you model it?", signal: "There are no cheap joins, so copies them into the product document, and keeps fast-changing data in its own index.", redFlag: "Normalizes into several indexes and joins them per search." },
+    { question: "One query has a word in millions of documents and another in a few hundred. What should happen?", signal: "Starts from the rare term's postings and skips through the long list, rather than reading it all." },
+    { question: "How do you change a field's type on a live index?", signal: "Builds a new index, backfills it while feeding new changes, then moves the alias." }
+  ]}
 />
 
 <Callout tone="warn" title="Not the system of record">

@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The source is paywalled part way, so the selection advice beyond the preview is our own."
+    - "Paywalled part way: journaling, level examples, coverage gaps, the reasons for the selection order and the exercise were not visible. That advice is our own."
 sections:
   - id: "catalog"
     title: "Build a catalog, not a script"
@@ -48,7 +48,7 @@ levelExpectations:
 
 <Section id="catalog" title="Build a catalog, not a script" eyebrow="01 · Gather">
 
-Memory is poor under stress. Collect your material while calm: a list of 8 to 12 stories, a few lines each, tagged with the signals they show.
+Memory is poor under stress. Collect your material while calm: a list of 8 to 12 stories, a few lines each, tagged with the signals they show. Make 3 to 5 of them your big projects, and use smaller ones to cover missing signals.
 
 <Steps items={[
   { title: "Dig through the evidence", text: "Old pull requests, design notes, incident write-ups, review feedback, your calendar. Each one can jog a story.", time: "30 min" },
@@ -71,7 +71,7 @@ A useful order of tie-breaks: size first, then fit, then whether you have alread
     fit: { ask: "Do you have a true story that shows the signal asked about?", options: [{ label: "Several", to: "size" }, { label: "One", to: "one" }, { label: "None", to: "none" }] },
     size: { ask: "Is one clearly bigger in scope?", options: [{ label: "Yes", to: "big" }, { label: "No, they are close", to: "menu" }] },
     big: { answer: "Lead with the bigger one", why: "Scope is the hardest signal to show in any other way. Check it still answers the question that was asked." },
-    menu: { answer: "Offer a short menu", why: "Name two options in one line each and let the interviewer choose. Do this once or twice, not every question." },
+    menu: { answer: "Offer a short menu", why: "If you have not used one of them yet, or one is much more recent, take it. Still tied? Name both in a line each and let the interviewer choose. Do this rarely." },
     one: { answer: "Tell it", why: "If you used it already, say so and focus on a different part: new actions, new lesson." },
     none: { answer: "Say so, then give the nearest thing", why: "Name what you do have, or explain how you would handle it and why. An invented story falls apart under follow-ups." }
   }}

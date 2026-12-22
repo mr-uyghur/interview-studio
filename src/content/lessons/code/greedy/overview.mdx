@@ -61,9 +61,11 @@ The rule: seat the **heaviest** person still waiting. If the **lightest** fits b
 
 Working on examples proves nothing. Here is the argument, with H the heaviest and L the lightest.
 
+The code sorts once, then walks in from both ends: `O(n log n)` time.
+
 **H and L do not fit together.** Then nobody fits with H. Sending H alone is forced.
 
-**They do fit.** Take any best plan where H sits with X and L sits with Y. Swap so H takes L, and X takes Y. X fits beside H, and Y weighs no more than H, so X and Y fit too. Same number of rafts.
+**They do fit.** Take any best plan where H sits with X and L sits with Y. (If H or L rides alone there, moving the other in costs no extra raft.) Swap so H takes L, and X takes Y. X fits beside H, and Y weighs no more than H, so X and Y fit too. Same number of rafts.
 
 So some best plan starts exactly like ours. Remove that raft and the same argument applies to whoever is left.
 

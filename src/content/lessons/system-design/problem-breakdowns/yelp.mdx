@@ -161,7 +161,7 @@ Averaging every review on each search is wasteful. Store `rating_sum` and `ratin
     { from: "b", to: "db", text: "read count", state: { count: 10 } },
     { from: "a", to: "db", text: "write 11", state: { count: 11 } },
     { from: "b", to: "db", text: "write 11", tone: "bad", note: "Two reviews arrived but the count rose by one.", state: { count: 11 } },
-    { from: "db", to: "db", text: "count = count + 1", tone: "done", note: "Let the database add. It locks the row, so both increments apply. Do this in the same transaction as the insert.", state: { count: 12 } }
+    { from: "db", to: "db", text: "the fix: count = count + 1, twice", tone: "done", note: "Replay from 10 and let the database add. It locks the row, so both increments apply and the count ends at 12. Do this in the same transaction as the insert.", state: { count: 12 } }
   ]}
 />
 

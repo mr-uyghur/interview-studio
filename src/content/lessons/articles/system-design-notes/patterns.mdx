@@ -1,0 +1,150 @@
+---
+id: "articles/system-design-notes/patterns"
+subtitle: "Most design questions are a mix of seven familiar problems. Learn to spot them, then combine them."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The choice of these seven is the source article's (single source). The course platform example is our own."
+sections:
+  - id: "seven"
+    title: "The seven"
+    eyebrow: "01 · Catalogue"
+  - id: "spot"
+    title: "Spot the pressure"
+    eyebrow: "02 · Recognition"
+    checkpoint:
+      prompt: "500 people try to book 20 workshop seats in the same second. Which pattern leads?"
+      options:
+        - "Scaling reads"
+        - "Large blobs"
+        - "Realtime updates"
+        - "Dealing with contention"
+      correctIndex: 3
+      explanation: "Many writers want the same few rows. Correctness under concurrency is the hard part."
+  - id: "compose"
+    title: "Combine them"
+    eyebrow: "03 · Composition"
+    checkpoint:
+      prompt: "A user uploads a two-hour lecture. Why not transcode inside the upload request?"
+      options:
+        - "It takes minutes, ties up a web server and is lost if the connection drops"
+        - "HTTP forbids requests over one megabyte"
+        - "Transcoding must happen in the database"
+        - "A CDN would reject the file"
+      correctIndex: 0
+      explanation: "Accept, queue a job, return an id and let workers do the slow part."
+levelExpectations:
+  mid:
+    - "Recognises the pattern once the problem is stated and applies the standard fix"
+  senior:
+    - "Combines patterns and names what each one costs"
+  staff:
+    - "Notices when no pattern fits and reasons from the constraints"
+---
+
+<Section id="seven" title="The seven" eyebrow="01 · Catalogue">
+
+A pattern is a recurring problem with a known family of answers. It lets you say "this is a contention problem" and spend your time on trade-offs.
+
+<TradeoffTable
+  headers={["Pattern", "First moves", "Watch for"]}
+  rows={[
+    ["[Scaling reads](/learn/system-design/patterns/scaling-reads)", "Index, replicas, cache", "Stale copies, hot keys"],
+    ["[Scaling writes](/learn/system-design/patterns/scaling-writes)", "Partition, buffer, batch", "Skewed keys, growing backlog"],
+    ["[Realtime updates](/learn/system-design/patterns/realtime-updates)", "Polling, SSE, WebSockets", "Connection state"],
+    ["[Long-running tasks](/learn/system-design/patterns/long-running-tasks)", "Queue, workers, job id", "Retries and duplicates"],
+    ["[Contention](/learn/system-design/patterns/dealing-with-contention)", "Transaction, lock, version check", "Races across services"],
+    ["[Large blobs](/learn/system-design/patterns/large-blobs)", "Direct upload, CDN", "Metadata out of step with files"],
+    ["[Multi-step processes](/learn/system-design/patterns/multi-step-processes)", "Saga, workflow engine", "Half-finished work"]
+  ]}
+/>
+
+</Section>
+
+<Section id="spot" title="Spot the pressure" eyebrow="02 · Recognition">
+
+Listen for what hurts, not for the product's name.
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "What is under pressure?", options: [
+      { label: "Sheer traffic or data", to: "traffic" },
+      { label: "Something takes too long", to: "slow" },
+      { label: "Correctness", to: "right" },
+      { label: "Delivery to the user", to: "push" }
+    ] },
+    traffic: { ask: "Which kind?", options: [
+      { label: "Many more reads", to: "reads" },
+      { label: "Many writes", to: "writes" },
+      { label: "Huge files", to: "blob" }
+    ] },
+    reads: { answer: "Scaling reads", why: "Serve the same data from more, closer places." },
+    writes: { answer: "Scaling writes", why: "Spread and smooth the incoming writes." },
+    blob: { answer: "Large blobs", why: "Move bytes around your servers, not through them." },
+    slow: { ask: "One job or a chain across services?", options: [
+      { label: "One heavy job", to: "task" },
+      { label: "A chain that can half fail", to: "steps" }
+    ] },
+    task: { answer: "Long-running tasks", why: "Accept now, finish in the background." },
+    steps: { answer: "Multi-step processes", why: "Track each step so it can be retried or undone." },
+    right: { answer: "Dealing with contention", why: "Two actors want the same thing at once." },
+    push: { answer: "Realtime updates", why: "The server must tell the client, not wait to be asked." }
+  }}
+/>
+
+</Section>
+
+<Section id="compose" title="Combine them" eyebrow="03 · Composition">
+
+Real questions stack patterns. A course site that accepts lecture videos needs three of them. Send the flow and watch each one take over.
+
+<ArchFlow
+  title="Publish a lecture"
+  nodes={[
+    { id: "teach", kind: "client", label: "Teacher", at: [0, 1] },
+    { id: "api", kind: "service", label: "Course API", at: [1.5, 0], why: "Signs upload URLs and records metadata. It never carries the video." },
+    { id: "blob", kind: "blob", label: "Video storage", at: [1.5, 2], why: "Large blobs: the browser uploads straight here." },
+    { id: "q", kind: "queue", label: "Transcode queue", at: [3, 1], why: "Long-running tasks: holds jobs until a worker is free." },
+    { id: "w", kind: "worker", label: "Transcoders", at: [4.5, 1], copies: 3, why: "Can be scaled with the backlog." },
+    { id: "push", kind: "gateway", label: "Progress stream", sub: "SSE", at: [3, 0], why: "Realtime updates: tells the teacher how far along it is." }
+  ]}
+  edges={[
+    { from: "teach", to: "api" },
+    { from: "teach", to: "blob" },
+    { from: "api", to: "q" },
+    { from: "q", to: "w" },
+    { from: "w", to: "blob" },
+    { from: "w", to: "push" },
+    { from: "push", to: "teach" }
+  ]}
+  flows={[
+    { id: "up", label: "Upload to ready", steps: [
+      { from: "teach", to: "api", packet: "new lecture", say: "Ask for a short-lived upload URL." },
+      { from: "teach", to: "blob", packet: "video bytes", tone: "slow", say: "The file skips the API." },
+      { from: "teach", to: "api", packet: "done", say: "Confirm the upload." },
+      { from: "api", to: "q", packet: "transcode 812", tone: "async", say: "Queue it and answer at once." },
+      { from: "q", to: "w", packet: "job", say: "A worker takes it." },
+      { from: "w", to: "blob", packet: "renditions", tone: "slow", say: "Outputs are written back." },
+      { from: "w", to: "push", packet: "100%", say: "Progress is published." },
+      { from: "push", to: "teach", packet: "ready", say: "The page updates without a refresh." }
+    ] }
+  ]}
+/>
+
+<FlipCards
+  title="Name the pattern"
+  cards={[
+    { front: "A shop page is read far more often than it changes.", back: "Scaling reads." },
+    { front: "A booking pays, reserves and emails across three services.", back: "Multi-step processes." },
+    { front: "A dashboard must update as sensors report.", back: "Realtime updates, and scaling writes if the sensors are many." }
+  ]}
+/>
+
+Patterns are a starting point. If none fits, say so and reason from the requirements.
+
+</Section>

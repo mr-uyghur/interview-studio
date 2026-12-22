@@ -85,14 +85,14 @@ order and repeated entries. Do not loop over pairs.
 ```
 
 <Callout tone="danger" title="Read these lines in the reply">
-The length test: without it every word contains itself. Removing the word from a set instead of testing length mishandles duplicates. A `return False` inside the inner loop is wrong too: a dead end finishes one start position, not the whole word.
+The length test: without it every word contains itself. Removing the word from a shared set instead, and forgetting to put it back, hides it from later words. A `return False` inside the inner loop is wrong too: a dead end finishes one start position, not the whole word.
 </Callout>
 
 Check it against the pairwise version on a few thousand random short words from a tiny alphabet, which produces many overlaps. Then time both on the real size.
 
 <FollowUps
   items={[
-    { question: "Words are thousands of letters long.", signal: "Build an Aho-Corasick automaton: a trie with failure links that scans each word once, linear in total letters. Follow the output link past the word's own end.", redFlag: "Adds caching to the quadratic walk and calls it solved." },
+    { question: "Words are thousands of letters long.", signal: "Build an Aho-Corasick automaton: a trie with failure links that scans each word once, linear in total letters. At the last letter the longest match is the word itself, so follow its output link to find a shorter one.", redFlag: "Adds caching to the quadratic walk and calls it solved." },
     { question: "Also report which word was found.", signal: "Return the matched slice at the hit, or collect all hits and drop the early return." }
   ]}
 />

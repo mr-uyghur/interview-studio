@@ -1,0 +1,110 @@
+---
+id: "articles/preparation/prepare-as-experienced-engineer"
+subtitle: "You have the experience. Spend a short, focused stretch making it show in coding, stories, design and company research."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The range of a few days to about three weeks is one author's advice as of the source article."
+    - "The hour split and example story are our own."
+sections:
+  - id: "budget"
+    title: "Spend time where it is missing"
+    eyebrow: "01 · Budget"
+    checkpoint:
+      prompt: "You are aiming at staff, can solve most medium problems, and have no prepared stories. Where should the next week go?"
+      options:
+        - "Hard algorithm puzzles"
+        - "Stories and system design"
+        - "A new programming language"
+        - "Another course on fundamentals"
+      correctIndex: 1
+      explanation: "Coding must clear the bar, but level is shown mostly in design and behavioral rounds."
+  - id: "show"
+    title: "Make experience visible"
+    eyebrow: "02 · Stories"
+    checkpoint:
+      prompt: "Two people with the same career answer a conflict question. Why might only one look senior?"
+      options:
+        - "One speaks for much longer"
+        - "One uses more jargon"
+        - "One chose a story with wide scope and a clear effect"
+        - "One avoids admitting any conflict"
+      correctIndex: 2
+      explanation: "The interviewer only sees the example you pick."
+  - id: "rounds"
+    title: "Rehearse the live parts"
+    eyebrow: "03 · Practice"
+levelExpectations:
+  mid:
+    - "Codes cleanly while explaining, and has a few solid stories"
+  senior:
+    - "Picks stories with real ownership and designs with trade-offs"
+  staff:
+    - "Shows cross-team influence and judgment about what matters"
+---
+
+<Section id="budget" title="Spend time where it is missing" eyebrow="01 · Budget">
+
+Interviewing is its own skill, but it should not become a second job. A few days to three weeks is usually enough, depending on how rusty you are. If you need much more, you are learning the role, which is worth doing and is a different plan.
+
+Many seniors overspend on puzzles. Failing to code loses the job, but speed alone does not win a senior offer.
+
+<Estimator
+  title="Split your hours (our suggestion)"
+  inputs={[
+    { id: "hours", label: "Total hours you have", min: 10, max: 60, value: 30 }
+  ]}
+  outputs={[
+    { label: "Coding", formula: "round(hours * 0.3)", unit: "h" },
+    { label: "Behavioral stories", formula: "round(hours * 0.25)", unit: "h" },
+    { label: "System design", formula: "round(hours * 0.35)", unit: "h" },
+    { label: "Company research", formula: "round(hours * 0.1)", unit: "h" }
+  ]}
+/>
+
+Shift the split toward whatever a mock shows is weakest.
+
+<FlipCards
+  title="Are you preparing or retraining?"
+  cards={[
+    { front: "You forgot how to walk a tree", back: "Preparation. An evening or two brings it back." },
+    { front: "You have never designed anything that serves traffic", back: "A bigger gap. Plan learning time, separately from interview polish." }
+  ]}
+/>
+
+</Section>
+
+<Section id="show" title="Make experience visible" eyebrow="02 · Stories">
+
+Prepare two or three recent stories for each theme: conflict, persistence, adapting, learning, leading and working together.
+
+<Approaches
+  title="Conflict question, same person (invented)"
+  items={[
+    { name: "First thing that comes to mind", verdict: "works", how: "\"My manager and I disagreed about estimates. We talked and agreed.\"", bad: ["True, but small. It shows nothing about your level"] },
+    { name: "A story chosen for level", verdict: "scales", how: "\"Two teams wanted different owners for the order API, which blocked a launch. I wrote both options with costs, ran the review and agreed a split. We shipped that quarter.\"", good: ["Wide scope", "Your actions are clear", "A result"] }
+  ]}
+/>
+
+Use [STAR or a similar shape](/learn/behavioral/course/deliver-telling-a-good-story) and prepare the [big three questions](/learn/behavioral/course/preparing-for-the-big-three-questions).
+
+</Section>
+
+<Section id="rounds" title="Rehearse the live parts" eyebrow="03 · Practice">
+
+An editor alone does not rehearse an interview, where someone interrupts and changes the question.
+
+<Steps items={[
+  { title: "Code aloud", text: "Solve on a whiteboard or plain page. Every few minutes, say why you chose this path. Fill obvious gaps such as forgotten tree traversals." },
+  { title: "Design in 45 minutes", text: "Go from requirements and rough numbers to a diagram and one or two deep dives. A friend who questions choices helps most." },
+  { title: "Ask the insiders", text: "Ask the recruiter, hiring manager or someone working there: what is the team building, on what stack, and what worries interviewers?" },
+  { title: "Turn research into action", time: "night before", text: "Amazon loop: revisit its Leadership Principles. React role: refresh React details." }
+]} />
+
+Design is judged on reasoning, not one right answer. See [how to prepare from scratch](/learn/articles/preparation/how-id-prepare) if it is new to you.
+
+</Section>

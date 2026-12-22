@@ -53,7 +53,15 @@ A **binary tree** node holds a value and up to two children, `left` and `right`.
 
 Your task: return the values in the order a depth-first walk **first reaches** them, always trying left before right.
 
-Because a subtree is just another tree, one function can handle every node.
+Because a subtree is just another tree, one function can handle every node. (Many books count height in edges instead, one less. Say which you mean.)
+
+<FlipCards
+  cards={[
+    { front: "Balanced tree", back: "At every node, the two subtree heights differ by at most 1. The height is O(log n)." },
+    { front: "Complete tree", back: "Every level is full except perhaps the last, which fills from the left. Heaps use this shape." },
+    { front: "Binary search tree", back: "Everything in the left subtree is smaller than the node, everything on the right is larger. Checking only the two children is not enough." }
+  ]}
+/>
 
 </Section>
 

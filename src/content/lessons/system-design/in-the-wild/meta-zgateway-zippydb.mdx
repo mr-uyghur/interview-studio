@@ -120,7 +120,7 @@ A reverse proxy now receives the requests and owns the database connections. Bec
       { from: "apps", to: "gw", packet: "set user:73", say: "A write goes through to storage." },
       { from: "gw", to: "db", say: "The database is the source of truth." },
       { from: "db", to: "cdc", packet: "changed", tone: "async", say: "The change is published." },
-      { from: "cdc", to: "cache", packet: "refresh", tone: "async", say: "Cached copies are updated or dropped. Until then they can be slightly stale." }
+      { from: "cdc", to: "cache", packet: "refresh", tone: "async", say: "Cached copies are updated or dropped. Until then they can be stale, so agree a limit on that lag and watch it." }
     ] },
     { id: "over", label: "Storage slows down", steps: [
       { from: "apps", to: "gw", packet: "burst", say: "One team's traffic spikes while storage is struggling." },
@@ -149,7 +149,7 @@ The price: one more network hop, and a tier that must be highly available, becau
 
 Batching and coalescing are easy to mix up. A batch of three **different** keys still costs three lookups but one backend request. Coalescing three calls for the **same** key costs one lookup. ZGateway sends a batch when a timer fires or a size or count limit is reached, so waiting is bounded.
 
-Coalescing only works within one gateway host: two hosts can each have a lookup running for the same key.
+Coalescing only works within one gateway host: two hosts can each have a lookup running for the same key. Callers should share an answer only if their consistency needs match, and waiters need a cap and timeouts, or a slow database fills the gateway's memory.
 
 <DecisionPath
   start="q"

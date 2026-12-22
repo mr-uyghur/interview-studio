@@ -61,7 +61,7 @@ const trace: AlgoTrace<Input> = {
       }
       show(
         record ? `New best: ${area}` : `${area} does not beat ${best}`,
-        `The ${leftShorter ? 'left' : 'right'} wall is ${height[left] === height[right] ? 'no taller' : 'shorter'} and caps the water. Any narrower container using it holds less, so drop it.`,
+        `The ${leftShorter ? 'left' : 'right'} wall is ${height[left] === height[right] ? 'no taller' : 'shorter'} and caps the water. No narrower container using it can hold more, so drop it.`,
         leftShorter
           ? { ts: 'best = Math.max(best, height[left] * width);', py: 'best = max(best, height[left] * width)' }
           : { ts: 'best = Math.max(best, height[right] * width);', py: 'best = max(best, height[right] * width)' },

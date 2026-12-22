@@ -54,7 +54,7 @@ levelExpectations:
 
 <Section id="contract" title="What a limit promises" eyebrow="01 · Scope">
 
-Every request is checked against rules such as "100 per minute per API key" or "5 logins per minute per IP address". Over the limit, the caller gets `429 Too Many Requests`.
+Every request is checked against rules such as "100 per minute per API key" or "5 logins per minute per IP address". Over the limit, the caller gets `429 Too Many Requests`. Several rules can apply at once (per user, per address, per route), and any one of them can refuse.
 
 <KeyIdeas
   items={[
@@ -103,7 +103,14 @@ if (allowed) tokens -= 1;`}
 
 <Section id="shared" title="Many gateways, one count" eyebrow="03 · Architecture">
 
-With ten gateways each counting alone, a client gets up to ten times the limit. They need shared state.
+<Approaches
+  title="Where does the check run?"
+  items={[
+    { name: "Inside each app server", verdict: "breaks", how: "Count in local memory.", good: ["No network call"], bad: ["Ten servers allow up to ten times the limit"] },
+    { name: "A separate limiter service", verdict: "works", how: "App servers ask it before doing work.", good: ["Can use account and business context"], bad: ["An extra hop and one more thing that can fail"] },
+    { name: "In the gateway, with a shared store", verdict: "scales", how: "The edge checks and refuses before any app server is touched.", good: ["Protects everything behind it"], bad: ["Sees only what is in the request, such as headers and token claims"], pick: "The usual default for API limits." }
+  ]}
+/>
 
 <ArchFlow
   title="Distributed rate limiter"
@@ -158,7 +165,7 @@ With ten gateways each counting alone, a client gets up to ten times the limit. 
     { from: "b", to: "r", text: "read tokens", state: { tokens: 1, admitted: 0 } },
     { from: "a", to: "r", text: "write 0, allow", state: { tokens: 0, admitted: 1 } },
     { from: "b", to: "r", text: "write 0, allow", tone: "bad", note: "Two requests passed on one token.", state: { tokens: 0, admitted: 2 } },
-    { from: "a", to: "r", text: "replay it as one script", tone: "done", note: "Redis runs a Lua script to completion before other commands, so only one request gets the token. Use its clock too.", state: { tokens: 0, admitted: 1 } }
+    { from: "a", to: "r", text: "replay it as one script", tone: "done", note: "Redis runs a Lua script to completion before other commands, so only one request gets the token. Grouping just the writes would not help: the read must be inside too.", state: { tokens: 0, admitted: 1 } }
   ]}
 />
 
@@ -188,8 +195,11 @@ With ten gateways each counting alone, a client gets up to ten times the limit. 
   ]}
 />
 
-- **Fail open or closed?** Open keeps the product up. Closed suits logins, payments and costly calls, where a flood is worse than errors.
+- **Fail open or closed?** Open keeps the product up, but passes any surge straight to your services. Closed suits logins, payments and costly calls.
 - **Rule changes.** Push new versions to gateways, keep the last good copy, and try a new limit in log-only mode first.
+
+- **Keep the check fast.** Reuse open connections to Redis, and keep each region's gateways and counters together.
+- **Refuse, do not queue.** Held requests use memory, and clients retry on top of them.
 - **Many regions.** A count per region is fast but lets a client get one limit in each. Divide the limit if that matters.
 
 </Section>

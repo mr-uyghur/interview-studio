@@ -153,7 +153,11 @@ function ArrayView({ p }: { p: ArrayPanel }) {
   const top = Math.max(1, ...nums.map((v, i) => v + (p.fill?.[i] ?? 0)));
   const barH = 120;
   const windows = p.windows ?? [];
-  const winLabelH = windows.some((w) => w.label) ? 18 : windows.length ? 6 : 0;
+  // Window labels that would touch each other alternate between two rows.
+  const labelled = windows.filter((w) => w.label && w.to >= w.from);
+  const winMid = (w: { from: number; to: number }) => ((w.from + w.to + 1) / 2) * cell;
+  const twoRows = labelled.some((a, i) => labelled.some((b, j) => j > i && Math.abs(winMid(a) - winMid(b)) < (textW(a.label!, 11) + textW(b.label!, 11)) / 2 + 6));
+  const winLabelH = labelled.length ? (twoRows ? 32 : 18) : windows.length ? 6 : 0;
   const bodyH = bars ? barH + 20 : cell;
   const byIndex = new Map<number, Array<{ name: string; tone: Tone }>>();
   p.pointers?.forEach((ptr, i) => {
@@ -189,7 +193,7 @@ function ArrayView({ p }: { p: ArrayPanel }) {
               style={{ fill: `color-mix(in oklab, ${c} 12%, transparent)`, stroke: c, transition: 'all 380ms' }}
             />
             {w.label && (
-              <Txt x={clampLabel(pad + ((w.from + w.to + 1) / 2) * cell, w.label)} y={8} size={11} color="var(--ink-secondary)">
+              <Txt x={clampLabel(pad + ((w.from + w.to + 1) / 2) * cell, w.label)} y={twoRows && labelled.indexOf(w) % 2 === 0 ? 22 : 8} size={11} color="var(--ink-secondary)">
                 {w.label}
               </Txt>
             )}
@@ -513,7 +517,10 @@ function GraphView({ p }: { p: GraphPanel }) {
         const ux = dx / len;
         const uy = dy / len;
         const twin = e.directed && all.has(key(e.to, e.from));
-        const bend = twin ? 20 : 0;
+        // Several edges between the same two nodes fan out instead of lying on top of each other.
+        const same = p.edges.filter((o) => (o.from === e.from && o.to === e.to) || (!twin && o.from === e.to && o.to === e.from));
+        const spread = same.length > 1 ? (same.indexOf(e) - (same.length - 1) / 2) * 44 * (e.from < e.to ? 1 : -1) : 0;
+        const bend = twin ? 20 : spread;
         const mx = (a.x + b.x) / 2 - uy * bend;
         const my = (a.y + b.y) / 2 + ux * bend;
         const hot = e.tone && e.tone !== 'idle' && e.tone !== 'mute';
@@ -529,7 +536,7 @@ function GraphView({ p }: { p: GraphPanel }) {
               style={{ stroke: hot ? TONE_VAR[e.tone!] : 'var(--border-strong)', ...tint }}
             />
             {label && (
-              <g transform={`translate(${mx - uy * (twin ? 0 : 9)}, ${my + ux * (twin ? 0 : 9)})`}>
+              <g transform={`translate(${mx - uy * (bend ? 0 : 9)}, ${my + ux * (bend ? 0 : 9)})`}>
                 <rect
                   x={-textW(label, 11) / 2 - 3}
                   y={-8}
@@ -713,7 +720,15 @@ function IntervalView({ p }: { p: IntervalPanel }) {
   const x = (v: number) => 22 + ((v - lo) / span) * (W - 44);
   const rows = p.items.map((it, i) => it.row ?? i);
   const top = p.cursors?.length ? 22 : 4;
-  const H = top + (Math.max(...rows) + 1) * 30 + 24;
+  const text = (it: (typeof p.items)[number]) => it.label ?? `[${it.start}, ${it.end}]`;
+  const width = (it: (typeof p.items)[number]) => Math.max(6, x(it.end) - x(it.start));
+  const fits = (it: (typeof p.items)[number]) => textW(text(it), 11) + 8 < width(it);
+  // A label beside a short bar can run into the next bar of the row. Then such labels go above their bars.
+  const above = p.items.some((a, i) => !fits(a) && p.items.some((b, j) => i !== j && rows[i] === rows[j] && b.start >= a.end && x(b.start) < x(a.end) + textW(text(a), 11) + 8));
+  const rowH = above ? 44 : 30;
+  const lift = above ? 14 : 0;
+  const clampX = (at: number, s: string) => Math.min(W - textW(s, 11) / 2 - 2, Math.max(textW(s, 11) / 2 + 2, at));
+  const H = top + (Math.max(...rows) + 1) * rowH + 24;
   const stepRaw = span / 10;
   const mag = 10 ** Math.floor(Math.log10(Math.max(stepRaw, 0.1)));
   const step = Math.max(1, [1, 2, 5, 10].map((m) => m * mag).find((m) => m >= stepRaw) ?? 1);
@@ -730,12 +745,13 @@ function IntervalView({ p }: { p: IntervalPanel }) {
         </g>
       ))}
       {p.items.map((it, i) => {
-        const w = Math.max(6, x(it.end) - x(it.start));
-        const label = it.label ?? `[${it.start}, ${it.end}]`;
-        const inside = textW(label, 11) + 8 < w;
+        const w = width(it);
+        const label = text(it);
+        const inside = fits(it);
+        const over = above && !inside;
         const flip = !inside && x(it.start) + w + textW(label, 11) + 8 > W;
         return (
-          <g key={it.id ?? i} style={{ transform: `translate(${x(it.start)}px, ${top + rows[i] * 30}px)`, ...glide }}>
+          <g key={it.id ?? i} style={{ transform: `translate(${x(it.start)}px, ${top + rows[i] * rowH + lift}px)`, ...glide }}>
             <rect
               y={3}
               width={w}
@@ -745,7 +761,7 @@ function IntervalView({ p }: { p: IntervalPanel }) {
               strokeDasharray={toneDash(it.tone)}
               style={{ fill: toneFill(it.tone), stroke: TONE_VAR[it.tone ?? 'idle'], transition: 'width 380ms, fill 250ms' }}
             />
-            <Txt x={inside ? w / 2 : flip ? -5 : w + 5} y={14.5} size={11} anchor={inside ? 'middle' : flip ? 'end' : 'start'} color={toneInk(it.tone)}>
+            <Txt x={over ? clampX(x(it.start) + w / 2, label) - x(it.start) : inside ? w / 2 : flip ? -5 : w + 5} y={over ? -4 : 14.5} size={11} anchor={inside || over ? 'middle' : flip ? 'end' : 'start'} color={toneInk(it.tone)}>
               {label}
             </Txt>
           </g>
@@ -754,7 +770,7 @@ function IntervalView({ p }: { p: IntervalPanel }) {
       {p.cursors?.map((c, i) => (
         <g key={i} style={{ transform: `translate(${x(c.at)}px, 0)`, ...glide }}>
           <line y1={16} y2={H - 18} strokeWidth={2} strokeDasharray="5 4" style={{ stroke: 'var(--viz-compare)' }} />
-          <Txt x={0} y={8} size={11} weight={700}>
+          <Txt x={clampX(x(c.at), c.label ?? '') - x(c.at)} y={8} size={11} weight={700}>
             {c.label}
           </Txt>
         </g>

@@ -1,0 +1,124 @@
+---
+id: "articles/company-interviews/understanding-job-levels-at-faang-companies"
+subtitle: "Translate E5, L4, SDE II and 63 into one ladder, and see where promotion pressure stops."
+readingMinutes: 3
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source's level chart is an image we could not read, so salaries, years of experience and the row by row mapping were not compared."
+    - "Level names and terminal levels are as of the source article. Companies change them, and mappings are approximate."
+sections:
+  - id: "ladder"
+    title: "One ladder, many names"
+    eyebrow: "01 · Names"
+    checkpoint:
+      prompt: "A friend says their Microsoft promotion from 60 to 61 equals a Google promotion from L4 to L5. What is wrong?"
+      options:
+        - "Microsoft has no promotions"
+        - "Microsoft's steps are smaller, so one step is not a full level"
+        - "Google does not use L numbers"
+        - "Microsoft numbers go down as you rise"
+      correctIndex: 1
+      explanation: "Microsoft uses many numbered steps. It often takes several to match one jump elsewhere."
+  - id: "terminal"
+    title: "Where you may stay"
+    eyebrow: "02 · Terminal level"
+    checkpoint:
+      prompt: "What does reaching a terminal level mean?"
+      options:
+        - "Your career there is over"
+        - "You must move into management"
+        - "You are no longer expected to be promoted on a clock"
+        - "Your pay is frozen"
+      correctIndex: 2
+      explanation: "Further promotion is possible, but staying put is acceptable."
+  - id: "tracks"
+    title: "Two tracks"
+    eyebrow: "03 · Managers"
+levelExpectations:
+  mid:
+    - "Knows their equivalent level at the target company"
+  senior:
+    - "Asks which level a loop targets before preparing"
+  staff:
+    - "Compares offers by scope as well as title"
+---
+
+<Section id="ladder" title="One ladder, many names" eyebrow="01 · Names">
+
+Titles do not travel. The number on the offer does, once you translate it. Treat each row as a rough match.
+
+<TradeoffTable
+  headers={["Company", "Level label", "Reading it"]}
+  rows={[
+    ["Meta", "E3, E4, E5...", "E3 is entry level"],
+    ["Google, Netflix", "L3, L4, L5...", "L is for level"],
+    ["Amazon", "SDE I, II, III, then Principal", "SDE is Software Development Engineer"],
+    ["Apple", "ICT3, ICT4...", "Individual contributor, technical"],
+    ["Microsoft", "59, 60, ... 70+", "Many small steps"]
+  ]}
+/>
+
+In everyday speech the rungs run from junior through mid-level, senior and staff up to principal.
+
+<BarCompare
+  title="Rungs from entry to the source's terminal level"
+  items={[
+    { label: "Meta: E3 to E5", value: 2 },
+    { label: "Amazon: SDE I to SDE II", value: 1 },
+    { label: "Microsoft: 59 to 63", value: 4, tone: "compare", note: "Smaller steps, so more of them." }
+  ]}
+/>
+
+</Section>
+
+<Section id="terminal" title="Where you may stay" eyebrow="02 · Terminal level">
+
+Below the **terminal level**, you are expected to move up within a set time or you risk your job. At or above it, staying is fine. As of the source article:
+
+<FlipCards
+  title="Guess, then flip"
+  cards={[
+    { front: "Meta terminal level?", back: "E5" },
+    { front: "Google terminal level?", back: "L4" },
+    { front: "Amazon terminal level?", back: "SDE II" },
+    { front: "Apple terminal level?", back: "ICT4" },
+    { front: "Microsoft terminal level?", back: "63" },
+    { front: "Netflix terminal level?", back: "The source lists none." }
+  ]}
+/>
+
+Terminal does not mean easy to reach or easy to keep. Performance still counts.
+
+</Section>
+
+<Section id="tracks" title="Two tracks" eyebrow="03 · Managers">
+
+Around staff level the ladder forks. You can keep growing as an **individual contributor** (IC) without reports, or become a manager. Management is a different job, not the only way up.
+
+<StateFlow
+  title="Meta's fork, as described by the source"
+  start="e5"
+  states={[
+    { id: "e5", label: "E5 senior", at: [0, 1], note: "The last shared rung." },
+    { id: "e6", label: "E6 staff", at: [2, 0], note: "IC path. Influence through technical work." },
+    { id: "e7", label: "E7", at: [4, 0], note: "Wider IC scope." },
+    { id: "m1", label: "M1 manager", at: [2, 2], note: "Same level as E6." },
+    { id: "m2", label: "M2 manager", at: [4, 2], note: "Same level as E7." }
+  ]}
+  moves={[
+    { from: "e5", to: "e6", label: "promotion" },
+    { from: "e6", to: "e7", label: "promotion" },
+    { from: "e5", to: "m1", label: "manage" },
+    { from: "m1", to: "m2", label: "promotion" },
+    { from: "e6", to: "m1", label: "switch track" },
+    { from: "m1", to: "e6", label: "switch back" }
+  ]}
+/>
+
+Before you interview, ask the recruiter for the target level. It changes which stories and how much depth you need. See [what happens after the interview](/learn/articles/company-interviews/what-happens-after-the-interview) for how a level gets adjusted.
+
+</Section>

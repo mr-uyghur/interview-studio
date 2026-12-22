@@ -43,7 +43,7 @@ sections:
 levelExpectations:
   mid:
     - "Gets to a working deposit and pickup with three small classes."
-    - "Rejects unknown, used and expired codes with different answers."
+    - "Refuses unknown, used and expired codes, and tells an expired one apart."
   senior:
     - "Keeps one source of truth for door occupancy and explains why."
     - "Injects time and code generation so the rules can be tested."
@@ -98,7 +98,7 @@ Press play, then check two things: which door a small parcel takes, and what hap
     { title: "Deposit: choose", text: "Take the smallest of those. Putting a letter in an L door can turn away the next large box." },
     { title: "Deposit: commit", text: "Make a code, attach the token to the door, add it to the map." },
     { title: "Pickup", text: "Look up the code. Unknown, expired and valid are three different answers." },
-    { title: "Sweep", text: "Free expired doors and report their numbers so staff know what to empty." }
+    { title: "Sweep", text: "Staff empty the expired doors. Only then are they freed. If that can take a while, split it: open them first, free each one when staff confirm." }
   ]}
 />
 
@@ -125,6 +125,10 @@ Codes here count up in a fixed pattern so tests can predict them. Real codes com
       question: "Two couriers use the screen and the phone app at once.",
       signal: "Filtering and claiming a door must be one atomic step: a lock in memory, or a conditional update in a database.",
       redFlag: "Locks only the line that writes the token."
+    },
+    {
+      question: "The wall has thousands of doors. Is scanning them all a problem?",
+      signal: "Keep a queue of free doors per size for constant time. It is a second copy of the truth, so add it only when the scan is measured to be slow."
     },
     {
       question: "Fit rules now depend on height and width, not three letters.",

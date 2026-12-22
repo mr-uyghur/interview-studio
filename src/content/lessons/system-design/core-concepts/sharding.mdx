@@ -63,9 +63,9 @@ levelExpectations:
 
 <Section id="need" title="First, prove you need it" eyebrow="01 · Restraint">
 
-**Sharding** splits one dataset across several databases. Each **shard** holds some of the rows. You gain write capacity and storage. You lose easy joins, transactions and uniqueness checks across shards.
+**Sharding** splits one dataset across several databases. Each **shard** holds some of the rows. (**Partitioning** usually means splitting a table inside one database, by rows or by columns. It tidies big tables but adds no machine.) You gain write capacity and storage. You lose easy joins, transactions and uniqueness checks across shards.
 
-So try the cheaper moves first: fix slow queries, buy a bigger machine, add a cache and read replicas, archive old rows. None of the last three adds write capacity, and when writes or size are the limit, you shard.
+So try the cheaper moves first: fix slow queries, buy a bigger machine, add a cache and read replicas, archive old rows. Caches and replicas add no write capacity. When the biggest sensible machine cannot keep up with the writes or hold the data, you shard.
 
 <Estimator
   title="How many shards?"
@@ -103,13 +103,13 @@ How keys map to shards matters too. **Hash** spreads evenly but loses ranges. **
 
 <Concept3D scene="shards" title="Where does the load go?" />
 
-For a hot key, cache its reads. For hot writes, split the key into `key:0` to `key:9` and combine on read. Or move that one tenant to its own shard.
+For a hot key, cache its reads. For hot writes, split the key into `key:0` to `key:9` and combine on read. Or move that one tenant to its own shard. Some stores split a busy or oversized range by themselves, though no split can divide a single key.
 
 </Section>
 
 <Section id="across" title="When one shard is not enough" eyebrow="03 · Across shards">
 
-A query without the shard key must ask every shard. This is **scatter-gather**.
+A query without the shard key must ask every shard. This is **scatter-gather**. If it is common, do not accept it: keep a second copy keyed for that query, precompute the answer in a background job, or cache it. A rare admin report can stay slow.
 
 <ArchFlow
   title="A sharded chat store"
@@ -138,13 +138,16 @@ A query without the shard key must ask every shard. This is **scatter-gather**.
     { id: "one", label: "Open a conversation", stage: 1, steps: [
       { from: "app", to: "router", packet: "chat 81", say: "The request carries the shard key." },
       { from: "router", to: "s2", packet: "last 50", say: "One shard does all the work." },
-      { from: "s2", to: "router", packet: "50 rows", say: "The reply comes straight back." }
+      { from: "s2", to: "router", packet: "50 rows", say: "The reply comes straight back." },
+      { from: "router", to: "app", packet: "50 rows", say: "Nothing to merge." }
     ] },
     { id: "all", label: "Search every chat", stage: 1, steps: [
       { from: "app", to: "router", packet: "find 'invoice'", say: "No conversation id, so the router cannot choose." },
       { from: "router", to: "s1", say: "It asks shard 1." },
       { from: "router", to: "s2", say: "And shard 2, in parallel in a real system." },
-      { from: "router", to: "s3", tone: "slow", say: "And shard 3. The answer is only as fast as the slowest shard." }
+      { from: "router", to: "s3", tone: "slow", say: "And shard 3. The answer is only as fast as the slowest shard." },
+      { from: "s3", to: "router", tone: "slow", say: "The last shard finally replies." },
+      { from: "router", to: "app", packet: "merged", say: "The router merges and sorts the results from all three." }
     ] },
     { id: "down", label: "A shard is down", stage: 1, steps: [
       { from: "app", to: "router", packet: "chat 17", say: "This conversation lives on shard 3." },
@@ -152,7 +155,8 @@ A query without the shard key must ask every shard. This is **scatter-gather**.
     ] },
     { id: "idx", label: "Search with an index", stage: 2, steps: [
       { from: "s2", to: "search", packet: "new message", tone: "async", say: "Changes are streamed to the index after they are saved." },
-      { from: "app", to: "search", packet: "find 'invoice'", say: "One query, one place. Each user must only see their own chats, so filter by membership." }
+      { from: "app", to: "search", packet: "find 'invoice'", say: "One query, one place. Each user must only see their own chats, so filter by membership." },
+      { from: "search", to: "app", packet: "matches", say: "No shard was fanned out to." }
     ] }
   ]}
 />
@@ -201,6 +205,6 @@ Avoid `% N` on the number of machines. Instead hash keys into many fixed **logic
   ]}
 />
 
-Vitess, Citus, MongoDB and DynamoDB do much of the routing and moving for you. Choosing the key is still your job.
+Vitess, Citus, MongoDB, Cassandra and DynamoDB handle much of the routing and moving, some on their own and some when an operator asks. Choosing the key is still your job.
 
 </Section>

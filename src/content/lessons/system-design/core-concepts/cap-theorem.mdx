@@ -74,7 +74,7 @@ A guest in Europe asks for the last room in a hotel. Europe cannot know whether 
   nodes={[
     { id: "us", kind: "client", label: "Guest, New York", at: [0, 0] },
     { id: "eu", kind: "client", label: "Guest, Paris", at: [0, 2] },
-    { id: "usdb", kind: "db", label: "US copy", at: [2, 0], why: "In the consistent design this side holds the majority and keeps accepting bookings." },
+    { id: "usdb", kind: "db", label: "US copy", at: [2, 0], why: "In the consistent design this copy is the leader for bookings, so it keeps accepting them." },
     { id: "link", kind: "external", label: "Ocean link", at: [3.4, 1], why: "Networks drop, delay and split. You do not get to opt out." },
     { id: "eudb", kind: "db", label: "Europe copy", at: [2, 2], why: "Healthy, but cut off from the other copy." }
   ]}
@@ -99,7 +99,8 @@ A guest in Europe asks for the last room in a hotel. Europe cannot know whether 
       { from: "us", to: "usdb", packet: "book room 12", down: ["link"], say: "New York books it." },
       { from: "eu", to: "eudb", packet: "book room 12", down: ["link"], say: "Paris books it too." },
       { from: "eudb", to: "eu", packet: "confirmed", tone: "slow", down: ["link"], say: "Both guests are happy for now. Someone must fix this when the link returns." },
-      { from: "usdb", to: "link", packet: "conflict!", tone: "fail", say: "After healing, the two copies discover one room sold twice." }
+      { from: "usdb", to: "link", packet: "room 12 taken", tone: "async", say: "The link returns and the changes are exchanged." },
+      { from: "link", to: "eudb", packet: "conflict!", tone: "fail", say: "The two copies discover one room sold twice." }
     ] }
   ]}
 />
@@ -123,7 +124,7 @@ ACID consistency means a transaction leaves the data obeying its rules, such as 
     cp: { answer: "Prefer consistency", why: "Bookings, payments, unique usernames. Send these writes through one leader or a majority, and accept errors on the cut-off side." },
     mine: { ask: "Must people see their own change at once?", options: [{ label: "Yes", to: "ryw" }, { label: "No", to: "ap" }] },
     ryw: { answer: "Available, with read-your-writes", why: "Profile edits, settings. Pin that user to a copy that has their write, and let others lag." },
-    ap: { answer: "Prefer availability", why: "Reviews, view counts, hotel descriptions. Show what you have and catch up later." }
+    ap: { answer: "Prefer availability", why: "Reviews, view counts, hotel descriptions. Read from asynchronous replicas and caches, fed by replication or change data capture, and catch up later." }
   }}
 />
 

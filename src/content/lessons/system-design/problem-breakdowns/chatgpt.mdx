@@ -82,7 +82,7 @@ Two facts drive the design. An answer takes seconds, and the hardware that produ
 
 <Section id="path" title="Follow one prompt" eyebrow="02 · Architecture">
 
-The client sends `POST /chats/{id}/messages` and gets a run ID. It then reads that run's events.
+The client sends `POST /chats/{id}/messages` and gets a run ID. It then reads that run's events. Past chats come from `GET /chats`, and `GET /chats/{id}/messages` pages through one, newest first.
 
 <ArchFlow
   title="Chat serving"
@@ -154,7 +154,7 @@ The client sends `POST /chats/{id}/messages` and gets a run ID. It then reads th
     { id: "queued", label: "Queued", at: [0, 1], note: "Waiting for a GPU slot." },
     { id: "running", label: "Generating", at: [2, 1], note: "Tokens flow into the buffer.", tone: "active" },
     { id: "done", label: "Done", at: [4, 0], note: "Saved to the conversation.", tone: "done" },
-    { id: "cancelled", label: "Cancelled", at: [4, 2], note: "The worker frees the memory at once and keeps the partial text." },
+    { id: "cancelled", label: "Cancelled", at: [4, 2], note: "Stop is routed to the worker holding the run. It frees the memory at once, and the partial text is kept." },
     { id: "failed", label: "Failed", at: [2, 3], note: "Worker lost. Retry as a new attempt and tell the client to discard the partial text.", tone: "bad" }
   ]}
   moves={[

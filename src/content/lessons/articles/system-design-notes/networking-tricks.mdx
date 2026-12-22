@@ -1,0 +1,127 @@
+---
+id: "articles/system-design-notes/networking-tricks"
+subtitle: "Push with plain HTTP, let clients pick servers, and stop calling a dependency that is down."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Thresholds, timings and the event names in the examples are invented."
+sections:
+  - id: "push"
+    title: "Push with SSE"
+    eyebrow: "01 · One-way streams"
+  - id: "balance"
+    title: "Balance in the client"
+    eyebrow: "02 · One hop fewer"
+    checkpoint:
+      prompt: "When is client-side load balancing a poor fit?"
+      options:
+        - "Two internal services you own, calling each other heavily"
+        - "A public API used by browsers and third parties you do not control"
+        - "A database driver that knows which node holds a key"
+        - "A service mesh sidecar next to each caller"
+      correctIndex: 1
+      explanation: "You cannot make strangers keep a fresh server list or follow your retry rules."
+  - id: "break"
+    title: "Break the circuit"
+    eyebrow: "03 · Failure"
+    checkpoint:
+      prompt: "A dependency is down and each call waits 10 seconds to time out. What does an open breaker change?"
+      options:
+        - "It makes the dependency faster"
+        - "It retries each call until one succeeds"
+        - "Calls fail at once, freeing threads and giving the dependency room to recover"
+        - "It moves the data to another region"
+      correctIndex: 2
+      explanation: "Failing fast protects the caller and stops a pile-up on a struggling service."
+levelExpectations:
+  mid:
+    - "Knows a load balancer, polling and timeouts"
+  senior:
+    - "Chooses SSE or WebSockets by direction and adds breakers with a fallback"
+  staff:
+    - "Weighs who owns the client, how fast server lists change and how a recovery could stampede"
+---
+
+<Section id="push" title="Push with SSE" eyebrow="01 · One-way streams">
+
+**Server-sent events** keep one HTTP response open and write small messages into it. The browser's `EventSource` reconnects by itself and can report the last event id it saw. Use it for progress bars, live scores or streamed model answers.
+
+<SequencePlayer
+  title="A dropped stream resumes"
+  actors={[{ id: "b", label: "Browser" }, { id: "s", label: "Server" }]}
+  steps={[
+    { from: "b", to: "s", text: "GET /build/7/events" },
+    { from: "s", to: "b", text: "id 1: compiling" },
+    { from: "s", to: "b", text: "id 2: testing" },
+    { from: "s", to: "b", text: "connection drops", tone: "bad", dashed: true },
+    { from: "b", to: "s", text: "reconnect, Last-Event-ID: 2", note: "Automatic. The server must still keep recent events to replay." },
+    { from: "s", to: "b", text: "id 3: passed", tone: "done" }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["", "Direction", "Good for", "Catch"]}
+  rows={[
+    ["Polling", "Client asks", "Rare changes", "Wasted requests, delay"],
+    ["SSE", "Server to client", "Live feeds", "Proxies may buffer; HTTP/1.1 limits open streams"],
+    ["WebSockets", "Both ways", "Chat, games", "Stateful connections to manage"]
+  ]}
+/>
+
+Mobile push services suit occasional alerts, not a stream you need on time.
+
+</Section>
+
+<Section id="balance" title="Balance in the client" eyebrow="02 · One hop fewer">
+
+A **load balancer** spreads requests across servers. The caller can do that itself: it fetches the list of healthy servers from a **registry**, keeps it, and picks one per request. You save a network hop and a shared bottleneck. The price is that every client needs the logic and may hold a stale list. Redis Cluster clients and DNS work on this idea.
+
+<ArchFlow
+  title="Direct calls with a local server list"
+  nodes={[
+    { id: "reg", kind: "coordinator", label: "Registry", sub: "who is healthy", at: [1.5, 0], why: "Servers register here. It is not on the request path." },
+    { id: "orders", kind: "service", label: "Order service", sub: "caches the list", at: [0, 1.5], why: "Picks a server itself, for example at random or round robin." },
+    { id: "p1", kind: "service", label: "Price server A", at: [3, 1] },
+    { id: "p2", kind: "service", label: "Price server B", at: [3, 2.5] }
+  ]}
+  edges={[{ from: "orders", to: "reg" }, { from: "orders", to: "p1" }, { from: "orders", to: "p2" }]}
+  flows={[
+    { id: "ok", label: "Normal call", steps: [
+      { from: "orders", to: "reg", packet: "who serves price?", tone: "async", say: "Done now and then, not per request." },
+      { from: "orders", to: "p1", packet: "get price", say: "Straight to a server." }
+    ] },
+    { id: "dead", label: "A server dies", steps: [
+      { from: "orders", to: "p1", packet: "get price", tone: "fail", down: ["p1"], say: "The list is stale, so this call fails." },
+      { from: "orders", to: "p2", packet: "retry", down: ["p1"], say: "A safe-to-repeat call goes to another server." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="break" title="Break the circuit" eyebrow="03 · Failure">
+
+Retrying a dead service makes recovery harder. A **circuit breaker** counts failures and, past a limit, stops calling for a while. Click through its states.
+
+<StateFlow
+  start="closed"
+  states={[
+    { id: "closed", label: "Closed", at: [0, 1], note: "Calls pass. Failures are counted.", tone: "done" },
+    { id: "open", label: "Open", at: [2, 0], note: "Calls fail immediately. Serve a fallback.", tone: "bad" },
+    { id: "half", label: "Half-open", at: [4, 1], note: "Let a few trial calls through.", tone: "compare" }
+  ]}
+  moves={[
+    { from: "closed", to: "open", label: "too many failures" },
+    { from: "open", to: "half", label: "cool-off over" },
+    { from: "half", to: "closed", label: "trial succeeds" },
+    { from: "half", to: "open", label: "trial fails" }
+  ]}
+/>
+
+Pair it with short timeouts and retries with backoff and random jitter. More in [networking essentials](/learn/system-design/core-concepts/networking-essentials).
+
+</Section>

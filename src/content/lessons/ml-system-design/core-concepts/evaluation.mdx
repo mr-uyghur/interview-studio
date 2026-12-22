@@ -72,14 +72,14 @@ A classifier outputs a score. The **threshold** turns it into an action. Here ar
 <StepPlayer
   title="One model, four thresholds"
   frames={[
-    { title: "Flag nothing", note: "Accuracy is 95% and the model is useless. Accuracy hides rare classes.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[0, 50], [0, 950]], tones: { "0,1": "bad" } }], vars: { precision: "undefined", recall: "0%" } },
+    { title: "Flag nothing", note: "Accuracy is 95% and the model is useless. Accuracy hides rare classes.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[0, 50], [0, 950]], tones: { "0,1": "bad" } }], vars: { precision: "nothing flagged", recall: "0%" } },
     { title: "High threshold", note: "Flag only the obvious. Few innocent posts hit, many bad ones missed.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[27, 23], [3, 947]], tones: { "0,0": "done", "0,1": "bad" } }], vars: { precision: "90%", recall: "54%" } },
     { title: "Middle threshold", note: "Catch far more, at the price of 18 wrong flags.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[42, 8], [18, 932]], tones: { "0,0": "done", "1,0": "compare" } }], vars: { precision: "70%", recall: "84%" } },
     { title: "Low threshold", note: "Nearly everything bad is caught, but 3 of every 4 flags are wrong.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[48, 2], [152, 798]], tones: { "0,0": "done", "1,0": "bad" } }], vars: { precision: "24%", recall: "96%" } }
   ]}
 />
 
-**Precision:** of what you flagged, how much was right. **Recall:** of what was there, how much you found. **PR-AUC** summarises both over all thresholds and is more informative than ROC-AUC when positives are rare.
+**Precision:** of what you flagged, how much was right. **Recall:** of what was there, how much you found. **PR-AUC** summarises both over all thresholds and is more informative than ROC-AUC when positives are rare. A common way to set the threshold: fix the precision the product can live with, then take the most recall you can get.
 
 <Estimator
   title="Rarity crushes precision"
@@ -146,5 +146,19 @@ BLEU and ROUGE count word overlap with a reference answer, so a correct answer i
 />
 
 Also split by time (train on the past, test on the next week), report results per segment, and remember that some effects take months. A small long-running holdout group catches them.
+
+<Steps items={[
+  { title: "Offline", text: "Replay held-out data from a later period than training." },
+  { title: "Shadow", text: "Score live traffic without acting. Check latency, score spread and a reviewed sample." },
+  { title: "A/B test", text: "Act for a small share. Watch the target metric and guardrails such as complaints and latency." },
+  { title: "Holdout", text: "Keep a small group on the old system to see slow effects." }
+]} />
+
+<FlipCards title="Likely follow-ups" cards={[
+  { front: "People click the top result because it is on top", back: "Position bias. Weight each click by how likely that position was to be seen (inverse propensity), using a little randomised traffic to measure it." },
+  { front: "Comparing two rankers with little traffic", back: "Interleave: mix both lists for the same user and count whose items win. It needs far less traffic than A/B, but cannot measure retention or revenue." },
+  { front: "Metrics for lists besides NDCG", back: "Recall@k, MRR, coverage of the catalogue, and calibration: do items scored 0.2 get clicked about 20% of the time?" },
+  { front: "Labels are expensive", back: "Sample more where the model is unsure or scores high, and reweight so totals stay unbiased." }
+]} />
 
 </Section>

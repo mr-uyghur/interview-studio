@@ -103,7 +103,7 @@ So two people changing different properties never clash. Two people changing the
   ]}
 />
 
-Creating an object uses an ID that includes the client's own ID, so it works offline. Deleting removes the object's data from the server; the client that deleted it keeps a copy for undo.
+Creating an object uses an ID that includes the client's own ID, so it works offline. Deleting removes the object's data from the server; the client that deleted it keeps a copy for undo. A property write never creates an object, so a late edit to a deleted ID is simply dropped.
 
 </Section>
 
@@ -191,6 +191,7 @@ Offline work uses the same path: download the file again, reapply your edits on 
 <FollowUps
   items={[
     { question: "Would you use this for a text editor?", signal: "No: one value per property loses concurrent typing. Use OT or a text CRDT for that field.", redFlag: "Claiming last-writer-wins merges text." },
+    { question: "Why not let editors connect to any server and share edits over pub/sub?", signal: "Then writes to one file arrive at several servers and something else must order them. Pinning a file to one process turns a per-edit problem into a per-file ownership one." },
     { question: "One file gets 500 editors. Now what?", signal: "The single process is the limit: batch and throttle updates, cap editors, or make extras view-only. Splitting a file across owners brings ordering problems back." }
   ]}
 />

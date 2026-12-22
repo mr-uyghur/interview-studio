@@ -1,0 +1,107 @@
+---
+id: "articles/people-and-career/ace-faang-behavioral-interview"
+subtitle: "The same question has a different right answer at each level. Match the size of your story to the job."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Dated, single source: the four Meta areas (conflict, ambiguity, results, growth) and the E3 to E6 level descriptions. Check with your recruiter."
+    - "The examples and the scope ladder are our own, invented to illustrate."
+sections:
+  - id: "ladder"
+    title: "One conflict, four sizes"
+    eyebrow: "01 · Scope"
+    checkpoint:
+      prompt: "You target E6. Your freshest conflict is a naming argument with one junior teammate. What should you do?"
+      options:
+        - "Use it, since recent stories are the most credible"
+        - "Find an older story where teams or leaders disagreed on direction"
+        - "Tell it, but describe the argument as if it had affected the whole organisation"
+        - "Say you avoid conflict"
+      correctIndex: 1
+      explanation: "Scope is evidence of level. Pick the story by its size, not its date, and never inflate it."
+  - id: "areas"
+    title: "What grows in each area"
+    eyebrow: "02 · Four areas"
+  - id: "test"
+    title: "Test your story"
+    eyebrow: "03 · Check"
+    checkpoint:
+      prompt: "Which sentence best shows senior-level work?"
+      options:
+        - "\"We all agreed eventually and shipped\""
+        - "\"I worked very hard and stayed late\""
+        - "\"My manager weighed both options, made the final decision and then I built it\""
+        - "\"I got two leads to agree on test criteria, then chose by the results\""
+      correctIndex: 3
+      explanation: "It names your action, the people you moved and how the decision was made."
+levelExpectations:
+  mid:
+    - "Takes initiative inside their team without being told"
+  senior:
+    - "Leads others through a disagreement or an unclear problem"
+  staff:
+    - "Shapes direction across teams and can say what changed because of it"
+---
+
+<Section id="ladder" title="One conflict, four sizes" eyebrow="01 · Scope">
+
+A behavioral round can decide your level, not only your pass. A tidy story about a small problem can get you offered a lower one. Below, one invented theme, "how should we deploy?", grows with the job. The E numbers are Meta's level names.
+
+<Steps items={[
+  { title: "New grad (E3)", text: "A project partner and I wanted different deploy scripts. I listened, we tried both on a branch, and I asked our tutor where we were stuck." },
+  { title: "Mid-level (E4)", text: "Two teammates stalled a release over rollout style. I set up a short session, wrote down the shared goal and proposed a trial on one service." },
+  { title: "Senior (E5)", text: "I led a team split between two release designs. I agreed the criteria first, ran the comparison and owned the decision and its risks." },
+  { title: "Staff (E6)", text: "Platform and product groups wanted opposite release rules. I mapped what each would lose, won a director's support for tiers, and the teams adopted them." }
+]} />
+
+</Section>
+
+<Section id="areas" title="What grows in each area" eyebrow="02 · Four areas">
+
+The source article names four areas Meta scores. In each, the thing that grows is how far your effect reaches and how little direction you needed.
+
+<TradeoffTable
+  headers={["Area", "Early career shows", "Senior shows", "Staff adds"]}
+  rows={[
+    ["Conflict", "Raises it calmly, gets help when needed", "Facilitates others to a decision", "Aligns groups with competing goals"],
+    ["Ambiguity", "Splits the work, asks good questions", "Defines goals and unknowns for a team", "Sets direction where none exists"],
+    ["Results", "Finishes a feature well", "Delivers a project across teams", "Argues for a bet and lands it"],
+    ["Growth", "Learns a new skill", "Changes how the team learns", "Changes how the organisation learns"]
+  ]}
+/>
+
+A trap at the top is describing programmes and culture in general terms. "I drive innovation" scores nothing. Name the one decision, the resistance and the outcome.
+
+</Section>
+
+<Section id="test" title="Test your story" eyebrow="03 · Check">
+
+<DecisionPath
+  title="Is this story big enough?"
+  start="own"
+  nodes={{
+    own: { ask: "Did you make the key decision or move yourself?", options: [{ label: "Yes", to: "reach" }, { label: "I mostly followed", to: "swap" }] },
+    reach: { ask: "Who did it affect?", options: [{ label: "My own tasks", to: "early" }, { label: "My team", to: "mid" }, { label: "Several teams", to: "wide" }] },
+    early: { answer: "Fine for early career", why: "Above that, look for a story where other people changed what they did." },
+    mid: { answer: "Fits mid-level or senior", why: "For senior, make your leadership of others visible, not just your own tickets." },
+    wide: { answer: "Staff material", why: "Show how you influenced people who did not report to you." },
+    swap: { answer: "Pick another story", why: "Interviewers can only score choices you made." }
+  }}
+/>
+
+<FlipCards
+  title="Upgrade a weak line"
+  cards={[
+    { front: "\"We resolved it through open communication\"", back: "Say what you did: the question you asked, the data you got, the option you proposed." },
+    { front: "\"It was a great success\"", back: "Say what changed, for whom, and how you know." },
+    { front: "\"I learned teamwork matters\"", back: "Name one thing you now do differently, and a time you did it." }
+  ]}
+/>
+
+To choose among several stories, see [picking a response](/learn/behavioral/course/select-choosing-responses-strategically).
+
+</Section>

@@ -57,7 +57,7 @@ levelExpectations:
 
 The service shows a product's price over time and emails you when it falls below your number. A browser extension shows the same chart on the shop's own pages.
 
-The shop does not push changes to us. We must go and look, politely, within whatever rate and terms it allows. That budget shapes everything.
+The shop does not push changes to us. We must go and look, politely, within whatever rate and terms it allows. That budget shapes everything. Aim for charts in under half a second, and alerts within about an hour of a change.
 
 <Estimator
   title="Spend the fetch budget"
@@ -79,7 +79,7 @@ The shop does not push changes to us. We must go and look, politely, within what
 
 <Section id="design" title="Three jobs, one price feed" eyebrow="02 · Architecture">
 
-Collect prices, show history, send alerts. Keep them apart with a stream of **price changes**: a check that finds the same price records only "checked at". That keeps history small.
+Collect prices, show history, send alerts. Keep them apart with a stream of **price changes**: a check that finds the same price records only "checked at". That keeps history small. New products join the list when a user pastes a link, when the extension opens a page we do not know, or from slow crawling of category pages.
 
 <ArchFlow
   title="Price tracker"
@@ -117,12 +117,19 @@ Collect prices, show history, send alerts. Keep them apart with a stream of **pr
       { from: "crawl", to: "feed", packet: "35 → 28", say: "The price differs from the last one, so a change is published." },
       { from: "feed", to: "db", packet: "new point", tone: "async", say: "History gains one point." },
       { from: "feed", to: "alert", packet: "35 → 28", tone: "async", say: "The matcher looks for armed watches with a threshold above 28." },
-      { from: "alert", to: "mail", packet: "lamp is 28", say: "Each match is marked as fired, then sent." }
+      { from: "alert", to: "db", packet: "mark fired", say: "Each match leaves the armed state before anything is sent." },
+      { from: "alert", to: "mail", packet: "lamp is 28", say: "The email or push goes out." }
     ] },
     { id: "chart", label: "Open a chart", steps: [
       { from: "web", to: "api", packet: "history: lamp", say: "The extension asks while the user is on the product page." },
       { from: "api", to: "cache", packet: "lamp, 1 year", say: "A ready, downsampled series is returned in milliseconds." },
       { from: "api", to: "web", packet: "points", say: "A few hundred points are enough to draw a year." }
+    ] },
+    { id: "tip", label: "Extension reports a price", steps: [
+      { from: "web", to: "api", packet: "lamp: 28?", say: "The extension sees a price that differs from our last one." },
+      { from: "api", to: "plan", packet: "check soon", tone: "async", say: "The report only moves the lamp up the queue. It is not written to history." },
+      { from: "plan", to: "crawl", packet: "check lamp", say: "A fetcher picks it up ahead of routine checks." },
+      { from: "crawl", to: "shop", packet: "GET page", say: "Our own fetch decides what the price is." }
     ] },
     { id: "blocked", label: "Shop blocks us", steps: [
       { from: "plan", to: "crawl", packet: "check lamp", say: "Business as usual on our side." },

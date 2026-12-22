@@ -1,0 +1,120 @@
+---
+id: "articles/system-design-notes/staff-level-system-design"
+subtitle: "A staff round rewards choosing the hard part, cutting the rest and making calls like a peer."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "These habits are one interviewer's view (single source, article dated 2024). Companies weigh them differently."
+    - "The feature flag example and its numbers are invented."
+sections:
+  - id: "crux"
+    title: "Spend time on the hard part"
+    eyebrow: "01 · Focus"
+    checkpoint:
+      prompt: "The design is ordinary CRUD except for jobs that run for an hour and must not be lost. What do you do?"
+      options:
+        - "Define every table column first"
+        - "Sketch the routine parts briefly and go deep on job durability"
+        - "Explain how a load balancer picks servers"
+        - "Wait for the interviewer to choose"
+      correctIndex: 1
+      explanation: "The long jobs carry the risk, so that is where your judgment can show."
+  - id: "cut"
+    title: "Cut what need not scale"
+    eyebrow: "02 · Simplicity"
+  - id: "decide"
+    title: "Decide, then explain briefly"
+    eyebrow: "03 · Voice"
+    checkpoint:
+      prompt: "Which answer is strongest?"
+      options:
+        - "There are four queues we could use, each with trade-offs"
+        - "Whatever you prefer"
+        - "Queues are asynchronous buffers that decouple services"
+        - "A managed queue: we need retries, not replay. I'd revisit if readers multiply"
+      correctIndex: 3
+      explanation: "It chooses, gives the deciding reason and says what would change the answer."
+levelExpectations:
+  mid:
+    - "Builds a correct design with guidance"
+  senior:
+    - "Handles the complex version of each problem well"
+  staff:
+    - "Asks whether the complex version is needed at all, then goes deep where risk really is"
+---
+
+<Section id="crux" title="Spend time on the hard part" eyebrow="01 · Focus">
+
+A staff round is not a senior round done faster. Your interviewer is usually very experienced and wants to see how you think with a peer.
+
+<Steps items={[
+  { title: "Sort the problem", text: "Say which parts are routine and which are risky." },
+  { title: "Park with a promise", text: "\"Keeping flags fresh is the tricky bit. I'll come back to it.\"" },
+  { title: "Move fast through the routine", text: "An admin CRUD screen needs one sentence." },
+  { title: "Return and go deep", text: "Failure cases, numbers and what you have seen go wrong in real systems." }
+]} />
+
+</Section>
+
+<Section id="cut" title="Cut what need not scale" eyebrow="02 · Simplicity">
+
+Take a feature flag service: apps ask "is this feature on for this user?" millions of times a minute. The tempting design is a fleet of servers behind a cache. First ask how much data there is and how often it changes. A few thousand flags, edited a few times an hour, fit in every app's memory.
+
+<ArchFlow
+  title="Feature flags"
+  stages={["Call per check", "Local copy"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Product servers", at: [0, 1], copies: 3 },
+    { id: "api", kind: "service", label: "Flag service", at: [1.8, 1], why: "In the second design it only serves updates." },
+    { id: "db", kind: "db", label: "Flag table", sub: "a few MB", at: [3.6, 1], why: "Small, so one database is plenty." }
+  ]}
+  edges={[{ from: "app", to: "api" }, { from: "api", to: "db" }]}
+  flows={[
+    { id: "slow", label: "Ask every time", stage: 0, steps: [
+      { from: "app", to: "api", packet: "flag on?", tone: "slow", say: "A network call inside every request." },
+      { from: "app", to: "api", packet: "flag on?", tone: "fail", down: ["api"], say: "If the flag service dies, everything that checks it suffers." }
+    ] },
+    { id: "fast", label: "Refresh in background", stage: 1, steps: [
+      { from: "app", to: "api", packet: "changes since v41?", tone: "async", say: "Every few seconds." },
+      { from: "api", to: "db", packet: "read changes", say: "Cheap." },
+      { from: "api", to: "app", packet: "v42", tone: "async", say: "Checks are now memory reads." },
+      { from: "app", to: "api", packet: "changes since v42?", tone: "fail", down: ["api"], say: "If the flag service is down, apps keep their last values." }
+    ] }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["", "Call per check", "Local copy"]}
+  rows={[
+    ["Latency", "A network round trip", "Memory read"],
+    ["If the service is down", "Checks fail", "Last known values"],
+    ["Cost", "Grows with traffic", "Grows with server count"],
+    ["Catch", "Capacity planning", "Changes take seconds to spread"]
+  ]}
+/>
+
+Choose your battles. If the company runs many services by design, do not spend the hour arguing for a monolith.
+
+</Section>
+
+<Section id="decide" title="Decide, then explain briefly" eyebrow="03 · Voice">
+
+Listing options without choosing hides the very thing being assessed. Skip introductory explanations unless asked.
+
+<FlipCards
+  title="Upgrade the sentence"
+  cards={[
+    { front: "\"A load balancer spreads traffic across servers, which helps...\"", back: "\"Stateless tier behind a balancer.\" Then move on." },
+    { front: "\"We could use SQL or NoSQL.\"", back: "\"Postgres: we need multi-row transactions and writes are modest.\"" },
+    { front: "\"In theory this could fail.\"", back: "\"I've seen a config push like this take down a fleet, so roll it out in stages.\" Only if true." },
+    { front: "\"Is that right?\"", back: "\"That's my call. Tell me if a constraint I haven't heard changes it.\"" }
+  ]}
+/>
+
+For the overall structure, see [the delivery framework](/learn/system-design/in-a-hurry/delivery).
+
+</Section>

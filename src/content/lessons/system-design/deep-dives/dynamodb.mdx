@@ -213,6 +213,7 @@ For hot **reads**, cache instead. DAX is the built-in cache. It does not cache c
 <FollowUps
   items={[
     { question: "Why not just Scan and filter?", signal: "Knows the filter runs after items are read, so you pay for everything scanned.", redFlag: "Thinks a filter makes a Scan cheap." },
+    { question: "A shop item holds 300 KB of reviews, but the page needs only its name. Cost?", signal: "Returning fewer attributes still bills the whole item, so stores reviews as separate items.", redFlag: "Assumes picking columns cuts the read cost, as in SQL." },
     { question: "Your index shows an order as unpaid just after payment. Bug?", signal: "Says global indexes are eventually consistent and reads the base item when it matters." },
     { question: "When is it too expensive?", signal: "Computes units from rate and item size, and notes that steady heavy writes favour provisioned capacity or another store." }
   ]}

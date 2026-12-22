@@ -54,6 +54,14 @@ levelExpectations:
 
 One resource, a count to maximise, a natural order: that smells greedy. The catch is that several orders sound sensible and only one is right.
 
+Before trusting any take-the-best rule, ask three things.
+
+<KeyIdeas items={[
+  { icon: "lock", title: "Never take it back?", text: "Each pick is final. If a later item could make you regret one, greedy is out." },
+  { icon: "refresh", title: "Same problem left?", text: "After a pick, what remains is a smaller copy of the question, and solving it well solves the whole." },
+  { icon: "alert", title: "Can you break it?", text: "Coins 1, 3, 4 paying 6: biggest first uses 4+1+1, but 3+3 is better. Failing to break a rule is not a proof." }
+]} />
+
 <Approaches title="Which request first?" items={[
   { name: "Earliest start", verdict: "breaks", how: "Take requests in the order they begin.", bad: ["One booking from 9:00 to 17:00 blocks everything else."] },
   { name: "Shortest first", verdict: "breaks", how: "Short bookings leave more room, surely.", bad: ["A short request can straddle two longer ones and block both."] },
@@ -122,6 +130,7 @@ Sometimes no simple order works. Packing files of size 4, 4, 3, 3, 3, 3 into bat
 
 <FollowUps items={[
   { question: "Each booking now has a price.", signal: "Earliest end is no longer safe. Weighted interval scheduling: DP with binary search." },
+  { question: "Each file needs both disk and memory.", signal: "Two limits at once, so there is no single obvious size to sort by. Offers a heuristic, such as largest share of either limit first, and says it is not optimal." },
   { question: "There are two studios.", signal: "Sort by end, and give each request to the studio that freed up most recently before it starts." }
 ]} />
 

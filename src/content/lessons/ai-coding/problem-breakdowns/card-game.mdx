@@ -69,7 +69,7 @@ Our core takes the second case: `maxTriples(cards, target)` returns the most mov
 
 <Section id="greedy" title="Why first-found loses" eyebrow="02 · Idea">
 
-Three nested loops that take the first matching triple are easy to write and easy to beat. Board `[6, 8, 5, 2, 6, 9, 3, 4, 2]`, target 15:
+Three nested loops that take the first matching triple are easy to write and easy to beat. They are also slower than needed: fix two cards and look up the third value, which finds a triple in O(n²) instead of O(n³). Finding one faster still picks badly. Board `[6, 8, 5, 2, 6, 9, 3, 4, 2]`, target 15:
 
 <BarCompare
   title="Moves made on this board"

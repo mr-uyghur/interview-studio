@@ -1,0 +1,110 @@
+---
+id: "articles/preparation/pattern-matching"
+subtitle: "Recall the problem a tool solves and what it costs, not the finished answer you once read."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The dialogue and drill are our own examples."
+sections:
+  - id: "gap"
+    title: "Memory breaks at why"
+    eyebrow: "01 · The difference"
+    checkpoint:
+      prompt: "Which opening shows pattern matching rather than recall?"
+      options:
+        - "Use Redis with geohashing"
+        - "Big apps all use a geo index"
+        - "Many drivers move often and riders ask who is near, so writes and area queries drive this"
+        - "I have seen this question before"
+      correctIndex: 2
+      explanation: "It states the pressures first, so the tool choice can be argued."
+  - id: "moves"
+    title: "Problem shapes worth knowing"
+    eyebrow: "02 · Toolbox"
+    checkpoint:
+      prompt: "Two buyers can grab the same last ticket. Which shape is this?"
+      options:
+        - "Contention on one item"
+        - "Large file transfer"
+        - "Full-text search"
+        - "Live broadcast"
+      correctIndex: 0
+      explanation: "Use a transaction with a row lock or a version check; hold a longer reservation with an expiring lock."
+  - id: "train"
+    title: "How to train it"
+    eyebrow: "03 · Practice"
+levelExpectations:
+  mid:
+    - "Names a fitting tool and says why it fits"
+  senior:
+    - "Offers two or three options and picks one against the requirements"
+  staff:
+    - "Says which assumption would change the choice"
+---
+
+<Section id="gap" title="Memory breaks at why" eyebrow="01 · The difference">
+
+A memorised answer holds until the first "why?". A **pattern** is a link between a problem shape, a few solutions and their costs, so it still works when the question changes.
+
+<SequencePlayer
+  title="Finding nearby drivers"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "y", label: "You" }]}
+  steps={[
+    { from: "i", to: "y", text: "Track drivers for a ride app" },
+    { from: "y", to: "i", text: "Heavy writes, radius reads", note: "First name the pressures: many location updates and 'who is near me?' queries." },
+    { from: "y", to: "i", text: "Redis geo, PostGIS or own tree", note: "Then offer options." },
+    { from: "y", to: "i", text: "Redis first", tone: "done", note: "Fast writes and simple radius search. The cost: weaker durability and limited queries, fine here because positions refresh soon." },
+    { from: "i", to: "y", text: "Why not PostGIS?", tone: "compare", note: "You can answer: richer spatial queries, but this write rate may force sharding." }
+  ]}
+/>
+
+</Section>
+
+<Section id="moves" title="Problem shapes worth knowing" eyebrow="02 · Toolbox">
+
+Click through from the need to the move.
+
+<DecisionPath
+  start="need"
+  nodes={{
+    need: { ask: "What hurts?", options: [{ label: "Finding things", to: "find" }, { label: "Many users at once", to: "many" }, { label: "Big or risky work", to: "big" }] },
+    find: { ask: "Find by what?", options: [{ label: "Distance", to: "geo" }, { label: "Words", to: "text" }] },
+    many: { ask: "Doing what?", options: [{ label: "Changing the same item", to: "lock" }, { label: "Needing live updates", to: "live" }, { label: "Writing fast", to: "mem" }] },
+    big: { ask: "Which?", options: [{ label: "Large files", to: "chunk" }, { label: "Running untrusted code", to: "box" }] },
+    geo: { answer: "Geospatial index", why: "Geohash, quadtree or R-tree." },
+    text: { answer: "Inverted index", why: "A map from each word to the documents holding it." },
+    lock: { answer: "Lock or version check", why: "Transaction for a quick write; expiring lock for a long hold." },
+    live: { answer: "Pub/sub with SSE or WebSockets", why: "Publish once, push to connected users." },
+    mem: { answer: "In-memory store or a buffer", why: "Very fast, but plan what happens if it restarts." },
+    chunk: { answer: "Chunked transfer", why: "Retry one piece instead of the whole file." },
+    box: { answer: "Isolated containers", why: "Limit time, memory and network. Stronger isolation may be needed." }
+  }}
+/>
+
+See [common patterns](/learn/system-design/in-a-hurry/patterns) for the full treatment.
+
+</Section>
+
+<Section id="train" title="How to train it" eyebrow="03 · Practice">
+
+<Steps items={[
+  { title: "Attempt before reading", text: "Struggle for a while, then check. The gaps you hit are the ones you will remember." },
+  { title: "Write the card", text: "Need, two options, what each costs, and what would change your pick." },
+  { title: "Meet many problems", text: "Vary the domain so you notice the shared shape. A ticket seat and an auction bid are both contention." },
+  { title: "Chase the why", text: "When a choice puzzles you, read until you can explain it to someone else." }
+]} />
+
+<FlipCards
+  title="Explain, do not name"
+  cards={[
+    { front: "Why can a cache cause trouble?", back: "It can be stale or vanish, and misses then hit the database." },
+    { front: "When is a queue the wrong move?", back: "When the user needs the result right now." },
+    { front: "Why shard late?", back: "It complicates queries, joins and rebalancing." }
+  ]}
+/>
+
+</Section>

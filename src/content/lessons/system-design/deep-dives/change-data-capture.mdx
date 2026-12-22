@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be compared. Material beyond it is our own."
+    - "Only the free preview of the source page could be compared. It lists headings on when to use CDC and when not to; our reasoning under them is our own."
     - "Product defaults (Postgres, MySQL, Debezium) come from our own knowledge and vary by version."
 sections:
   - id: "drift"
@@ -25,7 +25,7 @@ sections:
         - "Writes to the database start failing immediately"
         - "Search returns errors until it restarts"
       correctIndex: 1
-      explanation: "A replication slot holds every log segment the reader has not confirmed. Nothing is lost, but storage grows until the reader returns or the slot is dropped."
+      explanation: "A replication slot holds every log segment the reader has not confirmed. Storage grows until the reader returns. A size cap on retained log protects the disk, but then the connector must snapshot again."
   - id: "safe"
     title: "Making consumers safe"
     eyebrow: "03 · Correctness"
@@ -86,11 +86,11 @@ Every serious database already writes an ordered log of its changes for recovery
   stages={["Dual write", "Capture", "More copies"]}
   nodes={[
     { id: "app", kind: "service", label: "Catalog service", at: [0, 1], why: "With capture in place it writes to one system only." },
-    { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [1.4, 1], why: "Its log records committed changes in commit order. Rolled back work is never published." },
+    { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [1.4, 1], why: "Logical decoding turns its log into committed changes, in commit order. Rolled back work is never published." },
     { id: "cdc", kind: "worker", label: "Connector", sub: "reads the log", at: [2.8, 1], since: 1, why: "Remembers how far it has read, so it can resume after a restart." },
     { id: "bus", kind: "stream", label: "Kafka", sub: "key: product id", at: [4.2, 1], since: 1, why: "Keeps changes for one product in one partition, so they stay in order, and buffers slow consumers." },
     { id: "es", kind: "search", label: "Search index", at: [5.6, 0], why: "A derived copy. It can be rebuilt from the source." },
-    { id: "cache", kind: "cache", label: "Product cache", at: [5.6, 1], since: 2, why: "A consumer deletes the key when the row changes." },
+    { id: "cache", kind: "cache", label: "Product cache", at: [5.6, 1], since: 2, why: "A consumer deletes the key when the row changes. It lags, so treat it as a backstop." },
     { id: "wh", kind: "db", label: "Warehouse", at: [5.6, 2], since: 2, why: "Gets changes continuously instead of a nightly full export." }
   ]}
   edges={[
@@ -108,7 +108,7 @@ Every serious database already writes an ordered log of its changes for recovery
       { from: "db", to: "cdc", packet: "row change", tone: "async", say: "The connector reads the committed change from the log." },
       { from: "cdc", to: "bus", packet: "id 42 → $12", say: "It publishes the new row, keyed by product id." },
       { from: "bus", to: "es", packet: "upsert 42", tone: "async", say: "Search catches up, usually within seconds. It is eventually consistent." },
-      { from: "bus", to: "cache", packet: "delete 42", tone: "async", say: "The cache drops its stale entry." }
+      { from: "bus", to: "cache", packet: "delete 42", tone: "async", say: "The cache drops its stale entry a moment later. This catches writers that bypass the service." }
     ] },
     { id: "down", label: "Connector dies", steps: [
       { from: "app", to: "db", packet: "UPDATE price", down: ["cdc"], say: "The shop keeps selling. Writes do not depend on the connector." },
@@ -159,11 +159,11 @@ When consumers need the reason, use an **outbox**: in the same transaction as th
 <DecisionPath
   start="copy"
   nodes={{
-    copy: { ask: "Does the other system just need an up-to-date copy of the data?", options: [{ label: "Yes: index, cache, warehouse", to: "cdc" }, { label: "No, it must act", to: "intent" }] },
+    copy: { ask: "Does the other system just need an up-to-date copy of the data?", options: [{ label: "Yes: index, warehouse, replica", to: "cdc" }, { label: "No, it must act", to: "intent" }] },
     intent: { ask: "Does the action depend on why the change happened?", options: [{ label: "Yes", to: "outbox" }, { label: "No, only on the new state", to: "react" }] },
     cdc: { answer: "Plain CDC", why: "Row changes are exactly what a copy needs." },
     outbox: { answer: "Outbox, shipped by CDC", why: "You publish a named event with its context, without a dual write." },
-    react: { answer: "CDC with an idempotent consumer", why: "Fine, as long as bulk fixes and backfills that touch rows will not trigger it by surprise." }
+    react: { answer: "Usually a job or event your service sends", why: "A cleanup job belongs with the code that knows it is needed (outbox if it must not be lost). If you react to row changes, bulk fixes and backfills will trigger it too." }
   }}
 />
 
@@ -171,6 +171,7 @@ When consumers need the reason, use an **outbox**: in the same transaction as th
   items={[
     { question: "A user edits a product and searches immediately. What do they see?", signal: "Admits the lag, then reads their own edit from the source or shows it optimistically.", redFlag: "Claims the pipeline is instant." },
     { question: "How would you move to a new database with no downtime?", signal: "Snapshot, stream changes until lag is tiny, compare, pause writes briefly, switch, and keep a way back." },
+    { question: "Would you invalidate the cache with CDC?", signal: "Deletes the key in the write path first, so the writer soon sees the change, with a TTL. Adds CDC when other programs also write to the table.", redFlag: "Relies on the pipeline alone and ignores its lag." },
     { question: "Why not just publish to Kafka from the service?", signal: "That is the same dual write with a different second system." }
   ]}
 />

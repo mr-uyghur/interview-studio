@@ -35,7 +35,7 @@ dashes, no "not just X but Y". Say what breaks, why, and what to do. Prefer conc
 
 **Short.** Limits for running text (component props not counted): 520 words for `coding` lessons, 750 for `coding`
 lessons in low-level-design and ai-coding, 1050 for problem breakdowns, 900 for the rest. Aim well below. No paragraph
-over 95 words. Do not hide an essay in component props either: props are for labels and one or two sentences.
+over 95 words. Articles (`articles/…`) stay under 650. Do not hide an essay in component props either: props are for labels and one or two sentences.
 
 **Correct.** A wrong simplification is worse than none. Check complexity claims, isolation levels, delivery guarantees
 and arithmetic. Keep numbers consistent between text, `Estimator` and diagrams.

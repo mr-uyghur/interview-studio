@@ -64,11 +64,12 @@ That is a design problem in disguise. Rewrite it as operations with a cost each,
 />
 
 <DecisionPath start="key" nodes={{
-  key: { ask: "Do you find items by exact key?", options: [{ label: "Yes, and order matters too", to: "order" }, { label: "No, I need the smallest or largest", to: "extreme" }, { label: "No, I ask who is connected to whom", to: "union" }] },
+  key: { ask: "Do you find items by exact key?", options: [{ label: "Yes, and order matters too", to: "order" }, { label: "No, I need the smallest or largest", to: "extreme" }, { label: "No, I ask who is connected to whom", to: "union" }, { label: "No, by word prefix or number range", to: "span" }] },
   order: { ask: "Order by what?", options: [{ label: "Time of last use or arrival", to: "lru" }, { label: "A score that changes", to: "score" }] },
   extreme: { answer: "One or two heaps", why: "A heap gives the extreme in O(1) and inserts in O(log n). Two heaps meeting in the middle give a running median." },
   lru: { answer: "Hash map plus linked order", why: "The built-in dict or Map already keeps insertion order, which is often enough in an interview." },
   score: { answer: "Hash map plus sorted set or heap", why: "The map finds the item. The ordered side answers top-k. Stale heap entries need handling." },
+  span: { answer: "Trie, or a sorted structure", why: "A trie follows a prefix letter by letter. For ranges, binary search a sorted list if writes are rare, or keep a tree if they are frequent." },
   union: { answer: "Union-find", why: "Merges groups and answers 'same group?' in near constant time. It does not split groups." }
 }} />
 
@@ -153,6 +154,7 @@ expected: get a -> 10, get b -> miss
 Test a cache by what it forgets. A test that only reads back what it wrote passes with both versions.
 
 <FollowUps items={[
+  { question: "Is that really O(1)? Now do it without relying on dict order.", signal: "A hash map from key to a node of a doubly linked list. Python's `next(iter(d))` can slow down after many deletions; `OrderedDict` avoids that." },
   { question: "Now entries also expire after 10 minutes.", signal: "Store an expiry time and check it on read, then say how unread entries get cleaned up." },
   { question: "Two threads call it at once.", signal: "get also writes the order, so it needs the lock as much as put does." }
 ]} />

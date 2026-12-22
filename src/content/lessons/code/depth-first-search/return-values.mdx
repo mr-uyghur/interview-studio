@@ -62,7 +62,7 @@ The promise covers every node, including the missing ones, which have none.
 
 Assume the two recursive calls already keep the promise. Then a node has almost nothing to do: add the left count to the right count.
 
-The only nodes that create a number of their own are the leaves. Play the trace: each one says 1, and the sums climb to the root.
+The only nodes that create a number of their own are the leaves. Play the trace: each one says 1, and the sums climb to the root. Constant work per node gives `O(n)` time, with `O(h)` stack space for a tree of height `h`.
 
 The same three blanks solve many problems:
 

@@ -65,6 +65,7 @@ levelExpectations:
 - Each destination picks its **own minimum level** and its **own format** (plain text or JSON).
 - Destinations are set once, at startup.
 - A broken destination must not break the app or starve the others.
+- Many threads may call at once. Lines on one destination never mix.
 
 The caller passes `now`. The sandbox swaps console and files for in-memory sinks that tests can read.
 
@@ -96,7 +97,7 @@ Levels get no classes. They have no behaviour of their own, only an order, so a 
 
 <Steps
   items={[
-    { title: "Build the record once", text: "Time, level, message. Every destination sees the same facts." },
+    { title: "Build the record once", text: "Time, level, message, and in threaded code the thread name. Every destination sees the same facts." },
     { title: "Filter first", text: "If the level is below this destination's minimum, skip before formatting. Most `DEBUG` calls in production should cost almost nothing." },
     { title: "Format, then write", text: "Under threads, hold that destination's own lock around the write, so two lines never interleave. A slow file then does not block the console's lock." },
     { title: "Contain the failure", text: "Catch per destination, count it, continue." }

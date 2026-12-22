@@ -1,0 +1,114 @@
+---
+id: "articles/people-and-career/story-crafting-101"
+subtitle: "Turn a rambling memory into a short story with your choices at the centre."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Dated, single source: about 35 minutes of interview time. Lengths vary by company."
+    - "The example story and the time split are our own."
+sections:
+  - id: "shape"
+    title: "Four parts, unequal sizes"
+    eyebrow: "01 · Structure"
+    checkpoint:
+      prompt: "An answer spends two of its three minutes on the background. What is lost first?"
+      options:
+        - "The company name"
+        - "Time for your actions and why you chose them"
+        - "The job title"
+        - "Nothing, context is the most scored part"
+      correctIndex: 1
+      explanation: "Actions carry most of the evidence. Give only the context needed to see why they mattered."
+  - id: "edit"
+    title: "Edit a draft"
+    eyebrow: "02 · Substance"
+    checkpoint:
+      prompt: "Which edit improves this line most: \"We were adaptable when plans changed\"?"
+      options:
+        - "\"The whole team was extremely adaptable and flexible in every one of those changes\""
+        - "\"Adaptability was demonstrated by us\""
+        - "\"When the vendor dropped the API, I rebuilt the import around file uploads\""
+        - "\"I am an adaptable person\""
+      correctIndex: 2
+      explanation: "It shows the trait through an action and a cause, so you do not need to claim it."
+  - id: "bank"
+    title: "Keep a small bank"
+    eyebrow: "03 · Practise"
+levelExpectations:
+  mid:
+    - "Tells a clear story with an outcome and their own part"
+  senior:
+    - "Explains the choice they weighed and why they rejected the alternative"
+  staff:
+    - "Chooses cross-team stories and links the result to what the business needed"
+---
+
+<Section id="shape" title="Four parts, unequal sizes" eyebrow="01 · Structure">
+
+STAR is the common frame: situation, task, action, result. It only helps if the parts are sized right. You may have roughly 35 minutes for the whole round, so each extra minute costs a question.
+
+<BarCompare
+  title="A suggested split of a 3 minute answer"
+  unit="s"
+  items={[
+    { label: "Situation", value: 25 },
+    { label: "Task: your role", value: 15 },
+    { label: "Action", value: 100, tone: "active", note: "Choices and reasons" },
+    { label: "Result and lesson", value: 40, tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="edit" title="Edit a draft" eyebrow="02 · Substance">
+
+Here is an invented story at three stages.
+
+<Approaches
+  title="From memory to answer"
+  items={[
+    { name: "First draft", verdict: "breaks", how: "\"We had a billing project and it was really hectic. We all worked late and in the end it went out, which was great.\"", good: ["It is true"], bad: ["No problem, no choice, no result", "Who did what?"] },
+    { name: "Structured", verdict: "works", how: "\"Invoices were going out twice for some customers. I owned the fix. I added a unique key per invoice and a check before sending. Duplicates stopped.\"", good: ["Clear stakes and my actions"], bad: ["No reasoning, so it could be any ticket"] },
+    { name: "With judgment", verdict: "scales", how: "\"Some customers were billed twice, so support was refunding by hand. I could patch the sender or make sending safe to retry. I chose retry-safety because the queue redelivers. It took a week longer, and duplicates stopped.\"", good: ["A trade-off and why", "A result tied to people"], bad: ["Still needs a number if you have a real one"] }
+  ]}
+/>
+
+Say "I" for what you did and "we" for what the team did. Use active verbs. Leave detail out and let them ask. A second of silence before you start is fine.
+
+<Callout tone="interview" title="Fit matters, honesty matters more">
+
+Read the company's stated values and choose which true story to tell. Do not bend the facts. When the easy path and the right path differed, say what you weighed.
+
+</Callout>
+
+The [telling a good story](/learn/behavioral/course/deliver-telling-a-good-story) lesson goes further on delivery and follow-ups.
+
+</Section>
+
+<Section id="bank" title="Keep a small bank" eyebrow="03 · Practise">
+
+Draft one or two stories for each theme, before you need them.
+
+<FlipCards
+  title="Themes to cover: what should the story show?"
+  cards={[
+    { front: "Conflict", back: "How you handled a real disagreement and kept the relationship." },
+    { front: "Perseverance", back: "What you tried after the first approach failed." },
+    { front: "Adaptability", back: "A change of plan and the choice you made next." },
+    { front: "Leadership and teamwork", back: "What others did differently because of you." },
+    { front: "Communication", back: "Making a hard idea clear to a person who needed it." },
+    { front: "Growth", back: "Feedback or a mistake, and what you now do." }
+  ]}
+/>
+
+<Steps items={[
+  { title: "Draft as bullets", text: "Problem, choice, result. No script.", time: "once" },
+  { title: "Say it aloud", text: "Record, time it and cut the start.", time: "each story" },
+  { title: "Get probed", text: "A mock partner who knows the target company finds the gaps.", time: "before the loop" }
+]} />
+
+</Section>

@@ -149,4 +149,12 @@ Item vectors are computed ahead of time and put in an index. At request time onl
 
 **How big, and is it good?** Test 32, 64, 128 and 256 dimensions and stop when recall@k stops improving. Judge embeddings by the job they do: recall@k on held-out interactions, then an online test. Neighbour spot checks find bugs but prove nothing.
 
+<FlipCards title="Likely follow-ups" cards={[
+  { front: "Uses besides retrieval?", back: "Inputs to another model, and grouping: user segments, topics, near-duplicates. One team's vectors often become another team's features." },
+  { front: "How do vectors stay fresh?", back: "Re-embed everything on a schedule and changed items on an event. If minutes matter, update the embedding tables online and leave the large encoder mostly frozen." },
+  { front: "A new item has no interactions", back: "Start from a content vector, then blend in the behaviour vector as evidence builds up." },
+  { front: "Semantic search misses an exact product code", back: "Run keyword search too and merge the results. Vectors match meaning and can blur exact strings." },
+  { front: "Cheaper search, same model?", back: "Train so that the first 64 or 128 numbers also work alone (Matryoshka). Search on the prefix, re-score with the full vector." }
+]} />
+
 </Section>

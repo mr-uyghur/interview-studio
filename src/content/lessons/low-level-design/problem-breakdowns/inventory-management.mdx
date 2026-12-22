@@ -63,6 +63,8 @@ A shop sells mugs out of two warehouses. A customer starts checkout, pays a few 
 Requirements we pick, out loud:
 
 - Fixed set of warehouses. Receive stock, move it between them.
+- Say which warehouses can fill a quantity. That is a scan over `available`, left out of the code.
+- Stay correct when requests overlap.
 - **Reserve** units for an order, then **ship** or **release** them. A hold expires on its own.
 - Never promise or move more than is free. Refuse, and change nothing.
 - Raise a low-stock alert per product per warehouse.

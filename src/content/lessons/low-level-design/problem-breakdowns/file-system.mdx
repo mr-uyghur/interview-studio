@@ -60,7 +60,7 @@ Everything lives in memory, under one root `/`. Files hold a string. Folders hol
   nodes={{
     q1: { ask: "Creating something. Does the parent folder exist?", options: [{ label: "No", to: "no" }, { label: "Yes", to: "q2" }] },
     q2: { ask: "Is the name already used there?", options: [{ label: "By a file, and this is a write", to: "over" }, { label: "Yes, any other case", to: "no" }, { label: "No", to: "yes" }] },
-    no: { answer: "Refuse", why: "Return false and change nothing. We do not create parents silently." },
+    no: { answer: "Refuse", why: "Change nothing. Our code returns false; a specific error per cause often reads better. We do not create parents silently." },
     over: { answer: "Replace content", why: "`write` to an existing file updates it." },
     yes: { answer: "Create", why: "Add one entry to the parent's children." }
   }}

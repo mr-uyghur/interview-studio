@@ -77,8 +77,8 @@ export function GuideDetailClient({ guide: rawGuide }: { guide: GuidePlaybook })
                 }`}
               >
                 {guide.calibrationStatus === 'verified'
-                  ? 'Verified Loop'
-                  : 'General Calibration'}
+                  ? 'Matches the public guide'
+                  : 'General outline'}
               </span>
 
               {guide.asOf && (

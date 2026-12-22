@@ -459,7 +459,7 @@ export function EditorialLessonLayout({
 
             {frontmatter.subtitle && (
               <p className="mt-3 font-sans text-[1.03125rem] leading-[1.7] text-ink-secondary">
-                {frontmatter.subtitle}
+                <Inline>{frontmatter.subtitle}</Inline>
               </p>
             )}
 

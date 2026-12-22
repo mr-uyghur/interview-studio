@@ -91,7 +91,7 @@ Look for wording such as "all", "every valid", "generate" or "is there any arran
 />
 
 <Callout tone="warn" title="Say the cost out loud">
-Time is exponential or factorial. Pruning removes work but usually not the worst case. With no feuds there are `n!` rows, and copying each costs `n`.
+Choice problems like this are exponential or factorial. Pruning removes work but usually not the worst case. With no feuds there are `n!` rows. Each must be saved as a copy (`row[:]`, `[...row]`), which costs `n`; saving `row` itself leaves you a list of empty rows.
 </Callout>
 
 </Section>

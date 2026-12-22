@@ -25,9 +25,12 @@ sections:
         - "About 200 million per second"
       correctIndex: 1
       explanation: "200 million actions divided by 86,400 seconds is about 2,300 per second. Peaks are higher, often estimated at around 3 times."
+  - id: "ladders"
+    title: "Pattern ladders on one card"
+    eyebrow: "03 · Patterns"
   - id: "own"
     title: "Make it yours"
-    eyebrow: "03 · Notes"
+    eyebrow: "04 · Notes"
     checkpoint:
       prompt: "Which note is most worth pinning?"
       options:
@@ -93,7 +96,27 @@ Reading a sheet feels like knowing it. Answer each of these before flipping.
 
 </Section>
 
-<Section id="own" title="Make it yours" eyebrow="03 · Notes">
+<Section id="ladders" title="Pattern ladders on one card" eyebrow="03 · Patterns">
+
+Start on the left. Move right only when you can say what broke.
+
+<TradeoffTable
+  headers={["Problem", "Start with", "Step up to"]}
+  rows={[
+    ["Live updates", "Polling", "Server-sent events or WebSockets, fed by pub/sub or stateful servers"],
+    ["Slow work", "Do it in the request", "Queue, workers, job ID, progress, retries, dead letters"],
+    ["Many-step process", "One service saving each step", "Workflow engine, or steps triggered by events"],
+    ["Contention", "Transaction or conditional update", "Row locks or version checks, then a distributed lock or a queue per item"],
+    ["Too many reads", "Index, then denormalize", "Replicas, then Redis and a CDN"],
+    ["Too many writes", "Batch", "Separate data types, shard by key, buffer bursts, shed the least important"],
+    ["Large files", "Signed URL, direct upload", "Storage events update the database, CDN with signed downloads"],
+    ["Nearby search", "Scan about a thousand items", "Geospatial index for hundreds of thousands or more"]
+  ]}
+/>
+
+</Section>
+
+<Section id="own" title="Make it yours" eyebrow="04 · Notes">
 
 <Steps
   items={[

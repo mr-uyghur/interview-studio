@@ -61,7 +61,7 @@ Most weak rounds are not wrong, they are unfinished. Give each stage a budget.
     { title: "Requirements", time: "5 min", text: "Ask what it must do, which rules decide success or refusal, and what is out. Write the list where both of you see it." },
     { title: "Entities", time: "3 min", text: "Pick the nouns that hold changing state or enforce a rule. Plain values become fields." },
     { title: "Class design", time: "10 to 15 min", text: "For each class, starting from the entry point: what must it remember, and what can it be asked to do?" },
-    { title: "Implementation", time: "10 min", text: "Code the most interesting method, happy path first, then the refusals. Trace one example." },
+    { title: "Implementation", time: "10 min", text: "Ask whether pseudocode is enough. Code the most interesting method, happy path first, then the refusals. Trace one example." },
     { title: "Extensions", time: "5 min", text: "Show where a new requirement would go. Often the interviewer picks it." }
   ]}
 />
@@ -96,7 +96,7 @@ Not every noun earns a class. Run a doubtful one through this:
 <ClassMap
   title="Derived from those four lines"
   classes={[
-    { id: "svc", name: "BookingService", job: "Entry point. Finds rooms and routes requests.", fields: ["rooms"], methods: ["book(roomId, start, end)", "cancel(bookingId)", "freeRooms(start, end, people)"] },
+    { id: "svc", name: "BookingService", job: "Entry point. Finds rooms and routes requests.", fields: ["rooms", "roomByBooking"], methods: ["book(roomId, start, end)", "cancel(bookingId)", "freeRooms(start, end, people)"] },
     { id: "room", name: "Room", job: "Owns its calendar and enforces no overlap.", fields: ["id", "capacity", "bookings"], methods: ["isFree(start, end)", "add(booking)", "remove(bookingId)"] },
     { id: "bk", name: "Booking", job: "One reserved time range. Never changes.", fields: ["id", "start", "end"], methods: ["overlaps(start, end)"] }
   ]}
@@ -154,7 +154,7 @@ Ranges include the start and not the end, so `overlaps` is `start < this.end and
 
 <Section id="extend" title="Take the follow-up" eyebrow="04 · Extend">
 
-Answer in two moves: name the class that changes, then say what stays untouched.
+Expect more of these at higher levels. Answer in two moves: name the class that changes, then say what stays untouched.
 
 <FollowUps
   items={[

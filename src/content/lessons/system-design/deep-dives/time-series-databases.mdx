@@ -66,7 +66,7 @@ levelExpectations:
 
 Think of 10,000 servers each reporting 100 measurements every 10 seconds. Writes are constant and nearly always newer than the last. Updates are rare. Reads ask for a few series over a stretch of time, usually recent.
 
-Each point is `metric + tags + time + value`, such as `cpu {host=web7, region=eu}`. One metric with one exact set of tags is a **series**.
+Each point is `metric + tags + time + value`, such as `cpu {host=web7, region=eu}`. One metric with one exact set of tags is a **series**. Tags are indexed, so you filter by them. Values are not.
 
 <Estimator
   title="How much data is that?"
@@ -113,7 +113,7 @@ Writes follow the log-structured merge (LSM) pattern: log it, buffer it in memor
     { id: "agents", kind: "client", label: "Host agents", at: [0, 1], copies: 3, why: "Batch points so each request carries many." },
     { id: "ing", kind: "service", label: "Ingester", sub: "memory buffer", at: [1.4, 1], why: "Holds the current window, grouped by series, and compresses it as points arrive." },
     { id: "wal", kind: "stream", label: "Write-ahead log", at: [1.4, 2.4], why: "Appended first, so a crash does not lose the buffer." },
-    { id: "files", kind: "blob", label: "Time blocks", sub: "immutable files", at: [3, 1], why: "Each file covers one window and records the time range and min/max inside, so queries skip what cannot match." },
+    { id: "files", kind: "blob", label: "Time blocks", sub: "immutable files", at: [3, 1], why: "Each file covers one window and records the time range and min/max inside, so queries skip what cannot match. A Bloom filter per file can also rule out a series." },
     { id: "idx", kind: "search", label: "Tag index", sub: "tag → series", at: [3, 0], since: 1, why: "An inverted index: each tag value lists the series that have it." },
     { id: "q", kind: "service", label: "Query service", at: [4.4, 1], since: 1 },
     { id: "dash", kind: "client", label: "Dashboard", at: [5.6, 1], since: 1 },
@@ -152,6 +152,8 @@ Writes follow the log-structured merge (LSM) pattern: log it, buffer it in memor
   ]}
 />
 
+The price: a read may check several files, and compaction rewrites the same data more than once.
+
 One machine is not enough at scale. Split series across ingesters by a hash of metric and tags, and replicate each.
 
 **Cardinality** is the number of distinct series, and it is the usual cause of trouble. Keep unbounded values such as user ids in logs or traces.
@@ -180,7 +182,8 @@ Percentiles cannot be rebuilt from averages or other percentiles. Keep histogram
   items={[
     { question: "Why not PostgreSQL?", signal: "Says it works at modest rates, especially with time partitions or an extension such as TimescaleDB, and names the rate and retention that change the answer.", redFlag: "Rejects it without a number." },
     { question: "Data arrives an hour late. What happens?", signal: "Accepts it within a lateness limit, merges it at compaction and recomputes affected rollups." },
-    { question: "A query spans a year of all hosts. Fine?", signal: "Reads rollups, limits series per query and protects ingest from heavy reads." }
+    { question: "A query spans a year of all hosts. Fine?", signal: "Reads rollups, limits series per query and protects ingest from heavy reads." },
+    { question: "Rank the top 100 of 50 million videos by views. Use this store?", signal: "Probably not. Sorting across a huge number of series is what these engines do badly.", redFlag: "Picking it only because the events have timestamps." }
   ]}
 />
 

@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free preview of the source page could be read. Failure handling, abuse controls and delivery are our own."
+    - "Only the free preview of the source page was readable: the problem and the headings. The design, failure handling and delivery are our own."
     - "Traffic figures in the estimator are our own examples."
 sections:
   - id: "cost"
@@ -113,13 +113,14 @@ Your service only hands out a **signed URL**: a link that allows one action on o
       { from: "app", to: "s3", packet: "PUT 80 MB", tone: "slow", say: "The bytes skip your servers." },
       { from: "s3", to: "q", packet: "created", tone: "async", say: "Storage reports the object." },
       { from: "q", to: "w", tone: "async", say: "A processor picks it up." },
+      { from: "w", to: "s3", packet: "read, scan", say: "It checks the real size, type and contents." },
       { from: "w", to: "db", packet: "ready", tone: "ok", say: "Only now is the file visible." }
     ] },
     { id: "play", label: "Watch", steps: [
       { from: "app", to: "api", packet: "video 9?", say: "The API checks permission." },
       { from: "api", to: "app", packet: "signed link", say: "A short-lived CDN link." },
       { from: "app", to: "cdn", packet: "Range 0–1MB", say: "The player asks for a slice at a time." },
-      { from: "cdn", to: "s3", packet: "miss", tone: "slow", say: "Only the first viewer in a region reaches storage." },
+      { from: "cdn", to: "s3", packet: "miss", tone: "slow", say: "Only a cache miss reaches storage." },
       { from: "cdn", to: "app", packet: "bytes", tone: "ok", say: "Later viewers are served from the edge." }
     ] },
     { id: "lost", label: "Event never arrives", steps: [
@@ -141,7 +142,7 @@ One long request that fails at 99% loses everything. **Multipart upload** splits
   items={[
     { title: "Start", text: "The API opens an upload and saves its id on the file's row." },
     { title: "Sign parts", text: "Each part gets its own signed URL. Sign them in batches so they do not expire while waiting." },
-    { title: "Send in parallel", text: "A few parts at once. A failed part is retried alone. Storage returns a tag (ETag) for each." },
+    { title: "Send in parallel", text: "A few parts at once, with progress counted from finished parts. A failed part is retried alone. Storage returns a tag (ETag) for each." },
     { title: "Complete", text: "The client sends the list of tags. The object appears only when this succeeds." },
     { title: "Clean up", text: "A lifecycle rule deletes unfinished uploads after some days, or you keep paying for orphan parts." }
   ]}
@@ -176,6 +177,8 @@ A client saying "done" is a hint. Confirm with storage before moving on, and mak
 </Section>
 
 <Section id="serve" title="Downloads and abuse" eyebrow="05 · Delivery">
+
+Downloads resume too. A client can request byte ranges, so it restarts where it stopped or fetches chunks in parallel. With few or nearby users, a signed GET straight from storage is enough and a CDN can wait.
 
 <TradeoffTable
   headers={["Risk", "Guard"]}

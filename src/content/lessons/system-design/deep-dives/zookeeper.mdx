@@ -116,7 +116,7 @@ The timeout is a trade. Short finds dead servers fast but expels slow ones. Long
 
 <Section id="lock" title="Recipe: one leader, one lock" eyebrow="03 · Recipes">
 
-Each candidate creates an **ephemeral sequential** node under `/lock`. The lowest number holds the lock (or is leader). Each of the others watches only the node just ahead of it, so one release wakes one client instead of the whole crowd.
+Each candidate creates an **ephemeral sequential** node under `/lock`. The lowest number holds the lock (or is leader). Each of the others watches only the node just ahead of it, so one release wakes one client instead of the whole crowd. When woken, it lists the nodes again: the one ahead may only have given up its place.
 
 The trap: a holder that freezes can lose its session without knowing it.
 
@@ -169,7 +169,8 @@ All writes go through one leader, using a protocol called **ZAB**. Reads are ans
       { from: "f1", to: "lead", packet: "forward", say: "Only the leader orders writes." },
       { from: "lead", to: "f1", packet: "propose", say: "The leader sends the change to followers, which log it to disk." },
       { from: "f1", to: "lead", packet: "ack", say: "Leader plus one follower is two of three, a majority." },
-      { from: "lead", to: "f1", packet: "commit", say: "The change is applied and the client is told." },
+      { from: "lead", to: "f1", packet: "commit", say: "A majority has it, so the change is final and is applied." },
+      { from: "f1", to: "c1", packet: "ok", say: "The follower tells its client." },
       { from: "lead", to: "f2", packet: "commit", tone: "async", say: "Follower 2 receives the proposal and commit too, perhaps later." }
     ] },
     { id: "read", label: "A stale read", steps: [
@@ -184,7 +185,7 @@ All writes go through one leader, using a protocol called **ZAB**. Reads are ans
   ]}
 />
 
-Each client sees its own operations in order and never goes back to an older state. All data is held in memory, backed by a transaction log and snapshots on disk. Adding servers helps reads and slows writes.
+Each client sees its own operations in order and never goes back to an older state. All data is held in memory, backed by a transaction log and snapshots on disk. Adding voting servers helps reads and slows writes. **Observers** do not vote, so they add read capacity without that cost.
 
 </Section>
 

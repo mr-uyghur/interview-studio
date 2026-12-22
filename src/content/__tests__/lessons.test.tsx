@@ -55,6 +55,7 @@ export function proseWords(body: string): number {
 function wordLimit(id: string, layout: string): number {
   if (layout === 'coding') return id.startsWith('low-level-design/') || id.startsWith('ai-coding/') ? 750 : 520;
   if (id.includes('/problem-breakdowns/')) return 1050;
+  if (id.startsWith('articles/')) return 650;
   return 900;
 }
 
@@ -80,6 +81,12 @@ describe.each(ids)('%s', (id) => {
     const declared = lesson.frontmatter.sections.map((s) => s.id);
     const rendered = [...html.matchAll(/data-section-id="([^"]+)"/g)].map((m) => m[1]);
     expect(rendered, 'Section ids must match the frontmatter, in order').toEqual(declared);
+  });
+
+  it('links only to pages that exist', () => {
+    for (const [, target] of raw.matchAll(/\/learn\/([a-z0-9-]+\/[a-z0-9/-]+)/g)) {
+      if (!/hellointerview\.com\/learn\//.test(raw.slice(raw.indexOf(target) - 40, raw.indexOf(target)))) expect(getModuleById(target.replace(/\/$/, '')), `broken link /learn/${target}`).toBeDefined();
+    }
   });
 
   it('meets the lesson standard', async () => {

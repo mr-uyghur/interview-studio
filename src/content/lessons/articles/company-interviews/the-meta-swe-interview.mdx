@@ -1,0 +1,118 @@
+---
+id: "articles/company-interviews/the-meta-swe-interview"
+subtitle: "The stages of Meta's software engineer loop and the signals each round is scored on."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Stages, durations, round counts and scoring areas are dated, single-source facts from the source article."
+    - "That article describes traditional coding rounds. A separate source article says one onsite coding round is now AI-enabled, so confirm your format."
+    - "The examples and practice advice are our own."
+sections:
+  - id: "stages"
+    title: "Four stages"
+    eyebrow: "01 · Process"
+    checkpoint:
+      prompt: "The screening editor cannot run your code. What should you do before saying you are done?"
+      options:
+        - "Ask the interviewer whether it looks right"
+        - "Re-read it once for typos"
+        - "Trace a small input and an edge case through it line by line"
+        - "Describe the algorithm again"
+      correctIndex: 2
+      explanation: "Verification is one of the scored areas. A hand trace finds off-by-one and empty-input bugs that re-reading misses."
+  - id: "signals"
+    title: "What each round scores"
+    eyebrow: "02 · Signals"
+    checkpoint:
+      prompt: "A candidate solves a problem in silence, correctly. Which signal is most clearly missing?"
+      options:
+        - "Communication"
+        - "Coding"
+        - "Problem solving"
+        - "Verification"
+      correctIndex: 0
+      explanation: "Communication is scored on its own. Ask about requirements first and narrate choices as you make them."
+  - id: "pace"
+    title: "Pace a 45 minute coding round"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Solves and checks coding problems; from E4, also designs a system"
+  senior:
+    - "Drives the design and states trade-offs and failure cases"
+  staff:
+    - "Frames the problem and shows impact across teams in behavioral answers"
+---
+
+<Section id="stages" title="Four stages" eyebrow="01 · Process">
+
+These facts are as of the source article, written by a former Meta interviewer.
+
+<Steps items={[
+  { title: "Resume review", text: "Relevant experience and projects. A referral may get more attention." },
+  { title: "Recruiter call", time: "15 min", text: "Informational, not scored. Ask which format and role focus you have." },
+  { title: "Technical screen", time: "45 min", text: "One or two coding problems, usually in an editor that cannot run code." },
+  { title: "Full loop", time: "~4 h", text: "More coding, behavioral, and system design for E4 and above." }
+]} />
+
+<TradeoffTable
+  headers={["Onsite round", "New grad", "E4 and above"]}
+  rows={[
+    ["Coding, 45 min each", "3", "2"],
+    ["System design, 45 min", "None", "1"],
+    ["Behavioral, 45 min", "1", "1"]
+  ]}
+/>
+
+One coding round may now be [AI-enabled](/learn/articles/company-interviews/meta-ai-enabled-coding). Design may also be offered as [system or product](/learn/articles/company-interviews/meta-system-vs-product-design).
+
+</Section>
+
+<Section id="signals" title="What each round scores" eyebrow="02 · Signals">
+
+<FlipCards
+  title="Name the signals"
+  cards={[
+    { front: "Coding rounds (4)", back: "Problem solving, coding, verification, communication." },
+    { front: "Design round (4)", back: "Problem navigation, solution design, technical excellence, technical communication." },
+    { front: "Behavioral (5)", back: "Resolving conflict, growing continuously, embracing ambiguity, driving results, communicating effectively." }
+  ]}
+/>
+
+For behavioral, prepare one true story per signal and then a spare for conflict. The [big three questions](/learn/behavioral/course/preparing-for-the-big-three-questions) lesson helps you shape them.
+
+<DecisionPath
+  title="Stuck in a coding round?"
+  start="q"
+  nodes={{
+    q: { ask: "Where are you stuck?", options: [{ label: "I do not understand it", to: "a" }, { label: "No efficient idea", to: "b" }, { label: "Wrong output", to: "c" }] },
+    a: { answer: "Work an example together", why: "Write a tiny input and expected output, and ask the interviewer to confirm it." },
+    b: { answer: "State brute force, then find repeated work", why: "A hash map, sorting, two pointers or a heap often removes it. Say what you are considering." },
+    c: { answer: "Trace, do not guess", why: "Follow the variables on the smallest failing input and fix the first line where they disagree." }
+  }}
+/>
+
+</Section>
+
+<Section id="pace" title="Pace a 45 minute coding round" eyebrow="03 · Plan">
+
+A sample split of our own, for two problems. Interviewers vary, and some ask one deeper problem.
+
+<BarCompare
+  title="Minutes per problem, roughly"
+  unit="min"
+  items={[
+    { label: "Clarify and example", value: 3 },
+    { label: "Plan and cost", value: 4 },
+    { label: "Code", value: 9, tone: "compare" },
+    { label: "Test by hand", value: 4, tone: "done" }
+  ]}
+/>
+
+Practise in a plain editor with the run button hidden. For design, follow the [delivery framework](/learn/system-design/in-a-hurry/delivery).
+
+</Section>

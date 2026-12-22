@@ -173,8 +173,14 @@ The same page hides behind many addresses. Normalise URLs first: lower-case the 
   }}
 />
 
-An index on the URL records handles this. A **Bloom filter** can sit in front to save lookups. Its rare false "seen it" means a page is skipped for good, so choose the error rate on purpose.
+An index on the URL records handles this. A **Bloom filter** in front can answer "definitely new" without a lookup, and a "maybe seen" is then checked in the index. Trust the filter alone and its rare false "seen it" skips a page for good.
 
 <Concept3D scene="sketch" set={{ kind: "bloom", width: 32 }} title="Fill the filter and watch false positives appear" />
+
+<FollowUps items={[
+  { question: "Some pages are empty until their JavaScript runs.", signal: "Detects them and sends only those to headless browsers, which cost far more time and memory per page.", redFlag: "Renders all ten billion pages in a browser" },
+  { question: "Now the crawl never ends and pages must stay fresh.", signal: "Adds a scheduler that picks what to fetch next from the URL records, by how often a page changes and how much it matters." },
+  { question: "Some sites matter more than others. How do they go first?", signal: "Keeps priority queues in front of the per-site queues, so priority picks the URL and politeness still sets the pace." }
+]} />
 
 </Section>

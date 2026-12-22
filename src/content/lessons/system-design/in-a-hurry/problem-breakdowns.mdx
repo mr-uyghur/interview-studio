@@ -81,7 +81,8 @@ Client, service, database. That part is routine. Step through to see what change
       { from: "s", to: "cache", packet: "a1?", say: "Popular links never reach the database." }
     ] },
     { id: "file", label: "Upload a file", stage: 2, steps: [
-      { from: "c", to: "s", packet: "ask", say: "The service returns a signed URL." },
+      { from: "c", to: "s", packet: "ask", say: "The app asks to upload." },
+      { from: "s", to: "c", packet: "signed URL", say: "The service hands back a short-lived upload link." },
       { from: "c", to: "blob", packet: "bytes", tone: "slow", say: "The file goes straight to storage." }
     ] },
     { id: "seat", label: "Two buyers, one seat", stage: 3, steps: [

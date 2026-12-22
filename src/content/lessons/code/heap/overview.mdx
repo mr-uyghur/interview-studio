@@ -85,6 +85,7 @@ Press play. The exercise builds a heap from any list, then pops it empty.
   python={`heapq.heapify(nums)          # min-heap, in place
 heapq.heappush(nums, 4)
 smallest = heapq.heappop(nums)
+heapq.heappush(pq, (cost, node))  # tuples compare item by item
 
 big = [-n for n in nums]     # max-heap: negate
 heapq.heapify(big)

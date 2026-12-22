@@ -1,0 +1,106 @@
+---
+id: "articles/people-and-career/ramp-up-like-a-pro"
+subtitle: "In your first 90 days, learn the business, ship small things and make expectations explicit."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The 90-day timeline and examples are our own. Ramp time differs by company and level."
+sections:
+  - id: "arc"
+    title: "A 90-day arc"
+    eyebrow: "01 · Plan"
+    checkpoint:
+      prompt: "You are a new senior hire and see a design you think is wrong in week two. What is best?"
+      options:
+        - "Send a detailed rewrite proposal to the whole organisation right away"
+        - "Find out what constraints led to it before proposing change"
+        - "Say nothing for a year"
+        - "Rebuild it quietly on your own"
+      correctIndex: 1
+      explanation: "Odd designs often have reasons. Learn them first, then your proposal is informed."
+  - id: "wins"
+    title: "Choose early work"
+    eyebrow: "02 · Credibility"
+    checkpoint:
+      prompt: "Which first task builds the most trust?"
+      options:
+        - "A new service that replaces a core system"
+        - "A long study with no output"
+        - "Fixing a flaky test everyone has been putting up with"
+        - "Renaming variables across the codebase"
+      correctIndex: 2
+      explanation: "It is small, unlikely to fail and removes daily pain for your teammates."
+  - id: "people"
+    title: "Ask and connect"
+    eyebrow: "03 · People"
+levelExpectations:
+  mid:
+    - "Ships small changes early and asks questions with context"
+  senior:
+    - "Proposes work that fills gaps in the onboarding plan"
+  staff:
+    - "Maps the people and priorities across teams before proposing large changes"
+---
+
+<Section id="arc" title="A 90-day arc" eyebrow="01 · Plan">
+
+First impressions tend to last. The goal is to be seen as someone who learns fast and can be trusted with more. Start from the top: how the company makes money and how your team helps.
+
+<Steps items={[
+  { title: "Build the map", text: "Learn the business, the system and the words. Keep a glossary. Stay comfortably confused for a while.", time: "Days 1-30" },
+  { title: "Ship small", text: "Merge fixes end to end. Learn how review, deploy and on-call really work here, not at your old job.", time: "Days 15-60" },
+  { title: "Take ownership", text: "Own a piece of work, and suggest what the plan missed: an absent alert, an undocumented deploy.", time: "Days 45-90" }
+]} />
+
+Treat a written ramp plan as a start, not a checklist. For each item, ask why it is there. Agree with your manager what "ramped up" means, and check again when priorities move.
+
+</Section>
+
+<Section id="wins" title="Choose early work" eyebrow="02 · Credibility">
+
+Big projects can wait. Unglamorous fixes pay off first, even for senior people, because nobody can yet judge your judgment.
+
+<TradeoffTable
+  headers={["First task", "Risk", "What it earns"]}
+  rows={[
+    ["Fix a flaky test or slow build", "Low", "Thanks from everyone, a tour of the tooling"],
+    ["Update stale setup docs as you follow them", "Low", "The next hire starts faster"],
+    ["A scoped bug customers hit", "Medium", "Product context and a real result"],
+    ["A sweeping redesign", "High", "Exposed gaps in what you know"]
+  ]}
+/>
+
+Everything takes longer at first. That is the price of understanding, so do not trade it for speed, and do not wait for full understanding before contributing.
+
+</Section>
+
+<Section id="people" title="Ask and connect" eyebrow="03 · People">
+
+<DecisionPath
+  title="I am stuck. What now?"
+  start="look"
+  nodes={{
+    look: { ask: "Have you checked docs, code and old threads?", options: [{ label: "No", to: "search" }, { label: "Yes", to: "time" }] },
+    search: { answer: "Look first, briefly", why: "Set a time limit, such as half an hour, so searching does not become hiding." },
+    time: { ask: "Is it blocking you or someone else?", options: [{ label: "Yes", to: "now" }, { label: "No", to: "batch" }] },
+    now: { answer: "Ask now, with context", why: "Say the goal, what you tried and the exact point of confusion." },
+    batch: { answer: "Save it for your next check-in", why: "Grouped questions interrupt less." }
+  }}
+/>
+
+Meet people beyond your own tickets: product, design, support and data often know why something exists. Ask your manager for introductions.
+
+<FlipCards
+  title="Good moves in a first meeting"
+  cards={[
+    { front: "What two questions should you ask everyone?", back: "What should I know that is not written down? Who else should I meet?" },
+    { front: "What should you ask about their work?", back: "What frustrates them. It points to traps and to problems you can later solve." },
+    { front: "What should you watch for?", back: "Where this team decides things: meetings, chat, documents or pull requests." }
+  ]}
+/>
+
+</Section>

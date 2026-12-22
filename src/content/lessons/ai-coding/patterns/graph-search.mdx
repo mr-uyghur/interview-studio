@@ -54,12 +54,14 @@ levelExpectations:
 
 A floor plan is a graph: each square is a node, each step to a neighbour is an edge. "Shortest" with equal steps means breadth-first search.
 
+The graph is not always a map. If one thing turns into another by a legal move, such as a word by changing one letter, each version is a node.
+
 <DecisionPath start="q" nodes={{
   q: { ask: "What is being asked?", options: [{ label: "Can I get there, or what is connected", to: "any" }, { label: "Fewest moves or cheapest route", to: "cost" }] },
   cost: { ask: "Do all moves cost the same?", options: [{ label: "Yes", to: "bfs" }, { label: "No, but never negative", to: "dij" }] },
   any: { answer: "BFS or DFS", why: "Either visits everything reachable once." },
   bfs: { answer: "Breadth-first search", why: "Expands in rings, so the first time it reaches the goal is by the fewest moves." },
-  dij: { answer: "Dijkstra's algorithm", why: "Expands the cheapest state first using a priority queue. A good distance guess turns it into A*." }
+  dij: { answer: "Dijkstra's algorithm", why: "Expands the cheapest state first using a priority queue. Add a guess of the distance left that never overestimates and it becomes A*." }
 }} />
 
 Basics live in the [graph overview](/learn/code/breadth-first-search/graphs-overview). This trace shows the ring-by-ring spread that makes the first arrival the shortest.

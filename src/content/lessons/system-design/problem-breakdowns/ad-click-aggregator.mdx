@@ -93,7 +93,7 @@ The ad links to us, not to the advertiser, so every click passes through our ser
   stages={["One database", "Stream it", "Check it"]}
   nodes={[
     { id: "browser", kind: "client", label: "Browser", at: [0, 1] },
-    { id: "click", kind: "service", label: "Click service", sub: "record, then 302", at: [1.3, 1], copies: 3, why: "Verifies the signed impression ID, stores the click, redirects. Keeps no state." },
+    { id: "click", kind: "service", label: "Click service", sub: "record, then 302", at: [1.3, 1], copies: 3, why: "Checks the signature, stores the click, redirects. It looks up the target by ad ID and never trusts a URL from the link." },
     { id: "db", kind: "db", label: "Clicks table", sub: "GROUP BY on read", at: [3.9, 1], until: 0, why: "Fine for a demo. Every chart scans raw rows while clicks are still being inserted." },
     { id: "log", kind: "stream", label: "Click log", sub: "Kafka, by ad ID", at: [2.6, 1], since: 1, why: "A durable buffer. A slow consumer falls behind here instead of dropping clicks." },
     { id: "flink", kind: "worker", label: "Stream job", sub: "dedupe + 1 min sums", at: [3.9, 1], since: 1, copies: 2, why: "Keeps recently seen impression IDs and open minute windows, both checkpointed." },
@@ -117,7 +117,7 @@ The ad links to us, not to the advertiser, so every click passes through our ser
   ]}
   flows={[
     { id: "click", label: "One click", steps: [
-      { from: "browser", to: "click", packet: "GET /c?imp=9f3", say: "The link carries an impression ID that we signed when the ad was shown." },
+      { from: "browser", to: "click", packet: "GET /c?imp=9f3", say: "Each showing of an ad gets its own impression ID, signed with the ad ID. A made-up or edited ID fails the check." },
       { from: "click", to: "log", packet: "click 9f3", say: "Wait for the log to confirm the write. Only now is the click safe." },
       { from: "click", to: "browser", packet: "302", say: "Send the person on. Nothing slow happens before this." },
       { from: "log", to: "flink", packet: "read", tone: "async", say: "The job drops the ID if it has seen it, else adds it to that minute." },
@@ -132,7 +132,7 @@ The ad links to us, not to the advertiser, so every click passes through our ser
       { from: "browser", to: "click", packet: "GET /c?imp=a17", down: ["flink"], say: "The counting job has crashed. People keep clicking." },
       { from: "click", to: "log", packet: "click a17", say: "Intake does not depend on the job, so nothing is lost." },
       { from: "click", to: "browser", packet: "302", say: "The person notices nothing. Dashboards go stale." },
-      { from: "log", to: "flink", packet: "replay", tone: "slow", say: "The restarted job loads its checkpoint and reads on from the saved position." }
+      { from: "log", to: "flink", packet: "replay", tone: "slow", say: "The restarted job loads its checkpoint and reads on. The log must keep data longer than the longest outage, say 7 days." }
     ] }
   ]}
 />
@@ -188,6 +188,14 @@ Partitioning the log by ad ID keeps one ad's clicks together. It also means a si
     { name: "Batch job only", verdict: "works", how: "Store raw clicks and recount every few minutes.", good: ["Simple and exact over what it read"], bad: ["Charts lag by minutes", "A spike makes the next run slower"] },
     { name: "Stream only", verdict: "works", how: "Count continuously with checkpoints and overwriting writes.", good: ["Seconds of delay"], bad: ["A bug or very late data leaves wrong totals that nobody notices"] },
     { name: "Stream, then recount", verdict: "scales", how: "Show the stream's numbers at once. Recount each closed hour from the raw archive and bill from that.", good: ["Fast and auditable"], bad: ["Two pieces of code must agree on the rules"], pick: "Money is involved. Label recent numbers as provisional." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Why not count one click per user per ad?", signal: "The same person can be shown an ad twice on purpose. The unit is one showing, so the impression ID is the key.", redFlag: "Drops real clicks from repeat showings." },
+    { question: "The click log is unreachable. Do you still redirect?", signal: "Redirect, and spill the click to local disk to send later. Say that a dead machine can lose that spill." },
+    { question: "Why a column store and not a time-series database?", signal: "Millions of ad IDs, and later slices by device, region and campaign. A time-series store is fine if it is only counts over time." }
   ]}
 />
 

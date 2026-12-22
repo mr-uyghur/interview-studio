@@ -52,7 +52,7 @@ levelExpectations:
 
 <Section id="race" title="Watch it break" eyebrow="01 · The problem">
 
-Threads in one process share memory. The scheduler may pause any of them between any two steps. `hits += 1` looks like one step, but it is read, add, write. This is a **race condition**: the result depends on timing.
+Threads in one process share memory. The scheduler may pause any of them between any two steps. `hits += 1` looks like one step, but it is read, add, write. This is a **race condition**: the result depends on timing. This track stays inside one process. Races between servers are a system design topic.
 
 <SequencePlayer
   title="Broken: one hit disappears"
@@ -82,7 +82,7 @@ The fix is a **lock**: only the holder may enter the region, so the three steps 
 />
 
 <Callout tone="warn" title="Python's global lock does not save you">
-The GIL lets one thread run Python bytecode at a time, but it can switch between your read and your write. Lock shared state anyway. Some newer Python builds remove the GIL altogether.
+The GIL lets one thread run Python bytecode at a time, but it can switch between your read and your write. Lock shared state anyway. For the same reason, Python threads help while waiting on I/O, but CPU-heavy work needs processes. Some newer Python builds remove the GIL altogether.
 </Callout>
 
 </Section>
@@ -114,7 +114,7 @@ Atomics.add(hits, 0, 1);`}
 <Section id="families" title="Three families" eyebrow="03 · Recognise it">
 
 <DecisionPath
-  title="Which problem is this?"
+  title="Which problem is this? (real designs often have two)"
   start="q"
   nodes={{
     q: { ask: "What can go wrong?", options: [{ label: "Shared data ends up wrong", to: "c" }, { label: "Threads must hand work over", to: "co" }, { label: "Too few of something", to: "s" }] },

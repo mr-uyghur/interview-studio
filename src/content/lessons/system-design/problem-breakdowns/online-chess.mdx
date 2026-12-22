@@ -8,8 +8,8 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The source is paywalled part way, so its deep-dive answers were not compared."
-    - "Game counts, move rate, server capacity and the lag allowance are our own example values."
+    - "Only the requirements, headline scale and section headings were public, so the design and deep dives could not be compared."
+    - "Move rate, server capacity and the lag allowance are our own example values."
 sections:
   - id: "referee"
     title: "The server is the referee"
@@ -62,7 +62,7 @@ A client only *proposes* a move. The server checks that it is that player's turn
 <Estimator
   title="How busy is it?"
   inputs={[
-    { id: "games", label: "Games in progress", min: 1000, max: 2000000, value: 300000, log: true },
+    { id: "games", label: "Games in progress", min: 1000, max: 2000000, value: 500000, log: true },
     { id: "gap", label: "Seconds between moves in a game", min: 1, max: 20, value: 4, step: 1, unit: "s" },
     { id: "per", label: "Games one server holds", min: 1000, max: 100000, value: 10000, log: true }
   ]}
@@ -157,7 +157,7 @@ The server only sees when messages leave and arrive, so travel time looks like t
   ]}
 />
 
-A flag must fall even if nobody sends anything. When a turn starts, the server sets a timer for the remaining time. Browsers show a local countdown and correct it with each server update.
+A flag must fall even if nobody sends anything. When a turn starts, the server sets a timer for the remaining time plus the lag allowance. Browsers show a local countdown and correct it with each server update.
 
 </Section>
 
@@ -167,12 +167,12 @@ A flag must fall even if nobody sends anything. When a turn starts, the server s
   items={[
     { title: "Join the pool", text: "Add the player to a sorted set scored by rating. One queue per time control." },
     { title: "Search nearby", text: "Look for players within 50 rating points." },
-    { title: "Claim both at once", text: "A Redis script checks that both are still waiting and removes them together. Two matchmakers can then never take the same player." },
+    { title: "Claim both at once", text: "A Redis script checks that both are still waiting and removes them together, so two matchmakers never take the same player. A database can do the same with one transaction over both waiting rows." },
     { title: "Widen with waiting", text: "If nobody fits, grow the range every few seconds. A slightly uneven game beats no game.", time: "after 5 s" }
   ]}
 />
 
-For the leaderboard, a sorted set answers both questions: `ZREVRANGE` gives the top players and `ZREVRANK` gives your own position, without counting millions of rows.
+For the leaderboard, a sorted set answers both questions: `ZRANGE` with `REV` gives the top players and `ZREVRANK` gives your own position, without counting millions of rows.
 
 <FlipCards
   cards={[

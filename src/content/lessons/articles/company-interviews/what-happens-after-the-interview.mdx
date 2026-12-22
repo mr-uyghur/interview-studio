@@ -1,0 +1,123 @@
+---
+id: "articles/company-interviews/what-happens-after-the-interview"
+subtitle: "Your loop becomes written notes, a debrief and a risk decision. Knowing the path makes the wait calmer."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The process is as of the source article, from one author's experience at Meta and Amazon. Other teams and companies differ."
+    - "Sample notes and messages are invented."
+sections:
+  - id: "notes"
+    title: "What gets written down"
+    eyebrow: "01 · Notes"
+    checkpoint:
+      prompt: "Your code had one bug at the buzzer. Which can still earn a hire signal?"
+      options:
+        - "Saying nothing and hoping it is missed"
+        - "Having memorised the ideal solution"
+        - "Explaining the bug you see and how you would fix it"
+        - "Arguing that it would pass most tests"
+      correctIndex: 2
+      explanation: "Interviewers judge trajectory: whether you would have got there with a little more time."
+  - id: "path"
+    title: "From loop to decision"
+    eyebrow: "02 · Debrief"
+    checkpoint:
+      prompt: "You are invited to one follow-up interview. How should you read it?"
+      options:
+        - "There is real interest, and this round matters a lot"
+        - "You have already been rejected"
+        - "You have the job and this is a formality"
+        - "It replaces all your earlier scores"
+      correctIndex: 0
+      explanation: "Extra effort means a hire is possible, and the open doubt is what the round tests."
+  - id: "wait"
+    title: "While you wait"
+    eyebrow: "03 · Your part"
+levelExpectations:
+  mid:
+    - "Explains thinking aloud so notes have evidence"
+  senior:
+    - "Gives clear examples that match the target level"
+  staff:
+    - "Expects a level call, and shows sustained scope rather than one recent win"
+---
+
+<Section id="notes" title="What gets written down" eyebrow="01 · Notes">
+
+Right after you leave, the interviewer fills in a form from their notes. They record outcomes: did it work, was it efficient, would it break? Then they judge how you got there: structure, recovery after mistakes, and how much another ten minutes would have helped.
+
+A behavioral note usually has four parts.
+
+<TradeoffTable
+  headers={["Part", "Invented example"]}
+  rows={[
+    ["Signal", "Takes initiative"],
+    ["Evidence", "Found a payment bug and shipped a fix in a week"],
+    ["Caveat", "Told partners late"],
+    ["Judgment", "Above the bar; level confidence moderate"]
+  ]}
+/>
+
+Interviewers are often told to hide their opinion, so a friendly room proves little.
+
+A phone screen is simpler: pass or stop, sometimes with a level for the onsite. Its bar is often a bit lower, because it sees so little of you.
+
+<FlipCards
+  title="What the form is really asking"
+  cards={[
+    { front: "You got stuck. What do they record?", back: "Whether you had a method and how you recovered." },
+    { front: "You were perfect but silent. Risk?", back: "It can look memorised." }
+  ]}
+/>
+
+</Section>
+
+<Section id="path" title="From loop to decision" eyebrow="02 · Debrief">
+
+<StateFlow
+  title="After the last onsite round"
+  start="notes"
+  states={[
+    { id: "notes", label: "Feedback in", at: [0, 1], note: "Big companies usually wait for every round. Inappropriate comments get removed." },
+    { id: "pass", label: "First look", at: [1, 1], note: "A clearly weak loop can end here." },
+    { id: "debrief", label: "Debrief", at: [2, 1], note: "Interviewers compare views. Someone shapes a short story about you." },
+    { id: "committee", label: "Final review", at: [3, 1], note: "Amazon decides in the debrief. At Meta and Google, directors and above decide from the written packet." },
+    { id: "follow", label: "Follow-up", at: [3, 3], note: "One more round to settle a specific doubt." },
+    { id: "offer", label: "Offer", at: [5, 0], tone: "done" },
+    { id: "no", label: "No offer", at: [5, 2], tone: "bad" }
+  ]}
+  moves={[
+    { from: "notes", to: "pass", label: "collect" },
+    { from: "pass", to: "debrief", label: "discuss" },
+    { from: "pass", to: "no", label: "clear miss" },
+    { from: "debrief", to: "committee", label: "summary" },
+    { from: "committee", to: "follow", label: "need more" },
+    { from: "follow", to: "committee", label: "new notes" },
+    { from: "committee", to: "offer", label: "risk ok" },
+    { from: "committee", to: "no", label: "too risky" }
+  ]}
+/>
+
+Reviewers have little time per person, so the summary carries weight. The question is mostly risk: what goes wrong if we hire this person? Signs that you learn fast and take feedback help offset a weak round. Peer references and a hiring manager who speaks up for you can help too.
+
+</Section>
+
+<Section id="wait" title="While you wait" eyebrow="03 · Your part">
+
+The outcome is mostly set, so reading meaning into a short email is wasted effort.
+
+<Steps items={[
+  { title: "Keep interviewing", text: "Do not stop other processes for one hoped-for offer." },
+  { title: "Note the loop", text: "Write down questions and weak spots while fresh." },
+  { title: "Follow up once due", text: "\"You mentioned news by Friday. Is there an update?\"", time: "after their date" },
+  { title: "Ask how it went", text: "A strong, unanimous packet tends to give more room in pay talks than a split one." }
+]} />
+
+Some companies then run [team match](/learn/articles/company-interviews/team-match-survival-guide).
+
+</Section>

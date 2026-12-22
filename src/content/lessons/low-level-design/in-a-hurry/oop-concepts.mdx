@@ -80,6 +80,8 @@ levelExpectations:
 }`}
 />
 
+Guard collections too. A getter that returns the real list lets any caller add or remove items behind your back. Return a copy or a read-only view.
+
 </Section>
 
 <Section id="many" title="One call, many behaviours" eyebrow="02 · Polymorphism">
@@ -113,11 +115,13 @@ A smart home app must switch devices off at night. A lamp cuts power, a speaker 
   ]}
 />
 
+The price is that the flow is harder to follow: you must find which class runs. For two stable cases used in one place, a plain branch is fine.
+
 </Section>
 
 <Section id="inherit" title="Inheritance, carefully" eyebrow="03 · Inheritance">
 
-A subclass gets its parent's code and also its promises. It works when the child truly is a kind of the parent and keeps every promise. It breaks when you inherit only to reuse code, or when features combine: `WifiDimmableLamp`, `BluetoothDimmableLamp`, `WifiColourLamp` and so on.
+A subclass gets its parent's code and also its promises. It works when the child truly is a kind of the parent and keeps every promise. Parent and child are tightly coupled, so a change to the parent can break every child. It breaks when you inherit only to reuse code, or when features combine: `WifiDimmableLamp`, `BluetoothDimmableLamp`, `WifiColourLamp` and so on.
 
 <DecisionPath
   title="Inherit or compose?"

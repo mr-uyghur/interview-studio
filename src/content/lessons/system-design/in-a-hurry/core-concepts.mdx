@@ -97,9 +97,9 @@ A photo feed is enough to meet all of them. Grow it, and tap a box to see which 
 
 Talking and storing:
 
-- [Networking essentials](/learn/system-design/core-concepts/networking-essentials): how a request travels, and what a timeout does not tell you.
-- [API design](/learn/system-design/core-concepts/api-design): the contract. Retries make idempotency matter.
-- [Data modeling](/learn/system-design/core-concepts/data-modeling): shape tables around the queries you must serve.
+- [Networking essentials](/learn/system-design/core-concepts/networking-essentials): HTTP by default. SSE when only the server pushes, WebSockets when both sides talk.
+- [API design](/learn/system-design/core-concepts/api-design): a few REST endpoints in a couple of minutes, with paging, auth and safe retries.
+- [Data modeling](/learn/system-design/core-concepts/data-modeling): start normalized, copy data only on hot reads, and design NoSQL keys from the queries.
 - [Database indexing](/learn/system-design/core-concepts/db-indexing): faster reads, paid for on every write.
 
 Growing:
@@ -107,7 +107,7 @@ Growing:
 - [Caching](/learn/system-design/core-concepts/caching): fast copies, and the job of keeping them true.
 - [Sharding](/learn/system-design/core-concepts/sharding): when one machine cannot hold or serve it.
 - [Consistent hashing](/learn/system-design/core-concepts/consistent-hashing): add or remove nodes without moving almost everything.
-- [CAP theorem](/learn/system-design/core-concepts/cap-theorem): during a partition, answer or be exact.
+- [CAP theorem](/learn/system-design/core-concepts/cap-theorem): during a partition, answer or be exact. Lean to answering, except for money, stock and bookings.
 - [Numbers to know](/learn/system-design/core-concepts/numbers-to-know): rough limits that tell you when to worry.
 
 <Concept3D scene="latency" title="Why placement matters" caption="Compare memory, a disk, a nearby server and another continent. Switch to linear to feel the gap." />
@@ -131,6 +131,9 @@ Bring an idea up when a requirement needs it, and say the price in the same brea
 
 <FlipCards
   cards={[
+    { front: "When is one database not enough?", back: "Do the math first. As a rough guide, one tuned server takes about ten thousand writes a second and a few terabytes. Below that, index and add replicas." },
+    { front: "Is consistency only a partition problem?", back: "No. With a healthy network, waiting for replicas to agree still adds delay. PACELC names that second trade: latency or consistency." },
+    { front: "The whole cache goes down. Then what?", back: "Every read hits the database. Shed load, serve a small in-process copy, or switch features off until the cache is back." },
     { front: "Replication or sharding?", back: "Replication copies the same data, for reads and survival. Sharding splits different data, for writes and size. Large systems do both." },
     { front: "A popular cache key expires. What happens?", back: "Many requests miss at once and hit the database. Let one rebuild it while the rest wait or get the old value." }
   ]}

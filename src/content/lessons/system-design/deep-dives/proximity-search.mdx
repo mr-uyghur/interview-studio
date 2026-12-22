@@ -76,7 +76,7 @@ A **geohash** cuts the world into 32 cells, then each cell into 32 more, and so 
   ]}
 />
 
-A shared prefix means a shared cell. The reverse fails: neighbours can have very different names. So search around you.
+Degrees of longitude shrink away from the equator, so cells get narrower. A shared prefix means a shared cell. The reverse fails: neighbours can have very different names. So search around you.
 
 <StepPlayer
   title="The nearest café is next door"
@@ -98,8 +98,8 @@ For a 1 km radius, nine 6-character cells are too short north to south. Use two 
   title="Ways to index places"
   items={[
     { name: "Latitude and longitude columns", verdict: "breaks", how: "Filter each column with a range.", bad: ["Reads a huge band, then throws most of it away"] },
-    { name: "Fixed cells: geohash, S2, H3", verdict: "scales", how: "Turn a point into a cell id and use a normal index or key-value store. S2 treats the earth as a sphere. H3 uses hexagons, whose six neighbours are about equally far.", good: ["Cheap to update", "Easy to shard"], bad: ["One cell size cannot suit both city and desert"], pick: "Moving points: drivers, couriers, phones." },
-    { name: "Quadtree", verdict: "works", how: "Split a square into four only where it holds too many points. A k-d tree instead splits at the median, one direction at a time.", good: ["Adapts to density"], bad: ["Changes reshape the tree", "Usually lives in memory"], pick: "Uneven, mostly stable points." },
+    { name: "Fixed cells: geohash, S2, H3", verdict: "scales", how: "Turn a point into a cell id and use a normal index or key-value store. Geohash and S2 ids follow a curve through the map, so ranges of ids cover areas. S2 treats the earth as a sphere. H3 uses hexagons, whose six neighbours are about equally far; you compute the ring of ids and look each up.", good: ["Cheap to update", "Easy to shard"], bad: ["One cell size cannot suit both city and desert"], pick: "Moving points: drivers, couriers, phones." },
+    { name: "Quadtree and k-d tree", verdict: "works", how: "Split a square into four only where it holds too many points. A k-d tree instead splits at the median, one direction at a time, which stays balanced. Elasticsearch geo fields use a BKD tree: k-d blocks sized for disk and built in batches.", good: ["Adapts to density"], bad: ["Changes reshape the tree", "Plain versions live in memory"], pick: "Uneven, mostly stable points." },
     { name: "R-tree", verdict: "works", how: "Group shapes into nested bounding boxes, in a balanced disk-friendly tree. Boxes may overlap, so a search can follow several branches.", good: ["Handles lines and polygons"], bad: ["Updates cost more"], pick: "Real geometry, as in PostGIS." }
   ]}
 />

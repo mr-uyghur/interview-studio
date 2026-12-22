@@ -51,7 +51,7 @@ levelExpectations:
 
 A ledger has credits and debits. Find every **distinct set of three values** that adds to exactly zero. The three must be different entries, but their values may be equal: `-2, -2, 4` counts if `-2` appears twice.
 
-From `[3, -2, 0, -1, 1, -2, 4]` there are three: `-2 -2 4`, `-2 -1 3` and `-1 0 1`. Order does not matter.
+From `[3, -2, 0, -1, 1, -2, 4]` there are three: `-2 -2 4`, `-2 -1 3` and `-1 0 1`. Order does not matter. With fewer than three entries there is nothing to report.
 
 <TryFirst question="Trying all triples is O(n³). If you decide the first value now, what problem is left?">
 
@@ -69,7 +69,7 @@ Find two later values that add to its negative. That is Two Sum, and after sorti
 
 Searching only to the **right of `i`** means each triple is built in one order, smallest value first.
 
-That is `n` passes of at most `n` steps, so `O(n²)`. Sorting adds `O(n log n)`, which the passes outweigh.
+That is `n` passes of at most `n` steps, so `O(n²)`. Sorting adds `O(n log n)`, which the passes outweigh. Extra memory is only what the sort uses, but the answer itself can hold `O(n²)` triples.
 
 One cheap exit: once `nums[i]` is positive, stop.
 
@@ -92,7 +92,7 @@ Press play on the ledger and watch both kinds of skip happen.
 
 <FollowUps
   items={[
-    { question: "Find the triple whose sum is closest to a target.", signal: "Same structure. Track the best distance. No duplicate handling is needed because one sum is returned." },
+    { question: "Return the three-value sum closest to a target.", signal: "Same structure. Track the best distance. No duplicate handling is needed because one sum is returned." },
     { question: "What about four values?", signal: "Add one more outer loop for O(n³). In general k-Sum recurses down to the two-pointer base case, O(n^(k-1)) for k ≥ 3.", redFlag: "Collects everything into a set to remove duplicates and cannot say what it costs." },
     { question: "The array must not be modified.", signal: "Sort a copy, or for each i use a hash set of seen values and de-duplicate by the sorted triple. Both cost extra memory." }
   ]}

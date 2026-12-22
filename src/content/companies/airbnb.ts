@@ -1,57 +1,100 @@
-import type { GuidePlaybook } from '../types';
+import type { GuidePlaybook, LoopStage } from '../types';
 import { buildCompanyGuide, type CompanyBase, type LevelDelta } from './helpers';
 
 const AIRBNB_BASE: CompanyBase = {
   company: 'Airbnb',
-  asOf: '2026-11',
+  asOf: '2026-12',
   calibrationStatus: 'verified',
-  sources: [
-    'https://www.hellointerview.com/guides/airbnb',
-    'https://careers.airbnb.com/',
-  ],
+  sources: [],
   behavioralRubric: {
-    framework: 'Airbnb 4 Core Values Gatekeeper (Non-Negotiable Cross-Functional Bar)',
+    framework: "Core Values interview: a required pass, whatever your technical scores",
     keySignals: [
-      'Champion the Mission: genuine passion for belonging, trust, and host/guest marketplace empathy',
-      'Be a Host: collaborative warmth, hospitality, and psychological safety in pair/review settings',
-      'Embrace the Adventure: curiosity and resilience through ambiguous product/org shifts',
-      'Be a Cereal Entrepreneur: scrappy resourcefulness and creative problem solving under constraints',
+      'Champion the Mission: you care about hosts, guests and belonging',
+      'Be a Host: you make others feel welcome and supported',
+      'Embrace the Adventure: you stay curious and steady through change',
+      'Be a Cereal Entrepreneur: you find creative ways around limits',
+      "The four value names are Airbnb's own; the source guide does not list them",
     ],
   },
   trackVariants: [
     {
-      name: 'Signature Code Review + Core Values Gate',
+      name: 'Code review round',
       description:
-        'Airbnb replaces a second algorithmic round with an authentic Code Review interview and gates every offer on dedicated Core Values interviewers—strong tech cannot override a Core Values miss.',
+        'Since 2024 the onsite has a code review in place of a second coding round. You read existing code and give feedback.',
     },
   ],
   sharedModules: [
     {
-      moduleId: 'system-design/problem-breakdowns/ticketmaster',
-      tier: 'must-know',
-      whyAsked: 'Mirrors Airbnb double-booking prevention, seat/listing inventory locks, and search.',
-    },
-    {
-      moduleId: 'system-design/in-a-hurry/introduction',
-      tier: 'must-know',
-      whyAsked: 'Structures both the pre-onsite Architecture Screen and full onsite System Design.',
-    },
-    {
-      moduleId: 'system-design/deep-dives/proximity-search',
-      tier: 'high-frequency',
-      whyAsked: 'Geohash/quadtree map search and availability filtering are signature Airbnb domains.',
-    },
-    {
-      moduleId: 'code/two-pointers/overview',
-      tier: 'must-know',
-      whyAsked: 'Supports clean, runnable CoderPad execution with iterative follow-up tests.',
-    },
-    {
       moduleId: 'behavioral/course/adapting-to-big-tech-behaviorals',
       tier: 'must-know',
-      whyAsked: 'Calibrates stories for Airbnb’s strict Core Values gatekeeper rounds.',
+      whyAsked: 'The Core Values interview can fail an otherwise strong loop.',
+    },
+    {
+      moduleId: 'system-design/in-a-hurry/delivery',
+      tier: 'must-know',
+      whyAsked: 'You design twice, in a screen and again onsite.',
     },
   ],
+};
+
+const CODING_STAGE: LoopStage = {
+  name: 'Coding',
+  roundType: 'coding',
+  durationMin: 60,
+  count: '1 screen and 1 onsite round',
+  format:
+    'Code that must run, often in CoderPad. Practical tasks such as a parser, a cache or a key-value store with expiry, extended by follow-ups.',
+  gradingSignals: [
+    'Working code, traced or tested',
+    'Clear names and error handling',
+    'Calm handling of new requirements',
+  ],
+  redFlags: [
+    'Code that does not run',
+    'Polishing speed while the code is hard to read',
+  ],
+};
+
+const REVIEW_STAGE: LoopStage = {
+  name: 'Code review',
+  roundType: 'code-review',
+  durationMin: 60,
+  count: '1 round',
+  format:
+    'You review existing code, typically a few pull requests (proposed changes), and give feedback as you would to a teammate.',
+  gradingSignals: [
+    'Find real bugs and missing edge cases before style points',
+    'Explain why and suggest a fix',
+  ],
+  redFlags: ['Only commenting on style', 'Harsh or vague feedback'],
+};
+
+const DESIGN_STAGE: LoopStage = {
+  name: 'System design',
+  roundType: 'system-design',
+  durationMin: 60,
+  count: '1 screen and 1 onsite round',
+  format:
+    'Reported prompts include reservations, notifications, chat and job scheduling, on a shared whiteboard.',
+  gradingSignals: [
+    'Requirements first, then the big picture, then depth',
+    'A sound database schema and trade-offs you can defend',
+    'Monitoring, rollout and failure handling',
+  ],
+  redFlags: ['Two guests able to book the same dates', 'Drawing before asking'],
+};
+
+const VALUES_STAGE: LoopStage = {
+  name: 'Core Values',
+  roundType: 'behavioral',
+  durationMin: 30,
+  count: '1 round',
+  format:
+    'A trained interviewer, usually from another team, asks about your past actions. STAR (Situation, Task, Action, Result) helps.',
+  gradingSignals: [
+    'Honest stories showing care for others and resourcefulness',
+  ],
+  redFlags: ['Treating this round as a formality'],
 };
 
 const AIRBNB_DELTAS: LevelDelta[] = [
@@ -60,94 +103,60 @@ const AIRBNB_DELTAS: LevelDelta[] = [
     level: 'G8 (Mid-Level)',
     defaultLevelBar: 'mid',
     summary:
-      'Airbnb G8 features Coding + System Design screens followed by an onsite pairing practical Coding, a signature Code Review round, System Design, and Core Values.',
+      'G8 has a coding screen and a design screen, then four onsite rounds: coding, code review, system design and Core Values. It usually takes 3 to 5 weeks.',
     roundFocus: [
-      'Practical Runnable Coding (Screen + Onsite)',
-      'Code Review Round (Bugs, Style & Maintainability)',
-      'System Design / Marketplace Architecture (Screen + Onsite)',
-      'Core Values Gatekeeper (Behavioral)',
+      'Coding that runs',
+      'Code review',
+      'System design',
+      'Core Values',
     ],
     priorityTracks: ['code', 'system-design', 'low-level-design', 'behavioral'],
-    loopStages: [
-      {
-        name: 'Runnable Coding (CoderPad)',
-        roundType: 'coding',
-        durationMin: 60,
-        count: '1 onsite round (+ 60m coding screen)',
-        format:
-          'Interactive CoderPad session where code must compile and pass test cases, often featuring stateful classes or iterative requirement follow-ups.',
-        gradingSignals: [
-          'Produces working, well-tested code cleanly with collaborative pair demeanor',
-          'Handles stateful invariants and edge cases thoughtfully',
-        ],
-        redFlags: [
-          'Code fails to run or breaks existing behavior on follow-up requirements',
-        ],
-      },
-      {
-        name: 'Code Review Round',
-        roundType: 'code-review',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Reviews a multi-file pull request / code sample to diagnose correctness bugs, concurrency issues, security flaws, and maintainability smells.',
-        gradingSignals: [
-          'Prioritizes high-impact logic/concurrency/edge-case bugs over trivial style nits',
-          'Delivers feedback constructively with concrete refactored alternatives',
-        ],
-        redFlags: [
-          'Only comments on naming/formatting while missing real runtime or data-integrity bugs',
-        ],
-      },
-      {
-        name: 'System Design',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 onsite round (+ 60m SD screen)',
-        format:
-          'Marketplace or product-centric architecture probing schema modeling, geo/search indexing, and consistency.',
-        gradingSignals: [
-          'Designs clean APIs, relational/search storage, and realistic scaling bottlenecks',
-        ],
-        redFlags: [
-          'Ignores transactional booking correctness or search/index freshness tradeoffs',
-        ],
-      },
-      {
-        name: 'Core Values Behavioral',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1–2 rounds',
-        format:
-          'Dedicated values interviewers evaluate collaboration, mission resonance, and integrity.',
-        gradingSignals: [
-          'Authentic stories showing empathy, resourcefulness, and ego-free teamwork',
-        ],
-        redFlags: [
-          'Transactional attitude toward product/users or dismissive demeanor',
-        ],
-      },
-    ],
+    loopStages: [CODING_STAGE, REVIEW_STAGE, DESIGN_STAGE, VALUES_STAGE],
     levelModules: [
       {
-        moduleId: 'code/two-pointers/3-sum',
+        moduleId: 'system-design/problem-breakdowns/ticketmaster',
+        tier: 'must-know',
+        whyAsked: 'Holding a seat works much like holding dates for a reservation.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/job-scheduler',
+        tier: 'must-know',
+        whyAsked: 'A reported design prompt for this level.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/notification-system',
+        tier: 'must-know',
+        whyAsked: 'A reported design screen prompt.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/data-modeling',
         tier: 'high-frequency',
-        whyAsked: 'Exercises clean executable CoderPad testing and edge-case discipline.',
+        whyAsked: 'Booking designs depend on a sensible schema.',
+      },
+      {
+        moduleId: 'ai-coding/patterns/data-structure-design',
+        tier: 'must-know',
+        whyAsked: 'Practices the reported key-value store with expiry.',
+      },
+      {
+        moduleId: 'low-level-design/problem-breakdowns/rate-limiter',
+        tier: 'high-frequency',
+        whyAsked: 'A rate limiter is a typical practical coding task.',
+      },
+      {
+        moduleId: 'code/depth-first-search/graphs-overview',
+        tier: 'high-frequency',
+        whyAsked: 'Merging linked accounts, a reported question, is a graph problem.',
+      },
+      {
+        moduleId: 'low-level-design/in-a-hurry/design-principles',
+        tier: 'high-frequency',
+        whyAsked: 'Gives you words for maintainability problems in code review.',
       },
       {
         moduleId: 'code/intervals/merge-intervals',
         tier: 'high-frequency',
-        whyAsked: 'Directly models calendar/booking availability range merging.',
-      },
-      {
-        moduleId: 'low-level-design/problem-breakdowns/bookmyshow',
-        tier: 'high-frequency',
-        whyAsked: 'Clean booking/reservation class modeling + concurrency locks.',
-      },
-      {
-        moduleId: 'system-design/core-concepts/data-modeling',
-        tier: 'must-know',
-        whyAsked: 'Airbnb marketplace interviews scrutinize booking/availability SQL modeling.',
+        whyAsked: 'Practices combining date ranges, as in a booking calendar.',
       },
     ],
   },
@@ -156,98 +165,100 @@ const AIRBNB_DELTAS: LevelDelta[] = [
     level: 'G9 (Senior)',
     defaultLevelBar: 'senior',
     summary:
-      'Airbnb G9 adds the pivotal Technical Experience Deep Dive alongside Senior System Design, Code Review, Runnable Coding, and Core Values—acting as the G8/G9 leveling gate.',
+      'G9 has two screens (coding and design), then five onsite rounds: coding, code review, system design, a technical experience deep dive and behavioral. The deep dive matters a lot for your level.',
     roundFocus: [
-      'Technical Experience Deep Dive (G9 Level Gate)',
-      'Senior System Design (Screen + Onsite)',
-      'Code Review Round (Senior Mentorship Signal)',
-      'Runnable Coding + Core Values',
+      'Technical experience deep dive',
+      'System design',
+      'Code review',
+      'Coding and Core Values',
     ],
-    priorityTracks: ['system-design', 'code', 'low-level-design', 'behavioral'],
+    priorityTracks: ['system-design', 'code', 'behavioral', 'low-level-design'],
     loopStages: [
       {
-        name: 'Technical Experience Deep Dive',
+        ...CODING_STAGE,
+        format:
+          'Code that must run, onsite often on a laptop with an editor. One candidate reports one hard problem per round, where getting close can be enough.',
+      },
+      {
+        ...DESIGN_STAGE,
+        gradingSignals: [
+          'Consistency, data partitioning and failure recovery',
+          'Schema detail, down to data types',
+          'How you would operate and change the system safely',
+        ],
+      },
+      REVIEW_STAGE,
+      {
+        name: 'Technical experience deep dive',
         roundType: 'project-deep-dive',
         durationMin: 60,
-        count: '1 round (primary G9 level gate)',
+        count: '1 round (length not confirmed)',
         format:
-          'Rigorous end-to-end retrospective of a complex production project you led, testing autonomous scope, cross-functional leadership, and technical depth.',
+          'One project you led, end to end. A prep guide may list the qualities being judged; prepare an example for each.',
         gradingSignals: [
-          'Proves end-to-end architectural ownership and measurable business impact',
-          'Defends subtle system tradeoffs, operational metrics, and cross-org alignment',
+          'Wide scope with work across teams',
+          'Your own role and measured impact',
+          'Options you rejected and what you would change',
         ],
-        redFlags: [
-          'Owned only a narrow slice of a team project (commonly triggers G8 down-level)',
-        ],
+        redFlags: ['A small solo feature, or an unclear personal role'],
       },
       {
-        name: 'System Design (Senior Bar)',
-        roundType: 'system-design',
-        durationMin: 60,
-        count: '1 onsite round (+ 60m SD screen)',
+        ...VALUES_STAGE,
+        name: 'Behavioral and Core Values',
         format:
-          'Deep distributed systems architecture focusing on consistency models, partitioning, failure recovery, and operational observability.',
-        gradingSignals: [
-          'Proactively handles dual-write consistency, geo-sharding, and payment/booking idempotency',
-        ],
-        redFlags: [
-          'Misses race conditions, cache invalidation, or failure recovery paths',
-        ],
-      },
-      {
-        name: 'Code Review Round',
-        roundType: 'code-review',
-        durationMin: 45,
-        count: '1 round',
-        format:
-          'Senior PR review evaluating architectural maintainability, subtle concurrency/security flaws, and constructive mentorship.',
-        gradingSignals: [
-          'Identifies systemic edge cases and guides author clearly like a Senior tech lead',
-        ],
-        redFlags: [
-          'Misses subtle concurrency/security bugs or gives harsh, unconstructive feedback',
-        ],
-      },
-      {
-        name: 'Runnable Coding & Core Values',
-        roundType: 'coding',
-        durationMin: 60,
-        count: '1 coding onsite (+ screen) & 1–2 Core Values rounds',
-        format:
-          'Clean executable CoderPad problem solving paired with dedicated Core Values gatekeeper interviews.',
-        gradingSignals: [
-          'Production-clean executable code + deep alignment with Airbnb’s 4 Core Values',
-        ],
-        redFlags: [
-          'Failing Core Values vetoes the entire loop regardless of technical scores',
-        ],
+          'Leadership, work with product and design partners, handling ambiguity and feedback.',
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
+        moduleId: 'system-design/problem-breakdowns/ticketmaster',
         tier: 'must-know',
-        whyAsked: 'Supports geo/sharding deep dives in G9 System Design screens.',
+        whyAsked: 'The closest practice for preventing double bookings.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/notification-system',
+        tier: 'must-know',
+        whyAsked: 'A reported Senior prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/job-scheduler',
+        tier: 'high-frequency',
+        whyAsked: 'A reported prompt for both design rounds.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
+        tier: 'high-frequency',
+        whyAsked: 'Chat design is reported, like host and guest messaging.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/payment-system',
+        tier: 'high-frequency',
+        whyAsked: 'A payment management task appears in reported questions.',
+      },
+      {
+        moduleId: 'system-design/patterns/dealing-with-contention',
         tier: 'must-know',
-        whyAsked: 'Marketplace payouts, idempotency, and double-entry ledger integrity.',
+        whyAsked: 'Explains locks and reservations when many users want one item.',
       },
       {
-        moduleId: 'system-design/in-the-wild/shopify-inventory-reservations',
+        moduleId: 'code/dynamic-programming/maximum-profit-in-job-scheduling',
         tier: 'high-frequency',
-        whyAsked: 'High-contention reservation architecture closely mirroring Airbnb booking.',
+        whyAsked: 'Listed among reported Senior coding questions.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/yelp',
+        moduleId: 'code/breadth-first-search/fundamentals',
         tier: 'high-frequency',
-        whyAsked: 'Proximity search, ranking, and review-aggregation architecture.',
+        whyAsked: 'A reported question about opening nested boxes is a breadth-first search.',
       },
       {
-        moduleId: 'code/two-pointers/trapping-rain-water',
+        moduleId: 'low-level-design/in-a-hurry/design-principles',
         tier: 'high-frequency',
-        whyAsked: 'Wave 1 coding module checking clean executable CoderPad rigor.',
+        whyAsked: 'Helps you explain design problems during code review.',
+      },
+      {
+        moduleId: 'behavioral/course/special-interview-types',
+        tier: 'must-know',
+        whyAsked: 'Covers the project deep dive.',
       },
     ],
   },

@@ -1,0 +1,119 @@
+---
+id: "articles/company-interviews/meta-system-vs-product-design"
+subtitle: "The two Meta design rounds overlap heavily; the difference is where the discussion goes deep."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Role mapping, scoring areas and typical questions are dated, single-source facts from the source article, which also says the line is blurry inside Meta."
+    - "The group chat example is our own."
+sections:
+  - id: "difference"
+    title: "Same skeleton, different depth"
+    eyebrow: "01 · Compare"
+    checkpoint:
+      prompt: "Which prompt would you not expect in a Product Architecture round?"
+      options:
+        - "Design an app for booking concert seats"
+        - "Design a food delivery app"
+        - "Design a news feed"
+        - "Design a distributed cache"
+      correctIndex: 3
+      explanation: "Product rounds ask about something a person uses. Pure infrastructure belongs to system design."
+  - id: "example"
+    title: "One prompt, two interviews"
+    eyebrow: "02 · Example"
+    checkpoint:
+      prompt: "In a product round on a group chat, what deserves the first deep dive?"
+      options:
+        - "The exact disk format of the message store"
+        - "The API and data the app needs to send, sync and show messages"
+        - "Writing your own consensus protocol"
+        - "The number of racks per region"
+      correctIndex: 1
+      explanation: "Product rounds lean on user flows, APIs, data model and client behaviour, while still needing a sensible backend."
+  - id: "choose"
+    title: "Which should you pick?"
+    eyebrow: "03 · Decide"
+levelExpectations:
+  mid:
+    - "Produces a clear API, data model and working design"
+  senior:
+    - "Picks the hardest part and goes deep with trade-offs"
+  staff:
+    - "Sets the focus and names risks before being asked"
+---
+
+<Section id="difference" title="Same skeleton, different depth" eyebrow="01 · Compare">
+
+Both rounds are scored on problem navigation, solution design, technical excellence and communication. As of the source article, product rounds go with the **SWE, Product** (full stack) track and system design with **SWE, Infrastructure** (backend). This can affect which teams you match with.
+
+<TradeoffTable
+  headers={["", "System design", "Product architecture"]}
+  rows={[
+    ["Typical prompts", "Top K service, ad click counter, also user products", "User-facing products only"],
+    ["Goes deep on", "Scale, sharding, failures", "APIs, data model, client and server flow"],
+    ["Main question", "Does it survive load and faults?", "Does it serve the user's actions well?"]
+  ]}
+/>
+
+The same title can appear in either. Some candidates report a product round that asked only for the user experience and APIs, so be ready for that.
+
+</Section>
+
+<Section id="example" title="One prompt, two interviews" eyebrow="02 · Example">
+
+Take an invented prompt: design a group chat. Switch paths below and watch the emphasis move.
+
+<ArchFlow
+  title="Group chat"
+  stages={["Shared skeleton"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Chat app", at: [0, 1], why: "Product focus: drafts, offline sending, retries, paging back through history." },
+    { id: "api", kind: "gateway", label: "Chat API", sub: "send and sync", at: [1.5, 1], why: "Product focus: request shapes, a client-made message id to stop duplicates, cursors." },
+    { id: "db", kind: "db", label: "Message store", sub: "by conversation", at: [3.2, 0], why: "System focus: shard key, hot groups, replication and recovery." },
+    { id: "bus", kind: "queue", label: "Delivery queue", at: [3.2, 2], why: "System focus: ordering per conversation, backlog and lost consumers." }
+  ]}
+  edges={[{ from: "app", to: "api" }, { from: "api", to: "db" }, { from: "api", to: "bus" }]}
+  flows={[
+    { id: "prod", label: "Product lens: send offline", steps: [
+      { from: "app", to: "api", packet: "send id=c7f1", say: "The app retries with the same id it made while offline." },
+      { from: "api", to: "db", packet: "insert once", say: "A repeat of that id returns the saved message." },
+      { from: "api", to: "app", packet: "ok, seq 88", say: "The sequence number lets the app order and sync." }
+    ] },
+    { id: "sys", label: "System lens: hot group", steps: [
+      { from: "app", to: "api", packet: "send", say: "A huge group posts fast." },
+      { from: "api", to: "db", packet: "append", tone: "slow", say: "One conversation can overload one partition." },
+      { from: "api", to: "bus", packet: "fan out", tone: "async", say: "Delivery is queued so sending stays fast." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="choose" title="Which should you pick?" eyebrow="03 · Decide">
+
+If you are offered a choice, ask which role each option puts you in.
+
+<DecisionPath
+  title="System or product?"
+  start="role"
+  nodes={{
+    role: { ask: "Which work do you want next?", options: [{ label: "Backend and infrastructure", to: "sys" }, { label: "User-facing features", to: "prod" }, { label: "Either", to: "exp" }] },
+    exp: { ask: "What can you discuss for 30 minutes?", options: [{ label: "Partitions, queues, failures", to: "sys" }, { label: "APIs, data models, clients", to: "prod" }] },
+    sys: { answer: "System design", why: "It is the more common type, with more practice material." },
+    prod: { answer: "Product architecture", why: "Prepare like system design, on user-facing prompts, with extra API practice." }
+  }}
+/>
+
+<FlipCards cards={[
+  { front: "Do both need a backend diagram?", back: "Yes. Product rounds still need architecture and a database choice." },
+  { front: "Should a system round ignore users?", back: "No. Start from what the user does, then scale it." }
+]} />
+
+Next: [how to prepare for the product round](/learn/articles/company-interviews/how-to-prepare-meta-pa) and [API design](/learn/system-design/core-concepts/api-design).
+
+</Section>

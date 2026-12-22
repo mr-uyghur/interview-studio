@@ -126,7 +126,7 @@ Undoing earlier steps like this is called a **saga**.
 
 <Section id="parts" title="Who does what" eyebrow="03 · Architecture">
 
-Your code runs on **your** workers. The Temporal service only stores histories, keeps timers and hands out tasks. Workers ask for tasks from a named queue, so you scale them by adding more.
+Your code runs on **your** workers. The Temporal service only stores histories, keeps timers and hands out tasks. Workers ask for tasks from a named queue, so you scale them by adding more. Payments or GPU work can have its own queue and machines.
 
 <ArchFlow
   title="One order workflow"
@@ -162,6 +162,10 @@ Your code runs on **your** workers. The Temporal service only stores histories, 
   ]}
 />
 
+A new event and the task it triggers are saved together, like an outbox, so a crash cannot drop the next step. To avoid replaying every time, a worker caches running workflows and is offered their next task first. If that worker dies, another replays from the history.
+
+Waiting orders use database space, not workers. If history writes are the bottleneck, adding workers will not help: the service and its database must grow.
+
 Set a timeout on each activity. For long ones, send **heartbeats** so a dead worker is noticed early.
 
 </Section>
@@ -182,9 +186,12 @@ Set a timeout on each activity. For long ones, send **heartbeats** so a dead wor
 <FollowUps
   items={[
     { question: "A workflow loops forever, one cycle a day. Problem?", signal: "Knows the history grows and is capped, and uses continue-as-new to start a fresh run that carries the state forward.", redFlag: "Assumes history is unlimited." },
+    { question: "Design it without a workflow engine.", signal: "Saves each step result and the next task in one transaction, keeps a timer table, and has idempotent workers pull from queues.", redFlag: "Naming Temporal when the engine is the thing being asked for." },
     { question: "You change the workflow while 10,000 runs are open. What now?", signal: "Says old histories must still replay, so gates the change with a patch or worker version." },
     { question: "Does Temporal give exactly-once?", signal: "Recorded results are not repeated, but an activity that dies before reporting runs again.", redFlag: "Claims payments are exactly-once automatically." }
   ]}
 />
+
+It is not a stream processor. A constant flood of events belongs in Kafka and a stream job.
 
 </Section>

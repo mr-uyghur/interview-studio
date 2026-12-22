@@ -145,6 +145,13 @@ Here the fact is "how deep am I?". Watch the badges fill from the leaves to the 
   ]}
 />
 
+<KeyIdeas
+  items={[
+    { icon: "refresh", title: "Start from the border", text: "Which land cells can reach the grid edge? Do not test each one. Search inward from the edge cells; everything you touch qualifies, and each cell is visited once." },
+    { icon: "alert", title: "Cycles with arrows", text: "In a directed graph, a visited node is not proof of a cycle. Only an edge back to a node still on the current path is." }
+  ]}
+/>
+
 <Callout tone="warn" title="Deep inputs">
 
 Recursion uses one frame per level. A chain of 100,000 nodes can overflow: Python stops at about 1,000 frames by default. Say so, and offer an explicit stack.

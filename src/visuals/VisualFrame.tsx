@@ -21,7 +21,7 @@ export function VisualFrame({
       <div className="overflow-hidden rounded-xl border border-hairline bg-surface text-ink">
         {(title || actions) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-2.5">
-            <p className="font-sans text-sm font-semibold text-ink">{title}</p>
+            <p className="font-sans text-sm font-semibold text-ink"><Inline>{title}</Inline></p>
             {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
           </div>
         )}

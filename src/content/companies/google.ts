@@ -1,56 +1,63 @@
-import type { GuidePlaybook } from '../types';
+import type { GuidePlaybook, LoopStage } from '../types';
 import { buildCompanyGuide, type CompanyBase, type LevelDelta } from './helpers';
 
 const GOOGLE_BASE: CompanyBase = {
   company: 'Google',
-  asOf: '2026-11',
+  asOf: '2026-12',
   calibrationStatus: 'verified',
-  sources: [
-    'https://www.hellointerview.com/guides/google',
-    'https://careers.google.com/how-we-hire/',
-  ],
+  sources: [],
   behavioralRubric: {
-    framework: 'Googleyness & Leadership (G&L) — Structured Behavioral & Hypothetical Probing',
+    framework: 'Googleyness and leadership: past examples plus "what would you do" scenarios',
     keySignals: [
-      'Thriving in ambiguity: breaks open-ended problems into testable hypotheses',
-      'Constructive challenge & intellectual humility: welcomes feedback and updates beliefs with data',
-      'User-first engineering & ethical judgment: protects user trust and long-term reliability',
-      'Force multiplier collaboration: elevates team velocity rather than hoarding scope',
+      'Coping well with ambiguity',
+      'Welcoming feedback and admitting when you are wrong',
+      'Challenging the way things are done, constructively',
+      'Putting the user first',
+      'Doing the right thing',
+      'Caring about your team',
     ],
   },
   trackVariants: [
     {
-      name: 'Hiring Committee + Team Matching',
+      name: 'Hiring committee, then team matching',
       description:
-        'Google evaluates level independently via Hiring Committee packets before or alongside team-matching calls; cross-round packet consistency is critical.',
+        'A committee that did not interview you decides from the written feedback. You also need a team to take you. The order varies, especially in Europe.',
+    },
+    {
+      name: 'Google Hiring Assessment (GHA)',
+      description:
+        'An online questionnaire on work style, usually 30 to 45 minutes, with no coding. Answer honestly: failing it can block you for 6 months.',
     },
   ],
   sharedModules: [
     {
-      moduleId: 'code/two-pointers/overview',
-      tier: 'must-know',
-      whyAsked: 'Google coding graders reward clean invariants, edge-case rigor, and dry-run proof.',
-    },
-    {
-      moduleId: 'code/two-pointers/trapping-rain-water',
-      tier: 'high-frequency',
-      whyAsked: 'Classic Google coding problem testing multiple space/time tradeoffs.',
-    },
-    {
-      moduleId: 'system-design/in-a-hurry/core-concepts',
-      tier: 'must-know',
-      whyAsked: 'Core building blocks (CAP, sharding, indexing, caching) surfaced in L5+ SD and L4 follow-ups.',
-    },
-    {
-      moduleId: 'system-design/core-concepts/db-indexing',
-      tier: 'must-know',
-      whyAsked: 'Query latency, composite B-Trees, and LSM write amplification appear across Google infra loops.',
-    },
-    {
       moduleId: 'behavioral/course/adapting-to-big-tech-behaviorals',
       tier: 'must-know',
-      whyAsked: 'Prepares for Google’s mix of retrospective behavioral and hypothetical G&L questions.',
+      whyAsked: 'Helps you prepare both past examples and hypothetical questions.',
     },
+    {
+      moduleId: 'behavioral/course/deliver-telling-a-good-story',
+      tier: 'high-frequency',
+      whyAsked: 'Stories where something went wrong need a clear, honest structure.',
+    },
+  ],
+};
+
+const BEHAVIORAL_STAGE: LoopStage = {
+  name: 'Googleyness and leadership',
+  roundType: 'behavioral',
+  durationMin: 45,
+  count: '1 round',
+  format:
+    '"Googleyness" is Google\'s word for culture fit. Questions cover past situations and hypothetical ones.',
+  gradingSignals: [
+    'Ownership beyond your assigned tasks',
+    'Stories where something went wrong and you learned from it',
+    'Decisions tied to what users needed',
+  ],
+  redFlags: [
+    'Speaking badly of former colleagues',
+    'Stories where you were the lone hero',
   ],
 };
 
@@ -60,72 +67,90 @@ const GOOGLE_DELTAS: LevelDelta[] = [
     level: 'L4 (SWE III / Mid-Level)',
     defaultLevelBar: 'mid',
     summary:
-      'Google L4 focuses heavily on algorithmic coding (2–3 rounds) and Googleyness & Leadership without a standalone System Design round.',
+      'L4 is mostly coding: a phone screen, then two or three onsite coding rounds and one behavioral round. There is no separate system design round.',
     roundFocus: [
-      'Coding & Algorithms (2–3 Rounds)',
-      'Googleyness & Leadership (1 Round)',
-      'Google Hiring Assessment (Pre-Screen)',
+      'Coding and algorithms',
+      'Googleyness and leadership',
+      'Hiring assessment before interviews',
     ],
-    priorityTracks: ['code', 'behavioral', 'system-design'],
+    priorityTracks: ['code', 'behavioral'],
     loopStages: [
       {
-        name: 'Coding & Data Structures (2–3 Rounds)',
+        name: 'Technical phone screen',
         roundType: 'coding',
         durationMin: 45,
-        count: '2–3 onsite rounds (+ phone screen)',
+        count: '1, sometimes a second',
         format:
-          'Single open-ended DSA problem per 45-minute Google Docs/coder environment with progressive follow-up constraints; no standalone SD round at L4.',
+          '45 to 60 minutes in a shared editor with syntax coloring. You cannot run code and AI tools are banned. Usually one or two medium problems.',
         gradingSignals: [
-          'Clarifies constraints before coding and compares brute-force vs optimal tradeoffs',
-          'Writes clean, idiomatic code with complete dry-run verification',
-          'Adapts cleanly when the interviewer layers scale or streaming follow-ups',
+          'Ask about inputs and edge cases before coding',
+          'Explain the approach, then write clean code',
         ],
-        redFlags: [
-          'Jumps into code silently without validating edge cases or time/space bounds',
-          'Cannot pivot when follow-up constraints invalidate initial data structures',
-        ],
+        redFlags: ['Coding without saying what you are doing'],
       },
       {
-        name: 'Googleyness & Leadership (G&L)',
-        roundType: 'behavioral',
+        name: 'Onsite coding',
+        roundType: 'coding',
         durationMin: 45,
-        count: '1 round',
+        count: '2 to 3 rounds',
         format:
-          'Blends past behavioral stories with hypothetical "what would you do if..." collaboration and ambiguity scenarios.',
+          'Usually one harder problem per round, with follow-ups that add constraints. At least one in-person round is often required now.',
         gradingSignals: [
-          'Demonstrates psychological safety, humility, and user-centric reasoning',
-          'Handles conflicting priorities without escalating prematurely',
+          'Compare a simple solution with a better one and state the cost of each',
+          'Correct, readable code checked by hand',
+          'Adapt when a follow-up changes the rules',
         ],
         redFlags: [
-          'Rigid or ego-driven responses to hypothetical team disagreements',
+          'Unable to change approach when the first data structure stops fitting',
         ],
       },
+      BEHAVIORAL_STAGE,
     ],
     levelModules: [
       {
-        moduleId: 'code/two-pointers/3-sum',
+        moduleId: 'code/depth-first-search/number-of-islands',
         tier: 'must-know',
-        whyAsked: 'Baseline L4 sorted-array invariant + deduplication precision check.',
+        whyAsked: 'Grid search questions, including island counting, are often reported.',
+      },
+      {
+        moduleId: 'code/intervals/merge-intervals',
+        tier: 'must-know',
+        whyAsked: 'A commonly reported question about combining overlapping ranges.',
       },
       {
         moduleId: 'code/graphs/course-schedule-ii',
         tier: 'high-frequency',
-        whyAsked: 'Google heavily tests graph traversal, topological ordering, and cycle detection.',
+        whyAsked: 'Tests ordering tasks with dependencies and detecting cycles.',
+      },
+      {
+        moduleId: 'code/binary-search/overview',
+        tier: 'must-know',
+        whyAsked: 'Covers searching sorted data and searching for the best possible value.',
+      },
+      {
+        moduleId: 'code/dynamic-programming/solving-a-question-with-dp',
+        tier: 'high-frequency',
+        whyAsked: 'Gives a method for problems built from smaller repeated subproblems.',
       },
       {
         moduleId: 'code/dynamic-programming/word-break',
         tier: 'high-frequency',
-        whyAsked: 'Representative Google L4 DP/memoization problem with string prefix follow-ups.',
+        whyAsked: 'A good test of memoization, which means saving answers you already computed.',
       },
       {
-        moduleId: 'code/binary-search/split-array-largest-sum',
+        moduleId: 'code/sliding-window/variable-length',
         tier: 'high-frequency',
-        whyAsked: 'Classic Google "binary search on the answer space" pattern.',
+        whyAsked: 'A common pattern for longest or shortest stretch questions.',
       },
       {
-        moduleId: 'system-design/in-a-hurry/introduction',
+        moduleId: 'code/heap/overview',
+        tier: 'high-frequency',
+        whyAsked: 'Heaps answer "top k" and "next smallest" questions quickly.',
+      },
+      {
+        moduleId: 'code/trie/implement-trie',
         tier: 'role-specific',
-        whyAsked: 'Covers implicit system-design follow-ups occasionally appended to L4 coding rounds.',
+        whyAsked: 'Tries help with prefix matching, such as routing web paths.',
       },
     ],
   },
@@ -134,90 +159,122 @@ const GOOGLE_DELTAS: LevelDelta[] = [
     level: 'L5 (Senior SWE)',
     defaultLevelBar: 'senior',
     summary:
-      'Google L5 introduces dedicated System Design / Role-Related Knowledge (RRK) alongside advanced coding and G&L autonomy evaluation.',
+      'L5 adds system design. Expect two coding screens (one is sometimes swapped for behavioral), then two coding rounds, one design round, one domain or extra coding round, and one behavioral round.',
     roundFocus: [
-      'System Design / Role-Related Knowledge (1–2 Rounds)',
-      'Coding & Algorithms (1–2 Rounds)',
-      'Googleyness & Leadership (Senior Scope)',
+      'Coding and algorithms',
+      'System design',
+      'Domain knowledge or extra coding',
+      'Googleyness and leadership',
     ],
-    priorityTracks: ['system-design', 'code', 'behavioral'],
+    priorityTracks: ['code', 'system-design', 'behavioral'],
     loopStages: [
       {
-        name: 'System Design / Role-Related Knowledge (RRK)',
+        name: 'System design',
         roundType: 'system-design',
-        durationMin: 45,
-        count: '1–2 rounds',
-        format:
-          'Open-ended large-scale distributed design or domain-specific RRK deep dive (backend, ML, mobile, or infra) testing architectural maturity.',
-        gradingSignals: [
-          'Structures ambiguous problem space independently with quantitative estimates',
-          'Evaluates storage/consistency/replication tradeoffs with Google-scale awareness',
-          'Demonstrates real-world operational judgment (monitoring, backpressure, migrations)',
-        ],
-        redFlags: [
-          'Over-relies on memorized blueprints without adapting to domain constraints',
-          'Misses consistency, tail-latency, or single-point-of-failure hazards',
-        ],
-      },
-      {
-        name: 'Coding & Algorithms',
-        roundType: 'coding',
-        durationMin: 45,
-        count: '1–2 rounds',
-        format:
-          '45-minute algorithmic problem solving with multi-part follow-ups probing amortized complexity, concurrency, or memory constraints.',
-        gradingSignals: [
-          'Production-clean abstractions, modular helpers, and crisp complexity proofs',
-        ],
-        redFlags: [
-          'Brittle hacks or poor edge-case coverage (triggers L4 down-level)',
-        ],
-      },
-      {
-        name: 'Googleyness & Leadership (Senior)',
-        roundType: 'behavioral',
         durationMin: 45,
         count: '1 round',
         format:
-          'Probes cross-team technical leadership, resolving architectural disagreement without authority, and mentoring.',
+          'A deliberately vague prompt for a large system. Interviewers often want to hear how a database or queue works inside, not just a product name. Depth varies a lot.',
         gradingSignals: [
-          'Drives consensus across senior stakeholders using principled tradeoffs',
+          'Clarify requirements first',
+          'Cover the whole design early, then go deep where asked',
+          'Explain what each choice costs',
         ],
         redFlags: [
-          'Limited scope restricted to assigned Jira/bug tickets',
+          'Reciting a memorized design that ignores the constraints',
+          'Missing single points of failure',
         ],
+      },
+      {
+        name: 'Coding and algorithms',
+        roundType: 'coding',
+        durationMin: 45,
+        count: '2 screens and 2 onsite rounds',
+        format:
+          'Shared editor or whiteboard without running code. Onsite problems are harder and code quality counts more. Ask whether your onsite is in person.',
+        gradingSignals: [
+          'Code another engineer could maintain',
+          'Solve the problem fully, with at most a hint or two',
+        ],
+        redFlags: ['Long silences, or missed edge cases'],
+      },
+      {
+        name: 'Role-related knowledge (RRK) or extra coding',
+        roundType: 'project-deep-dive',
+        durationMin: 45,
+        count: '1 round',
+        format:
+          'RRK is a discussion of your specialty (backend, mobile, ML, infrastructure) based on your own projects. Without that track you get another coding round.',
+        gradingSignals: ['Deep knowledge backed by things you built'],
+        redFlags: ['Bluffing about tools you have only read about'],
+      },
+      {
+        ...BEHAVIORAL_STAGE,
+        format:
+          'Past and hypothetical situations, with more weight on leading without authority. The source guide calls it central to setting your level.',
+        gradingSignals: [
+          'You led work that spanned teams',
+          'You mentored others',
+          'You learned from a real failure',
+        ],
+        redFlags: ['Scope limited to tasks handed to you'],
       },
     ],
     levelModules: [
       {
+        moduleId: 'system-design/in-a-hurry/delivery',
+        tier: 'must-know',
+        whyAsked: 'Gives you a plan for turning a vague prompt into a design in 45 minutes.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/distributed-cache',
+        tier: 'must-know',
+        whyAsked: 'A reported Google prompt, and it needs you to explain internals.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/metrics-monitoring',
+        tier: 'must-know',
+        whyAsked: 'Monitoring a large fleet of machines is a reported prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/top-k',
+        tier: 'high-frequency',
+        whyAsked: 'Trending hashtags is a reported question that needs streaming counts.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/distributed-rate-limiter',
+        tier: 'high-frequency',
+        whyAsked: 'Practices shared state across many servers, as in a blocklist service.',
+      },
+      {
         moduleId: 'system-design/core-concepts/consistent-hashing',
         tier: 'must-know',
-        whyAsked: 'Core Google distributed-storage partitioning and load-balancing building block.',
+        whyAsked: 'Explains how to spread data across servers that come and go.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/db-indexing',
+        tier: 'high-frequency',
+        whyAsked: 'Prepares you to explain storage from first principles.',
       },
       {
         moduleId: 'system-design/core-concepts/cap-theorem',
-        tier: 'must-know',
-        whyAsked: 'Spanner/Bigtable-inspired consistency vs availability tradeoffs probed at L5.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/youtube',
-        tier: 'must-know',
-        whyAsked: 'Flagship Google L5 prompt testing chunked uploads, transcoding DAGs, and CDN delivery.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/google-docs',
         tier: 'high-frequency',
-        whyAsked: 'Tests CRDT/OT collaborative concurrency, WebSockets, and snapshot compaction.',
+        whyAsked: 'Covers the choice between consistency and availability when the network fails.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/ticketmaster',
+        moduleId: 'code/intervals/merge-intervals',
         tier: 'high-frequency',
-        whyAsked: 'Wave 1 authored benchmark for transactional contention & search indexing.',
+        whyAsked: 'A commonly reported screening question.',
       },
       {
-        moduleId: 'system-design/problem-breakdowns/web-crawler',
+        moduleId: 'code/depth-first-search/number-of-islands',
         tier: 'high-frequency',
-        whyAsked: 'Classic Google politeness, URL frontier, and deduplication architecture.',
+        whyAsked: 'Island-style grid searches are reported at this level.',
+      },
+      {
+        moduleId: 'code/graphs/topological-sort',
+        tier: 'high-frequency',
+        whyAsked: 'Dependency ordering and cycle detection appear in reported questions.',
       },
     ],
   },
@@ -226,166 +283,219 @@ const GOOGLE_DELTAS: LevelDelta[] = [
     level: 'L6 (Staff SWE)',
     defaultLevelBar: 'staff',
     summary:
-      'Google L6 flips the weighting to architectural leadership: 2 System Design / RRK rounds, Staff-bar G&L, and rigorous coding/technical judgment.',
+      'L6 usually has two coding screens, then coding, two system design rounds, a domain round and a behavioral round. Design and leadership weigh most. Loops vary a lot.',
     roundFocus: [
-      '2x System Design & RRK Deep Dives',
-      'Staff Leadership & Googleyness',
-      'Coding / Technical Judgment',
+      'Two system design rounds',
+      'Role-related knowledge',
+      'Leadership and Googleyness',
+      'Coding',
     ],
-    priorityTracks: ['system-design', 'code', 'behavioral'],
+    priorityTracks: ['system-design', 'behavioral', 'code'],
     loopStages: [
       {
-        name: 'System Design & Domain RRK (2 Rounds)',
+        name: 'System design',
         roundType: 'system-design',
-        durationMin: 45,
-        count: '2 rounds',
+        durationMin: 60,
+        count: '2 rounds (some loops have 3)',
         format:
-          'Two deep architectural rounds covering multi-region distributed systems, organizational scalability, failure containment, and domain mastery.',
+          'Large systems such as global chat or storage across regions. You are expected to raise scale, availability, latency and future change yourself.',
         gradingSignals: [
-          'Defines crisp system invariants across multi-datacenter topologies',
-          'Identifies non-obvious operational failure modes, cost curves, and rollout sequencing',
-          'Connects architecture to org boundaries and developer productivity',
+          'Multi-region design with clear consistency rules',
+          'Failure modes, security and cost raised without prompting',
+          'A plan for how the system will grow',
         ],
         redFlags: [
-          'L5-style component assembly lacking cross-DC consistency, quotas, or migration strategy',
+          'A senior-level design that never leaves one data center',
         ],
       },
       {
-        name: 'Coding & Technical Judgment',
+        name: 'Coding and algorithms',
         roundType: 'coding',
         durationMin: 45,
-        count: '1–2 rounds',
+        count: '2 screens and 1 to 2 onsite rounds',
         format:
-          'High-bar coding or system-adjacent algorithmic design demanding clean modularity and edge-case mastery.',
-        gradingSignals: [
-          'Effortless fluency translating invariants into idiomatic, extensible code',
-        ],
-        redFlags: [
-          'Struggles with implementation mechanics or complexity reasoning',
-        ],
+          'Plain shared editor without running code. The problems are similar to lower levels, but polish and clarity are judged harder.',
+        gradingSignals: ['Clean, correct code with the trade-offs explained'],
+        redFlags: ['Rusty implementation or unsure complexity analysis'],
       },
       {
-        name: 'Googleyness & Staff Leadership',
-        roundType: 'behavioral',
+        name: 'Role-related knowledge (RRK)',
+        roundType: 'project-deep-dive',
         durationMin: 45,
-        count: '1 round',
+        count: '1 round, 45 to 60 minutes',
         format:
-          'Evaluates org-wide strategy, resolving VP/Principal-level ambiguity, and multiplying multiple teams.',
+          'A senior engineer in your area probes past decisions and new scenarios.',
         gradingSignals: [
-          'Evidence of setting multi-quarter technical vision adopted across teams',
+          'You explain why you chose a design and how you checked it',
         ],
-        redFlags: [
-          'Single-team scope or reactive decision making (down-levels to L5)',
+        redFlags: ['Surface answers that break under follow-ups'],
+      },
+      {
+        ...BEHAVIORAL_STAGE,
+        format:
+          'Often the deciding round. It centers on influence across teams, mentoring and Googleyness.',
+        gradingSignals: [
+          'You led work across several teams',
+          'You built agreement among senior people',
         ],
+        redFlags: ['Impact that stays inside one team, which points to L5'],
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/core-concepts/consistent-hashing',
-        tier: 'must-know',
-        whyAsked: 'Staff discussions extend into bounded-load consistent hashing and hot-shard splitting.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/distributed-cache',
-        tier: 'must-know',
-        whyAsked: 'Probes multi-region invalidation, lease protocols, and tail-latency SLAs.',
-      },
-      {
         moduleId: 'system-design/problem-breakdowns/metrics-monitoring',
-        tier: 'high-frequency',
-        whyAsked: 'Google Borgmon/Monarch-style time-series ingestion, downsampling, and alerting.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/google-docs',
-        tier: 'high-frequency',
-        whyAsked: 'Staff-level concurrency, conflict resolution, and operational durability.',
+        tier: 'must-know',
+        whyAsked: 'Server health monitoring is a reported Staff prompt.',
       },
       {
         moduleId: 'system-design/problem-breakdowns/top-k',
+        tier: 'must-know',
+        whyAsked: 'Trending hashtags is a reported prompt with hard scaling trade-offs.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/whatsapp',
         tier: 'high-frequency',
-        whyAsked: 'Count-Min Sketch, heavy-hitter streaming approximations, and multi-tier aggregation.',
+        whyAsked: 'Global chat tests delivery and ordering across regions.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/distributed-cache',
+        tier: 'high-frequency',
+        whyAsked: 'Probes replication, invalidation and what happens when a node dies.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/consistent-hashing',
+        tier: 'must-know',
+        whyAsked: 'Staff deep dives ask how to rebalance data and split busy partitions.',
+      },
+      {
+        moduleId: 'system-design/core-concepts/cap-theorem',
+        tier: 'must-know',
+        whyAsked: 'Designs across regions force you to choose what stays consistent.',
+      },
+      {
+        moduleId: 'system-design/deep-dives/zookeeper',
+        tier: 'role-specific',
+        whyAsked: 'Explains how servers agree on a leader and share configuration.',
+      },
+      {
+        moduleId: 'code/graphs/topological-sort',
+        tier: 'high-frequency',
+        whyAsked: 'Ordering dependencies is behind a reported Staff coding question.',
+      },
+      {
+        moduleId: 'code/depth-first-search/number-of-islands',
+        tier: 'high-frequency',
+        whyAsked: 'Grid search is a reported question you should write quickly.',
+      },
+      {
+        moduleId: 'behavioral/course/special-interview-types',
+        tier: 'high-frequency',
+        whyAsked: 'Helps you present past projects in depth for the domain round.',
       },
     ],
   },
   {
     slug: 'google/manager',
-    level: 'Engineering Manager (L6+)',
+    level: 'Engineering Manager (L6)',
     defaultLevelBar: 'staff',
     summary:
-      'Google EM loops replace traditional algorithmic coding with a Code Review / Technical Judgment round alongside 2 System Design/RRK rounds and People Management + G&L.',
+      'Manager loops center on design and leadership. A code review round usually replaces coding. A typical onsite has two design, one code review and two leadership rounds; ask which rounds you will get.',
     roundFocus: [
-      '2x System Design & RRK',
-      'Code Review / Technical Judgment (Replaces DSA Coding)',
-      'People Management & Org Leadership',
-      'Googleyness & Leadership',
+      'Two system design rounds',
+      'Code review',
+      'People management',
+      'Behavioral and Googleyness',
     ],
     priorityTracks: ['system-design', 'behavioral'],
     loopStages: [
       {
-        name: 'System Design & Architecture (2 Rounds)',
-        roundType: 'system-design',
+        name: 'Coding phone screen',
+        roundType: 'coding',
         durationMin: 45,
-        count: '2 rounds',
-        format:
-          'Evaluates large-scale architectural judgment, reliability engineering, and domain RRK depth.',
-        gradingSignals: [
-          'Guides architecture cleanly from user requirements to bottleneck mitigation',
-          'Evaluates operational readiness, SLOs, and team ownership boundaries',
-        ],
-        redFlags: [
-          'Dated technical intuition or inability to challenge flawed scaling assumptions',
-        ],
+        count: '0 to 1; often skipped now',
+        format: '45 to 60 minutes, one or two algorithm problems of about medium difficulty.',
+        gradingSignals: ['Clean, testable code and clear reasoning'],
+        redFlags: ['Jumping into code without a plan'],
       },
       {
-        name: 'Code Review / Technical Judgment',
+        name: 'System design',
+        roundType: 'system-design',
+        durationMin: 60,
+        count: 'Usually 2 rounds',
+        format:
+          'Large systems, with extra attention to monitoring, rollout and which team owns each part.',
+        gradingSignals: [
+          'You lead from requirements to detail',
+          'You consider how teams will build and run it',
+        ],
+        redFlags: ['No plan for failures or operations'],
+      },
+      {
+        name: 'Code review',
         roundType: 'code-review',
         durationMin: 45,
-        count: '1 round',
+        count: '1 round (some teams offer coding instead)',
         format:
-          'Reviews existing code/PR snippets to catch subtle bugs, concurrency hazards, maintainability issues, and API flaws instead of live LeetCode.',
+          'You are told what a system does and how it is called, then read its code and find bugs, improvements and scaling risks.',
         gradingSignals: [
-          'Spots correctness bugs, error-handling gaps, and testability flaws quickly',
-          'Frames review feedback constructively like a seasoned tech lead/EM',
+          'Real bugs first, style later',
+          'Comments tied to how the system is used',
         ],
-        redFlags: [
-          'Nitpicks formatting while missing race conditions or data-loss bugs',
-        ],
+        redFlags: ['Only nitpicking names and formatting'],
       },
       {
-        name: 'People Management & Leadership',
-        roundType: 'behavioral',
-        durationMin: 45,
-        count: '1–2 rounds (incl. G&L)',
+        ...BEHAVIORAL_STAGE,
+        name: 'People management and behavioral',
+        count: '2 rounds',
         format:
-          'Assesses hiring, coaching senior ICs, resolving underperformance, and cross-org roadmap alignment.',
+          'Coaching, hard feedback, conflict, incidents and one project in depth. One source report puts the behavioral slot at 30 minutes.',
         gradingSignals: [
-          'Balances psychological safety with high performance accountability',
+          'You developed people and handled underperformance',
+          'You credit the team while owning your decisions',
         ],
-        redFlags: [
-          'Avoids hard performance feedback or micromanages technical execution',
-        ],
+        redFlags: ['Avoiding hard feedback'],
       },
     ],
     levelModules: [
       {
-        moduleId: 'system-design/in-a-hurry/delivery',
-        tier: 'must-know',
-        whyAsked: 'Structures Google EM system-design interviews cleanly under 45-min constraints.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/youtube',
-        tier: 'high-frequency',
-        whyAsked: 'Tests end-to-end architecture trade-offs and multi-team system boundaries.',
-      },
-      {
-        moduleId: 'system-design/problem-breakdowns/ticketmaster',
-        tier: 'high-frequency',
-        whyAsked: 'Exercises concurrency, contention, and operational failure-mode reasoning.',
-      },
-      {
         moduleId: 'behavioral/course/special-interview-types',
         tier: 'must-know',
-        whyAsked: 'Covers Google EM people-management and hypothetical leadership prompts.',
+        whyAsked: 'Covers leadership interviews and project deep dives.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/delivery',
+        tier: 'must-know',
+        whyAsked: 'Keeps you in control of a 60 minute design discussion.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/metrics-monitoring',
+        tier: 'must-know',
+        whyAsked: 'Server health monitoring is a reported manager prompt.',
+      },
+      {
+        moduleId: 'system-design/problem-breakdowns/top-k',
+        tier: 'high-frequency',
+        whyAsked: 'Leaderboards are reported and test fast ranking of changing scores.',
+      },
+      {
+        moduleId: 'system-design/in-a-hurry/core-concepts',
+        tier: 'high-frequency',
+        whyAsked: 'A refresher on the building blocks before two design rounds.',
+      },
+      {
+        moduleId: 'system-design/patterns/scaling-reads',
+        tier: 'high-frequency',
+        whyAsked: 'Most large prompts need copies, caches or a content delivery network.',
+      },
+      {
+        moduleId: 'system-design/patterns/multi-step-processes',
+        tier: 'high-frequency',
+        whyAsked: 'Helps you reason about partial failures and recovery.',
+      },
+      {
+        moduleId: 'low-level-design/concurrency/correctness',
+        tier: 'role-specific',
+        whyAsked: 'Race conditions are a serious bug to catch in code review.',
       },
     ],
   },

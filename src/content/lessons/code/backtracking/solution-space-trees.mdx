@@ -90,6 +90,8 @@ def backtrack(course, left):   # level, state
   ]}
 />
 
+A rough time bound is the number of leaves times the work to save one answer. With two or more branches per node, the inner nodes do not change that order.
+
 <TryFirst question="A 4-digit lock uses digits 0 to 9 with no digit repeated. What is the tree, and how many leaves does it have?">
 
 Four levels, one per wheel. A node branches on the digits not used yet: 10, then 9, 8, 7. That gives 5,040 leaves, against 10,000 if repeats were allowed.

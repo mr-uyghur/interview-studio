@@ -1,0 +1,108 @@
+---
+id: "articles/company-interviews/meta-people-management"
+subtitle: "Meta's people management interview asks what you actually did with real people, then keeps digging."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The 45 minute length and the four areas are as of the source article, written by one former Meta interviewer."
+    - "The examples, names and grid of stories are our own and invented."
+sections:
+  - id: "format"
+    title: "What the hour looks like"
+    eyebrow: "01 · Format"
+  - id: "stories"
+    title: "Build a story bank"
+    eyebrow: "02 · Coverage"
+    checkpoint:
+      prompt: "You have four great stories about hiring and none about underperformance. What should you do?"
+      options:
+        - "Rely on the hiring stories, since they are your best"
+        - "Write real underperformance examples before polishing hiring"
+        - "Invent a plausible case"
+        - "Answer with your general philosophy only"
+      correctIndex: 1
+      explanation: "The interviewer goes broad, so a gap will be found. Follow-ups expose invented cases quickly."
+  - id: "answer"
+    title: "Survive the follow-ups"
+    eyebrow: "03 · Answering"
+    checkpoint:
+      prompt: "A senior engineer says a teammate has been underdelivering. What is the best first move to describe?"
+      options:
+        - "Start a performance plan at once"
+        - "Ask the senior engineer to fix it"
+        - "Wait for the next review cycle"
+        - "Check the facts and talk to the person before choosing a remedy"
+      correctIndex: 3
+      explanation: "A second-hand report is a signal, not a diagnosis. Acting on it blindly can solve the wrong problem."
+levelExpectations:
+  mid:
+    - "Has real examples of feedback, mentoring and hiring"
+  senior:
+    - "Handles underperformance, high performers and cross-team conflict"
+  staff:
+    - "Shows patterns across managers and teams, and systems they built"
+---
+
+<Section id="format" title="What the hour looks like" eyebrow="01 · Format">
+
+The round runs about 45 minutes, as of the source article. It uses the same method as a behavioral interview: past behavior predicts future behavior. Questions start "Tell me about a time" or "Tell me about your approach". Even the second kind ends in a request for a real case.
+
+<SequencePlayer
+  title="One question, several layers (invented)"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "y", label: "You" }]}
+  steps={[
+    { from: "i", to: "y", text: "A time someone fell short?" },
+    { from: "y", to: "i", text: "Sam missed two milestones", note: "Name the stakes, team size and seniority." },
+    { from: "i", to: "y", text: "How did you find out?", tone: "compare", note: "Tests whether you notice early." },
+    { from: "i", to: "y", text: "What did you say to Sam?", tone: "compare", note: "Wants real words, not a summary." },
+    { from: "y", to: "i", text: "Cause was unclear ownership", tone: "done", note: "Then the fix, the outcome and what you changed since." }
+  ]}
+/>
+
+</Section>
+
+<Section id="stories" title="Build a story bank" eyebrow="02 · Coverage">
+
+Four areas are assessed. Aim for two true stories in each.
+
+<TradeoffTable
+  headers={["Area", "Prepare a story about", "Scope to mention"]}
+  rows={[
+    ["Performance", "A low performer and a high performer", "Levels involved, time taken"],
+    ["Growth", "A promotion, or an engineer becoming a manager", "Tools used: one-to-ones, surveys"],
+    ["Recruiting", "A skill gap you found and closed", "Your part across the hiring funnel"],
+    ["Collaboration", "A conflict, or moving partners without authority", "Teams and leaders affected"]
+  ]}
+/>
+
+</Section>
+
+<Section id="answer" title="Survive the follow-ups" eyebrow="03 · Answering">
+
+A shape keeps you ordered: STAR (Situation, Task, Action, Result), or the shorter SBI, which swaps the middle for behavior and ends on impact. Add two things to either one.
+
+<Steps items={[
+  { title: "Situation, with scope", text: "Why was this a manager's problem? How big was the team or the risk?" },
+  { title: "What you saw and checked", text: "How the signal reached you and what you verified before acting." },
+  { title: "What you did", text: "Your words and choices. Where possible, show you coached someone instead of fixing it yourself." },
+  { title: "Result, with growth", text: "What happened, what you now do differently, and a second case where you used that lesson." }
+]} />
+
+Pick failures that fit your level. "I pushed my best engineer into management and they hated it" is a manager-sized mistake if you can show what you do now. "I was too busy to meet an intern" shows little scope and little learning.
+
+<FlipCards
+  title="Check each story"
+  cards={[
+    { front: "Could any engineer have handled it?", back: "If yes, the scope is too small." },
+    { front: "Did you act on one person's word?", back: "Say how you checked it." },
+    { front: "Is the lesson usable?", back: "Name the habit or rule you changed, and where you applied it." }
+  ]}
+/>
+
+You still need technical rounds, so keep [system design](/learn/system-design/in-a-hurry/introduction) warm. For story craft, see [telling a good story](/learn/behavioral/course/deliver-telling-a-good-story).
+
+</Section>

@@ -1,0 +1,117 @@
+---
+id: "articles/company-interviews/team-match-survival-guide"
+subtitle: "Treat team match as a two-way interview: make a good team want you, and check that you want it."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "That Meta and Google use team match, and that managers meet several candidates, is as of the source article."
+    - "Example products, questions and timings are our own."
+sections:
+  - id: "stakes"
+    title: "Why it still counts"
+    eyebrow: "01 · The stage"
+  - id: "call"
+    title: "Run the call"
+    eyebrow: "02 · Earn a yes"
+    checkpoint:
+      prompt: "Which question tells a manager the most about you?"
+      options:
+        - "What is your roadmap?"
+        - "Which languages do you use?"
+        - "Do you have good documentation?"
+        - "I once cut tail latency in a search service. Is speed a pain for yours?"
+      correctIndex: 3
+      explanation: "It shows research, relevant experience and interest in their problem at once."
+  - id: "fit"
+    title: "Judge the team back"
+    eyebrow: "03 · Your yes"
+    checkpoint:
+      prompt: "The manager promises you will own big designs. What is a good next step?"
+      options:
+        - "Accept on the spot"
+        - "Ask for a recent example where a senior engineer set direction"
+        - "Say you doubt it"
+        - "Ask about vacation policy instead"
+      correctIndex: 1
+      explanation: "A concrete example tests the promise without sounding suspicious."
+levelExpectations:
+  mid:
+    - "Arrives with research and asks about mentorship"
+  senior:
+    - "Connects past impact to the team's goals"
+  staff:
+    - "Talks about business outcomes and where the org needs leadership"
+---
+
+<Section id="stakes" title="Why it still counts" eyebrow="01 · The stage">
+
+Some companies, such as Meta and Google, can pass you and then ask you to find a team before the offer is final. Recruiters may call it casual. It is still a chance to be turned down, matching can drag on for months, and an offer can occasionally lapse. Managers also have far more freedom here than in scored rounds.
+
+<StateFlow
+  title="The matching loop"
+  start="pool"
+  states={[
+    { id: "pool", label: "In the pool", at: [0, 1], note: "Interviews passed, no team yet." },
+    { id: "call", label: "Manager call", at: [2, 1], note: "Both sides are deciding." },
+    { id: "tl", label: "Team chat", at: [2, 3], note: "An optional talk with a senior engineer." },
+    { id: "match", label: "Matched", at: [4, 1], tone: "done" },
+    { id: "adjust", label: "Adjust", at: [0, 3], note: "Get feedback, sharpen your intro, widen the search." }
+  ]}
+  moves={[
+    { from: "pool", to: "call", label: "introduced" },
+    { from: "call", to: "match", label: "both say yes" },
+    { from: "call", to: "tl", label: "learn more" },
+    { from: "tl", to: "match", label: "both say yes" },
+    { from: "call", to: "adjust", label: "no match" },
+    { from: "adjust", to: "call", label: "try again" }
+  ]}
+/>
+
+<BarCompare
+  title="Room for a manager's own judgment (our sketch, not data)"
+  items={[
+    { label: "Scored interview round", value: 1, note: "Rubric, written signals and review." },
+    { label: "Team match call", value: 3, tone: "compare", note: "The manager largely decides." }
+  ]}
+/>
+
+</Section>
+
+<Section id="call" title="Run the call" eyebrow="02 · Earn a yes">
+
+<Steps items={[
+  { title: "Scout", time: "10 min", text: "Look up the manager and product. Guess the main constraint: latency, cost, safety or speed to ship." },
+  { title: "Open short", time: "20 sec", text: "\"I build data pipelines, I am strongest at making them reliable, and I want a team doing that for customers.\"" },
+  { title: "Ask to plug in", text: "Make a guess and invite correction: \"I assume fraud is the hard part of this checkout. Is it?\"" },
+  { title: "Bridge their stack", text: "Ask what they run, then say where you have handled the same problem." },
+  { title: "Show you care", text: "Ask about users and success measures. Say that you are interested; calm faces can read as bored on video." }
+]} />
+
+Skip the career history. The manager has your resume. Pick two results that match what the team needs.
+
+</Section>
+
+<Section id="fit" title="Judge the team back" eyebrow="03 · Your yes">
+
+Lead with curiosity, not a list of demands. Save flexibility and on-call details until there is interest.
+
+<FlipCards
+  title="What each question reveals"
+  cards={[
+    { front: "What is the level mix?", back: "Whether there is room to lead, or anyone to learn from." },
+    { front: "What would I work on in my first quarter?", back: "Whether the role is real and there is a ramp." },
+    { front: "How long do reviews wait?", back: "Ask a team member. It shows daily pace." },
+    { front: "What changed after the last incident?", back: "Whether the team learns or patches." },
+    { front: "How are disputed designs decided?", back: "Who really holds technical direction." }
+  ]}
+/>
+
+If something worries you, say it as a problem to solve: "I like the goals. My one question is how mentoring works week to week."
+
+If no match lands, ask your recruiter what managers said, make small changes and ask for teams closer to your strengths. Do not reinvent yourself. Once you join, plan your [first months](/learn/articles/people-and-career/ramp-up-like-a-pro).
+
+</Section>

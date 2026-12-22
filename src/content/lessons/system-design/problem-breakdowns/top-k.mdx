@@ -106,7 +106,7 @@ Do the work as events arrive and store finished lists. A query then reads at mos
     { id: "log", kind: "stream", label: "View log", sub: "keyed by video id", at: [1.4, 1], why: "Buffers spikes and keeps events so they can be replayed." },
     { id: "agg", kind: "worker", label: "Window counters", sub: "one per partition", at: [2.8, 1], copies: 3, why: "Count in memory per video and window, then keep the top 1,000 of each with a small heap." },
     { id: "merge", kind: "service", label: "Merger", at: [4.2, 1], why: "Combines a few thousand candidates. Small work." },
-    { id: "store", kind: "db", label: "Results table", sub: "window + rank", at: [5.6, 1], since: 1, why: "A finished list per window, written once." },
+    { id: "store", kind: "db", label: "Results table", sub: "window + rank", at: [5.6, 1], since: 1, why: "A finished list per window, written once. If the cache is empty, reads fall back here." },
     { id: "cache", kind: "cache", label: "Result cache", at: [5.6, 2.4], since: 1 },
     { id: "api", kind: "service", label: "Query service", at: [4.2, 2.4], since: 1 },
     { id: "user", kind: "client", label: "Dashboard", at: [2.8, 2.4], since: 1 },
@@ -119,6 +119,7 @@ Do the work as events arrive and store finished lists. A query then reads at mos
     { from: "merge", to: "store", since: 1 },
     { from: "store", to: "cache", since: 1 },
     { from: "api", to: "cache", since: 1 },
+    { from: "api", to: "store", since: 1 },
     { from: "user", to: "api", since: 1 },
     { from: "agg", to: "ckpt", since: 2 }
   ]}
@@ -153,7 +154,7 @@ Day and month lists need their own counters: adding up 24 hourly top lists misse
 
 <Section id="cheaper" title="Sliding windows and shortcuts" eyebrow="04 · Trade-offs">
 
-If the interviewer wants sliding windows, count per minute, then add the newest minute to a running total and subtract the one that just expired. That keeps every minute of history, which gets heavy for a month.
+If the interviewer wants sliding windows, count per minute, then add the newest minute to a running total and subtract the one that just expired. That keeps every minute of history, which gets heavy for a month. Or run a second reader of the view log one window behind, which subtracts each event as it expires. Then the log must keep a month of events.
 
 If exactness is negotiable, a **count-min sketch** counts in fixed memory and can only overestimate.
 
@@ -170,5 +171,11 @@ If exactness is negotiable, a **count-min sketch** counts in fixed memory and ca
 />
 
 A sketch cannot list its keys, so keep a heap of the current leaders beside it.
+
+<FollowUps items={[
+  { question: "Why not put the views in a time-series database and ask it for the top K?", signal: "Billions of video ids mean billions of series, so a ranking across all of them scans nearly everything. These stores shine at charting one video.", redFlag: "Names a product without saying how the query would run" },
+  { question: "Would a real-time analytics database such as ClickHouse, Druid or Pinot do?", signal: "Possibly. They can roll up counts as events arrive. Fixed windows still need those rollups and a result cache, and you should be able to explain both." },
+  { question: "Sketches and sliding windows: can you remove old views?", signal: "A plain count-min sketch can subtract counts that were really added earlier. Check that your chosen library supports it, and drop expired leaders from the heap." }
+]} />
 
 </Section>

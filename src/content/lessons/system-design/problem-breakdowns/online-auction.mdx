@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Only the functional requirements and section headings were public, so targets, design and deep dives could not be compared."
     - "Bid rates, watcher counts and the closing extension are our own example choices."
 sections:
   - id: "race"
@@ -91,7 +91,7 @@ Zero rows changed means rejected. A second update on the same row waits for the 
   items={[
     { name: "Lock the row, then decide", verdict: "works", how: "`SELECT ... FOR UPDATE`, apply rules in code, write, commit.", good: ["Rich rules are easy to express"], bad: ["The lock is held across round trips"], pick: "Rules too complex for one condition." },
     { name: "Conditional update", verdict: "works", how: "Let one statement test and write. The row is locked only briefly.", good: ["Simple and fast", "Answer is immediate"], bad: ["One hot auction is still one row"], pick: "The default here." },
-    { name: "Ordered log per auction", verdict: "scales", how: "Append bids to a partition keyed by auction id. One consumer decides them in order.", good: ["Smooths bursts", "Replayable history"], bad: ["The bidder gets the verdict later"], pick: "A few auctions draw enormous bursts." }
+    { name: "Ordered log per auction", verdict: "scales", how: "Append bids to a partition keyed by auction id. One consumer decides them in order.", good: ["Smooths bursts", "Replayable history"], bad: ["The bidder gets the verdict later", "Closing must go through the same log, or it can overtake queued bids"], pick: "A few auctions draw enormous bursts." }
   ]}
 />
 

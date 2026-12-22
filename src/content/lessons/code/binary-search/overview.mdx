@@ -75,6 +75,22 @@ Keep one promise: **the first Yes is somewhere from `left` to `right`, both incl
 
 It always finishes. `mid` rounds down, so it is below `right`, and both moves shrink the range.
 
+Time is `O(log n)`, space `O(1)`.
+
+Interviewers often ask for the other common form, which hunts for an exact value. Do not mix the two:
+
+<TradeoffTable
+  headers={["", "Find the flip", "Find one value"]}
+  rows={[
+    ["`right` starts at", "`len(nums)`", "`len(nums) - 1`"],
+    ["Loop while", "`left < right`", "`left <= right`"],
+    ["Moves", "`mid + 1` or `mid`", "`mid + 1` or `mid - 1`"],
+    ["Ends with", "`left` is the border", "return -1"]
+  ]}
+/>
+
+In languages with fixed-size integers, write `mid = left + (right - left) / 2` so the sum cannot overflow.
+
 <Callout tone="warn" title="The classic infinite loop">
 If your version does `left = mid`, rounding down can leave `left` unchanged forever. Either move past `mid`, or round `mid` up.
 </Callout>

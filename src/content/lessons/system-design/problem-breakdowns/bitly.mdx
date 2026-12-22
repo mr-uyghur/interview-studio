@@ -135,14 +135,17 @@ Step through the versions, then send a request.
       { from: "client", to: "gw", packet: "GET /a8Fk2", say: "Someone opens the short link." },
       { from: "gw", to: "read", say: "Any redirect server can answer." },
       { from: "read", to: "cache", packet: "a8Fk2?", say: "The code is in Redis, so the database is not involved." },
-      { from: "read", to: "client", packet: "302", say: "A 302 sends the browser to the original page." }
+      { from: "read", to: "gw", packet: "302", say: "The service answers with the long link in the Location header." },
+      { from: "gw", to: "client", packet: "302", say: "A 302 sends the browser to the original page." }
     ] },
     { id: "miss", label: "Open a rare link", steps: [
       { from: "client", to: "gw", packet: "GET /q7Zp1", say: "This link has not been opened for months." },
       { from: "gw", to: "read", say: "Routed like any other redirect." },
       { from: "read", to: "cache", packet: "miss", tone: "slow", say: "Redis does not have it." },
       { from: "read", to: "db", packet: "q7Zp1?", say: "One primary-key lookup. Unknown codes get a 404 and expired ones a 410." },
-      { from: "read", to: "cache", packet: "save", tone: "async", say: "Kept in Redis, but never beyond the link's own expiry." }
+      { from: "read", to: "cache", packet: "save", tone: "async", say: "Kept in Redis, but never beyond the link's own expiry." },
+      { from: "read", to: "gw", packet: "302", say: "The redirect goes back the way the request came." },
+      { from: "gw", to: "client", packet: "302", say: "The browser moves on to the original page." }
     ] }
   ]}
 />
@@ -157,7 +160,7 @@ Codes use base62 (`a–z`, `A–Z`, `0–9`). Six characters give about 57 billi
   title="Three ways to make a code"
   items={[
     { name: "Cut the link short", verdict: "breaks", how: "Keep the first few characters of the long link, or a weak checksum of it. Links on the same site start the same way, so they receive the same code.", bad: ["Collides immediately on real data", "Any scheme that ignores part of its input has this flaw"] },
-    { name: "Random, insert, retry", verdict: "works", how: "Draw 6 random characters and insert. If the primary key says the code is taken, draw again. Never check first and insert later: two requests can both see the code as free.", good: ["No coordination between servers", "Codes are hard to guess"], bad: ["Retries grow as the space fills", "Every create depends on the uniqueness check"], pick: "You want simplicity, or codes that reveal nothing." },
+    { name: "Random, insert, retry", verdict: "works", how: "Draw 6 random characters, or hash the link plus a random salt, and insert. If the primary key says the code is taken, try again a few times at most. Never check first and insert later: two requests can both see the code as free.", good: ["No coordination between servers", "Codes are hard to guess"], bad: ["Retries grow as the space fills", "Every create depends on the uniqueness check"], pick: "You want simplicity, or codes that reveal nothing." },
     { name: "Count, then encode", verdict: "scales", how: "Each link takes the next number from a shared counter and writes it in base62. Servers reserve numbers in blocks of 1,000, so the counter is rarely contacted.", good: ["Collisions cannot happen", "Create cost never changes"], bad: ["Codes come out in order, so others can walk through them", "Losing the counter's position is dangerous"], pick: "You want predictable creates at any size. Scramble the number with a reversible function so neighbours look unrelated." }
   ]}
 />
@@ -217,7 +220,7 @@ The subtle failure is the counter. If its replica takes over a few increments be
     { front: "How would you add click counts?", back: "Emit an event per redirect without waiting for it, and total them in the background. Never increment a column on the link's row: a viral link would become a hot row." },
     { front: "A link spreads malware. Now what?", back: "Flag it, purge every cache, and keep cache times short enough for that to matter. Scan links again later, because pages change after they are shortened." },
     { front: "Same long link twice: same code?", back: "Usually no. Two people want separate counts and expiry dates. Say it out loud, because it decides whether hashing the link is even an option." },
-    { front: "Can expired codes be reused?", back: "Avoid it. Old links live on in emails and slides and would lead somewhere unexpected. Trillions of codes are free." },
+    { front: "Can expired codes be reused?", back: "Avoid it. Old links live on in emails and slides and would lead somewhere unexpected. A background job may delete old rows, but keep their codes retired." },
     { front: "Where should the time go?", back: "Code generation and the read path. Spend two minutes on requirements and leave the rest of the diagram simple." }
   ]}
 />

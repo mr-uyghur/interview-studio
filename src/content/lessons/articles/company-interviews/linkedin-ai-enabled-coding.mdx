@@ -1,0 +1,114 @@
+---
+id: "articles/company-interviews/linkedin-ai-enabled-coding"
+subtitle: "A familiar problem with an assistant on the side, followed by the questions that matter more: concurrency and production."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Loop, environment, reported problems and grading are dated facts from one source article that relies on candidate reports."
+    - "The visit counter example and time split are our own."
+sections:
+  - id: "shape"
+    title: "The shape of the round"
+    eyebrow: "01 · Format"
+    checkpoint:
+      prompt: "The assistant produces a clever eviction routine you cannot explain. What is the strongest move?"
+      options:
+        - "Paste it, since the tests pass"
+        - "Paste it and hope no one asks"
+        - "Say you will write one you understand, then do it"
+        - "Ask the assistant to explain during the follow-ups"
+      correctIndex: 2
+      explanation: "Code you cannot defend is a risk in the follow-ups. Candidates report being credited for this call."
+  - id: "followups"
+    title: "Where it gets hard"
+    eyebrow: "02 · Follow-ups"
+    checkpoint:
+      prompt: "Two threads each read a count of 5 and write 6. What fixes this?"
+      options:
+        - "Make the read, add and write one atomic step"
+        - "Add more threads"
+        - "Cache the count in each thread"
+        - "Sleep briefly before writing"
+      correctIndex: 0
+      explanation: "A lock or atomic increment stops another thread from slipping between the read and the write."
+  - id: "prep"
+    title: "Prepare for two halves"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Ships working, tested code and explains it"
+  senior:
+    - "Raises thread safety and bad input unprompted"
+  staff:
+    - "Treats the prompt as a design and justifies the data structures"
+---
+
+<Section id="shape" title="The shape of the round" eyebrow="01 · Format">
+
+As of the source article, the onsite has one AI-enabled coding round in place of a second classic one. The rest of an engineering loop includes a traditional coding round, system design, a craftsmanship round and a hiring manager chat, varying by level.
+
+You work in CoderPad. The assistant sits in a chat panel and cannot edit your code. Rules for using it vary by interviewer, so ask.
+
+<TradeoffTable
+  headers={["Reported problem type", "Example follow-up"]}
+  rows={[
+    ["LRU or LFU cache", "Thread safety, tie-breaking, production readiness"],
+    ["Intervals with add and insert methods", "Which structure, and why"],
+    ["Parse and filter nested records from scratch", "Missing fields, much larger data"]
+  ]}
+/>
+
+Candidates at Staff level report design-style framings, where you pick the structure yourself.
+
+</Section>
+
+<Section id="followups" title="Where it gets hard" eyebrow="02 · Follow-ups">
+
+Invented example: a cache counts how often each key is read. It passes single-threaded tests. Now two requests arrive together.
+
+<SequencePlayer
+  title="A lost update"
+  actors={[{ id: "a", label: "Thread A" }, { id: "m", label: "hits[key]" }, { id: "b", label: "Thread B" }]}
+  steps={[
+    { from: "a", to: "m", text: "read 5", state: { count: "5" } },
+    { from: "b", to: "m", text: "read 5", state: { count: "5" } },
+    { from: "a", to: "m", text: "write 6", state: { count: "6" } },
+    { from: "b", to: "m", text: "write 6", tone: "bad", note: "Two reads happened but the count rose by one.", state: { count: "6" } }
+  ]}
+/>
+
+<DecisionPath
+  title="Making it safe"
+  start="q"
+  nodes={{
+    q: { ask: "What must stay consistent?", options: [{ label: "One counter", to: "atom" }, { label: "Map and order list together", to: "lock" }] },
+    atom: { answer: "Use an atomic increment", why: "No lock to manage, but it covers only that one value." },
+    lock: { answer: "One lock around the whole operation", why: "Simple and correct first. If it becomes contended, split keys into separate locked shards, giving up exact global order." }
+  }}
+/>
+
+</Section>
+
+<Section id="prep" title="Prepare for two halves" eyebrow="03 · Plan">
+
+The source reports a 4-point scale where 3 passes, scored against other candidates. Watch areas: clear prompts, checking output, production thinking and talking.
+
+<Steps items={[
+  { title: "Agree the approach", time: "first", text: "State structure and complexity before typing." },
+  { title: "Get a runnable baseline fast", text: "For record problems, define small classes with hard-coded sample values before parsing anything." },
+  { title: "Let the assistant do chores", text: "Boilerplate and edge-case tests. Keep the core logic yours." },
+  { title: "Leave room for follow-ups", text: "Spend the later part on failures, locks, bad data and growth." }
+]} />
+
+<FlipCards cards={[
+  { front: "What breaks at 100 times the data?", back: "Find the step that grows fastest, then the memory limit." },
+  { front: "What makes a prompt work first time?", back: "Signature, data types, constraints and one example." }
+]} />
+
+See [data structure design](/learn/ai-coding/patterns/data-structure-design), [concurrency basics](/learn/low-level-design/concurrency/intro) and [driving the assistant](/learn/ai-coding/fundamentals/driving-the-ai).
+
+</Section>

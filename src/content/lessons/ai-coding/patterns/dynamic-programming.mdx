@@ -51,13 +51,25 @@ levelExpectations:
 The ticket never says optimise, but "pick" under a limit, where one pick eats room for others, is a knapsack. Each job is in or out.
 
 <DecisionPath start="goal" nodes={{
-  goal: { ask: "Do you want the best total, or a count of ways?", options: [{ label: "Yes", to: "greedy" }, { label: "No, any valid answer will do", to: "search" }] },
+  goal: { ask: "Do you want the best total, or a count of ways?", options: [{ label: "The best total", to: "greedy" }, { label: "A count of ways", to: "sub" }, { label: "Neither, any valid answer will do", to: "search" }] },
   greedy: { ask: "Can you prove that grabbing the best-looking item first is never wrong?", options: [{ label: "Yes", to: "g" }, { label: "No, or I have a counterexample", to: "sub" }] },
   sub: { ask: "Can the rest of the problem be described by a few small numbers?", options: [{ label: "Yes, such as position and room left", to: "dp" }, { label: "No, it depends on the exact set chosen", to: "search" }] },
   g: { answer: "Greedy", why: "Sort and take. Much simpler, but only with that proof." },
   dp: { answer: "Dynamic programming", why: "Many different choice histories end in the same small state, so solve each state once." },
   search: { answer: "Search", why: "Backtracking with pruning, fine while the input is small." }
 }} />
+
+Other tickets hide other standard shapes.
+
+<TradeoffTable
+  headers={["The ticket", "The shape"]}
+  rows={[
+    ["Suggest dictionary words close to a typo", "Edit distance between two strings"],
+    ["Show what changed between two config files", "Longest common subsequence of lines"],
+    ["Sell time slots for the most money, no overlaps", "Weighted interval scheduling"],
+    ["Can this string be cut into known words?", "Word break over prefixes"]
+  ]}
+/>
 
 For the recurrence technique see [DP fundamentals](/learn/code/dynamic-programming/fundamentals).
 
@@ -131,7 +143,7 @@ The test that exposes it needs a window with room for a second copy:
 best_value([(5, 10)], 10)   expected 10
 ```
 
-A sample where no job fits twice would pass with the bug in place.
+A sample where no job fits twice would pass with the bug in place. Then try a zero-length window, an empty job list and a job that fits exactly.
 
 <FollowUps items={[
   { question: "Which jobs did you pick?", signal: "Keep the full items by minutes table, or record the chosen set, and walk back through it." },

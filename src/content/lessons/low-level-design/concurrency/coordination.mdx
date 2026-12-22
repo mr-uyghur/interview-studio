@@ -116,6 +116,8 @@ In an interview, say you would use `queue.Queue(maxsize)` in Python, and write t
 
 <Section id="queue" title="A bounded queue does the work" eyebrow="02 · Backpressure">
 
+With no size limit, a backlog grows until the process runs out of memory, and the request handlers die with the workers. Always set a capacity. In Python, `queue.Queue()` has none by default.
+
 <StepPlayer
   title="Capacity 3, one worker, a burst of uploads"
   frames={[
@@ -143,6 +145,8 @@ In an interview, say you would use `queue.Queue(maxsize)` in Python, and write t
 <Section id="messages" title="Or send messages" eyebrow="03 · Actors and shutdown">
 
 In the **actor model**, each actor owns its state and reads one message at a time from its own mailbox. There is no shared data to lock. The costs: replies are asynchronous, mailboxes can also grow without limit, and actors can deadlock by waiting on each other.
+
+Catch errors around each job, or one bad job can kill its worker thread and the pool shrinks without anyone noticing.
 
 To stop workers cleanly, queue one **sentinel** (a special "stop" item) per worker, behind the real work.
 

@@ -49,7 +49,7 @@ levelExpectations:
 
 <Section id="problem" title="Cutting a string" eyebrow="01 · Understand">
 
-Split `s` into pieces that each read the same backwards. Return **every** such split, shortest first piece first.
+Split `s` into pieces that each read the same backwards. Return **every** such split, in any order. `s` is a non-empty string of lowercase letters.
 
 `aaba` has three: `a|a|b|a`, `a|aba` and `aa|b|a`.
 
@@ -80,7 +80,7 @@ The check happens on a piece the moment it is made. A bad piece is never fixed b
 
 <Section id="faster" title="Speed and follow-ups" eyebrow="03 · Interview">
 
-The same substrings get tested on many branches. Fill a table first: `pal[i][j]` is true when the end letters match and the inside `pal[i+1][j-1]` is true (or the length is at most 2). That is `O(n²)` once, then `O(1)` per test.
+The same substrings get tested on many branches. Fill a table first: `pal[i][j]` is true when the end letters match and the inside `pal[i+1][j-1]` is true (or the length is at most 2). Fill shorter substrings before longer ones. That is `O(n²)` once, then `O(1)` per test.
 
 <BarCompare
   title="Partitions of a 16 letter string"

@@ -88,9 +88,9 @@ The network first **authorises** the charge (holds the money). **Capture** takes
     { id: "buyer", kind: "client", label: "Buyer", sub: "card form", at: [0, 0], why: "The card fields are a frame served by us, inside the shop's page." },
     { id: "shop", kind: "external", label: "Shop server", at: [0, 1.3], why: "Holds an API key and a token, never a card number." },
     { id: "vault", kind: "service", label: "Card vault", sub: "isolated, encrypted", at: [1.4, 0], why: "The only place card numbers are stored. A small zone is far easier to secure and audit." },
-    { id: "gw", kind: "gateway", label: "API gateway", sub: "auth, limits", at: [1.4, 1.3] },
+    { id: "gw", kind: "gateway", label: "API gateway", sub: "auth, limits", at: [1.4, 1.3], why: "Checks the merchant's API key or request signature, rejects stale or replayed requests, and rate limits." },
     { id: "pay", kind: "service", label: "Payment service", at: [2.8, 1.3], copies: 3, why: "Stateless. All truth lives in the database." },
-    { id: "adapter", kind: "service", label: "Network adapter", at: [4.2, 0], why: "Speaks each network's protocol and records every attempt before sending it." },
+    { id: "adapter", kind: "service", label: "Network adapter", at: [4.2, 0], why: "Speaks each network's protocol and sends our own reference with every attempt." },
     { id: "net", kind: "external", label: "Card network", at: [5.6, 0], why: "Outside our control: slow, sometimes silent." },
     { id: "db", kind: "db", label: "Payments database", sub: "sharded", at: [4.2, 1.3], why: "Payments and attempts, with a unique constraint on merchant and idempotency key." },
     { id: "log", kind: "stream", label: "Change stream", sub: "from the WAL", at: [4.2, 2.6], since: 1, why: "Every committed change, in order per payment, kept for audit and for other services." },
@@ -132,7 +132,7 @@ The network first **authorises** the charge (holds the money). **Capture** takes
       { from: "adapter", to: "net", packet: "authorise", tone: "slow", say: "The request leaves. Did it arrive?" },
       { from: "adapter", to: "pay", packet: "timeout", tone: "fail", down: ["net"], say: "No answer. The money may or may not be held." },
       { from: "pay", to: "db", packet: "unknown", tone: "slow", say: "Store exactly that. Do not charge again and do not report failure." },
-      { from: "net", to: "recon", packet: "settlement file", tone: "async", say: "Later, a status query or the settlement file shows what happened." },
+      { from: "net", to: "recon", packet: "settlement file", tone: "async", say: "Later, a status query shows what happened. The settlement file is the final check on captured money." },
       { from: "recon", to: "db", packet: "resolved", tone: "ok", say: "The payment moves to its true state." }
     ] },
     { id: "notify", label: "Tell the shop", steps: [
@@ -177,7 +177,7 @@ If the first request is still running, answer "in progress". If the same key arr
     { id: "unk", label: "unknown", at: [2, 0], tone: "compare", note: "No answer. Only evidence from the network may move it on." },
     { id: "auth", label: "authorised", at: [2, 1], tone: "active", note: "Money is held, not yet taken." },
     { id: "cap", label: "captured", at: [3, 1], tone: "done", note: "Money is being collected." },
-    { id: "fail", label: "declined", at: [2, 2], tone: "bad", note: "The bank said no." }
+    { id: "fail", label: "failed", at: [2, 2], tone: "bad", note: "The bank said no, or the attempt never reached it." }
   ]}
   moves={[
     { from: "new", to: "proc", label: "submit" },

@@ -72,8 +72,8 @@ Three troubles stacked up:
 
 <KeyIdeas
   items={[
-    { icon: "target", title: "Hot partitions", text: "A busy channel sends a flood of reads to a few nodes. Other data on those nodes waits too." },
-    { icon: "layers", title: "Compaction debt", text: "Cassandra writes new files and merges them later. When merging lags, each read checks more files." },
+    { icon: "target", title: "Hot partitions", text: "A busy channel floods three replicas. Each quorum query waits for two of them, so other data on those nodes waits too." },
+    { icon: "layers", title: "Compaction debt", text: "Files are merged later. Lag makes reads dearer, leaving less capacity to merge. Operators took nodes out of traffic one by one to catch up." },
     { icon: "clock", title: "Garbage-collection pauses", text: "Cassandra runs on the Java virtual machine, whose memory cleanup stalled requests. Operators spent real effort nursing nodes." }
   ]}
 />

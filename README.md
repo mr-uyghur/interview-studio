@@ -24,7 +24,7 @@ keep them.
 
 | Page | What it does |
 | --- | --- |
-| Curriculum | 280 lessons in 8 tracks |
+| Curriculum | 317 lessons in 9 tracks |
 | Study paths | An order to read system design and DSA in |
 | Practice | Timed mocks, code review drills, a quiz over every lesson, a story bank |
 | Guides | Interview loops for 7 companies by level |

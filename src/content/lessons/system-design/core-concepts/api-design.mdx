@@ -76,7 +76,7 @@ In a design interview the API is a short contract, not the main event. Spend a f
     who: { ask: "Who calls this API?", options: [{ label: "Browsers, apps, partners", to: "shape" }, { label: "Our own services", to: "rpc" }] },
     shape: { ask: "Do screens need very different slices of linked data?", options: [{ label: "Not especially", to: "rest" }, { label: "Yes, and they change often", to: "gql" }] },
     rest: { answer: "REST", why: "Resources at URLs, standard HTTP methods, easy caching and tooling." },
-    gql: { answer: "GraphQL", why: "One endpoint where the client names the fields it wants. You take on query cost limits, harder caching and the N+1 trap, where each item in a list triggers its own lookup." },
+    gql: { answer: "GraphQL", why: "One endpoint where the client names the fields it wants. You take on query cost limits, harder caching, permissions per field, and the N+1 trap: each list item triggers its own lookup unless you batch them." },
     rpc: { answer: "RPC, such as gRPC", why: "Call methods defined in a schema, with compact binary messages over HTTP/2 and generated clients." }
   }}
 />
@@ -100,7 +100,7 @@ A desk-booking service has offices, desks and bookings. URLs name those **things
   ]}
 />
 
-Put what identifies a resource in the path, filters and sorting in the query string, and data being sent in the body. Never put secrets in a URL, because URLs end up in logs.
+Put what identifies a resource in the path (`/offices/7/desks`), optional filters and sorting in the query string (`/desks?floor=2&sort=-price`), and data being sent in the body. Never put secrets in a URL, because URLs end up in logs.
 
 Status codes tell the client whose turn it is to act.
 
@@ -157,13 +157,15 @@ Never return an unbounded list. Set a default page size and a maximum.
   ]}
 />
 
-Old app versions live for years. Adding an optional field is safe if clients ignore unknown ones. Removing, renaming or changing a meaning breaks them. For such changes publish `/v2` beside `/v1`, and retire `v1` when its traffic fades.
+Old app versions live for years. Adding an optional field is safe if clients ignore unknown ones. Removing, renaming or changing a meaning breaks them. For such changes publish `/v2` beside `/v1`, and retire `v1` when its traffic fades. A version header also works: cleaner URLs, but harder to see and test.
 
 </Section>
 
 <Section id="guard" title="Who may call it, and how often" eyebrow="05 · Security">
 
 **Authentication** asks who you are. **Authorization** asks whether you may do this to this object. Take the user from the verified token, never from a `user_id` in the body, and check that booking 31 is theirs.
+
+Roles (member, office manager, admin) decide what kind of action is allowed. The ownership check decides on which rows.
 
 For people, use a session id or a short-lived signed token (JWT). A JWT can be checked without a lookup, which also makes it hard to revoke before it expires. For partner programs, use API keys you can rotate.
 
@@ -188,12 +190,14 @@ For people, use a session id or a short-lived signed token (JWT). A JWT can be c
       { from: "c", to: "g", packet: "DELETE /bookings/31", say: "The token travels in the Authorization header." },
       { from: "g", to: "b", say: "Token valid and under the limit." },
       { from: "b", to: "d", packet: "owner = caller?", say: "Ownership matches, so it is cancelled." },
-      { from: "b", to: "c", packet: "204", say: "Done, with nothing to return." }
+      { from: "b", to: "g", packet: "204", say: "Done, with nothing to return." },
+      { from: "g", to: "c", packet: "204", say: "The reply goes back the way it came." }
     ] },
     { id: "bad", label: "Someone else's booking", steps: [
       { from: "c", to: "g", packet: "DELETE /bookings/32", say: "A logged-in user changes the number in the URL." },
       { from: "g", to: "b", say: "Login is fine, so the gateway lets it through." },
-      { from: "b", to: "c", packet: "403", tone: "fail", say: "The ownership check stops it. Some APIs answer 404 to hide that it exists." }
+      { from: "b", to: "g", packet: "403", tone: "fail", say: "The ownership check stops it. Some APIs answer 404 to hide that it exists." },
+      { from: "g", to: "c", packet: "403", tone: "fail", say: "Nothing was changed." }
     ] },
     { id: "flood", label: "Too many calls", steps: [
       { from: "c", to: "g", packet: "500 calls/s", tone: "slow", say: "A buggy script loops." },

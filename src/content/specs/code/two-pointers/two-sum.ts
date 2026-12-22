@@ -11,7 +11,7 @@ const trace: AlgoTrace<Input> = {
   presets: [
     { label: 'Gift card of 50', input: { nums: [8, 13, 19, 24, 31, 45], target: 50 } },
     { label: 'No pair', input: { nums: [2, 5, 9, 14, 20], target: 18 } },
-    { label: 'Negatives', input: { nums: [-9, -4, 1, 6, 12], target: -3 } },
+    { label: 'Negatives', input: { nums: [-9, -4, 1, 6, 12], target: -8 } },
   ],
   validate: ({ nums, target }) =>
     !Array.isArray(nums) || nums.length > 8 || !nums.every((v) => Number.isInteger(v) && Math.abs(v) <= 99)
@@ -139,7 +139,7 @@ const spec: CodingSpec = {
   testCases: [
     { id: 'gift', name: 'Gift card of 50', inputDisplay: 'nums=[8,13,19,24,31,45], target=50', args: [[8, 13, 19, 24, 31, 45], 50], expected: [2, 4] },
     { id: 'none', name: 'No pair', inputDisplay: 'nums=[2,5,9,14,20], target=18', args: [[2, 5, 9, 14, 20], 18], expected: [] },
-    { id: 'negatives', name: 'Negative values', inputDisplay: 'nums=[-9,-4,1,6,12], target=-3', args: [[-9, -4, 1, 6, 12], -3], expected: [0, 3] },
+    { id: 'negatives', name: 'Negative values', inputDisplay: 'nums=[-9,-4,1,6,12], target=-8', args: [[-9, -4, 1, 6, 12], -8], expected: [0, 2] },
     { id: 'twins', name: 'Two equal values', inputDisplay: 'nums=[3,7,7,15], target=14', args: [[3, 7, 7, 15], 14], expected: [1, 2] },
     { id: 'self', name: 'One item cannot be used twice', inputDisplay: 'nums=[5], target=10', args: [[5], 10], expected: [] },
     { id: 'empty', name: 'Empty array', inputDisplay: 'nums=[], target=0', args: [[], 0], expected: [] },

@@ -1,0 +1,120 @@
+---
+id: "articles/preparation/how-id-prepare"
+subtitle: "A four week route into system design: know the scoring, learn a few parts, then design from a blank page."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The scoring areas are one interviewer's summary. Companies name and weigh them differently."
+    - "The four week split and hours are our own."
+sections:
+  - id: "target"
+    title: "Know what is scored"
+    eyebrow: "01 · Target"
+  - id: "parts"
+    title: "Learn a small toolbox"
+    eyebrow: "02 · Foundations"
+    checkpoint:
+      prompt: "A page is slow because the same product is read thousands of times a minute. Which part do you reach for first?"
+      options:
+        - "A message queue"
+        - "A cache"
+        - "A second region"
+        - "A search index"
+      correctIndex: 1
+      explanation: "Repeated reads of the same data are what a cache is for."
+  - id: "plan"
+    title: "Four weeks"
+    eyebrow: "03 · Schedule"
+    checkpoint:
+      prompt: "When should you stop reading worked solutions first?"
+      options:
+        - "After you have read every one"
+        - "The night before the interview"
+        - "After the first three or four, attempt each new one before reading"
+        - "Never, reading is the safest method"
+      correctIndex: 2
+      explanation: "A few examples show the shape. Attempting first is how you find what you cannot yet do."
+levelExpectations:
+  mid:
+    - "Delivers a working design with the main parts justified"
+  senior:
+    - "Picks deep dives and argues trade-offs with numbers"
+  staff:
+    - "Finds the real risk early and steers the discussion there"
+---
+
+<Section id="target" title="Know what is scored" eyebrow="01 · Target">
+
+There is rarely one right design. You are judged on how you get to a sensible one. Most loops ask for a **product** ("design a ride app") or **infrastructure** ("design a rate limiter"). Class design and frontend rounds need separate preparation; see [low-level design](/learn/articles/preparation/how-to-prepare-lld).
+
+<KeyIdeas items={[
+  { icon: "target", title: "Problem solving", text: "Spot what is hard about this system and work on that first." },
+  { icon: "layers", title: "Solution design", text: "A design that scales, with cost and upkeep in view." },
+  { icon: "gauge", title: "Technical depth", text: "You know how your chosen tools behave and fail." },
+  { icon: "chat", title: "Communication", text: "Someone can follow each decision and why you made it." }
+]} />
+
+<TradeoffTable
+  headers={["Weak answer", "Stronger answer"]}
+  rows={[
+    ["\"Add a cache\"", "\"Reads dominate, so cache item pages and accept a minute of staleness\""],
+    ["A diagram with no words", "A diagram narrated one decision at a time"]
+  ]}
+/>
+
+</Section>
+
+<Section id="parts" title="Learn a small toolbox" eyebrow="02 · Foundations">
+
+Start with the [core concepts](/learn/system-design/in-a-hurry/core-concepts): data models, sharding, replication, consistency, networking and rough latency numbers. Then learn what each part fixes and how it breaks.
+
+<ArchFlow
+  title="Seven parts that cover most designs"
+  nodes={[
+    { id: "user", kind: "client", label: "Client", at: [0, 1] },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "static content", at: [1.3, 0], why: "Serves files close to users." },
+    { id: "lb", kind: "lb", label: "Load balancer", at: [1.3, 2], why: "Spreads requests and skips dead servers." },
+    { id: "app", kind: "service", label: "Servers", at: [2.7, 1], copies: 3, why: "Run the logic. Keep them stateless so you can add more." },
+    { id: "cache", kind: "cache", label: "Cache", at: [4.1, 0], why: "Fast copies of popular data, which can be stale." },
+    { id: "db", kind: "db", label: "Database", at: [5.4, 1], why: "The source of truth." },
+    { id: "q", kind: "queue", label: "Queue", at: [4.1, 2], why: "Holds work so slow jobs do not block requests." },
+    { id: "blob", kind: "blob", label: "Blob storage", at: [2.7, 2.8], why: "Large files such as images and video." }
+  ]}
+  edges={[
+    { from: "user", to: "cdn" }, { from: "user", to: "lb" }, { from: "lb", to: "app" },
+    { from: "app", to: "cache" }, { from: "app", to: "db" }, { from: "app", to: "q" },
+    { from: "app", to: "blob" }
+  ]}
+  flows={[
+    { id: "read", label: "A popular read", steps: [
+      { from: "user", to: "lb", packet: "GET item", say: "The request arrives." },
+      { from: "lb", to: "app", packet: "forward", say: "One healthy server takes it." },
+      { from: "app", to: "cache", packet: "item?", say: "Most reads stop here." },
+      { from: "app", to: "db", packet: "on a miss", tone: "slow", say: "Only misses reach the database." }
+    ] },
+    { id: "work", label: "Slow work", steps: [
+      { from: "user", to: "lb", packet: "upload", say: "A job too slow to do while the user waits." },
+      { from: "lb", to: "app", packet: "forward", say: "A server accepts it." },
+      { from: "app", to: "q", packet: "job", tone: "async", say: "It queues the job and answers at once." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="plan" title="Four weeks" eyebrow="03 · Schedule">
+
+<Steps items={[
+  { title: "Basics and structure", time: "week 1", text: "Concepts above, plus a [delivery order](/learn/system-design/in-a-hurry/delivery) from requirements to deep dives." },
+  { title: "Three guided problems", time: "week 2", text: "[Bitly](/learn/system-design/problem-breakdowns/bitly), [Dropbox](/learn/system-design/problem-breakdowns/dropbox) and [Ticketmaster](/learn/system-design/problem-breakdowns/ticketmaster). Redraw each from memory next day." },
+  { title: "Attempt first", time: "week 3", text: "News feed, chat, ride matching, crawler. Timer on, blank board, then compare and list gaps." },
+  { title: "Talk and be challenged", time: "week 4", text: "Explain designs aloud to a person who pushes back. Repeat your two weakest." }
+]} />
+
+By five or six problems the same moves keep returning. [Pattern matching](/learn/articles/preparation/pattern-matching) explains how to reuse them without reciting.
+
+</Section>

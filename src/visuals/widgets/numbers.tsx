@@ -72,7 +72,7 @@ export function Estimator(props: EstimatorProps) {
 
   return (
     <VisualFrame title={title} caption={caption}>
-      <div className="grid gap-x-8 gap-y-5 px-5 py-5 md:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-5 px-5 py-5 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
         <div className="space-y-4">
           {inputs.map((i) => (
             <label key={i.id} className="block font-sans text-sm text-ink-secondary">

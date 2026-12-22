@@ -99,6 +99,8 @@ Reversal is the move to know by heart. Keep three references: `prev`, `curr` and
 }`}
 />
 
+Each node is touched once: `O(n)` time, `O(1)` space.
+
 The **dummy node** is the other habit. Put a throwaway node before the head, work from it, and return `dummy.next`. Deleting or replacing the head then needs no special branch.
 
 </Section>
@@ -123,6 +125,8 @@ The **dummy node** is the other habit. Put a throwaway node before the head, wor
     edit: { answer: "Dummy plus a previous pointer", why: "A change happens at the node before the target, so keep hold of it." }
   }}
 />
+
+With `slow` moving one step and `fast` two, looping `while fast and fast.next`, `slow` ends on the middle. An even length has two middles and you get the second.
 
 Watch two speeds find a loop:
 

@@ -1,0 +1,116 @@
+---
+id: "articles/system-design-notes/counting-events-at-scale"
+subtitle: "A counter is easy until retries, hot keys and several regions arrive. Choose how exact and how fresh."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The description of Netflix's three counter modes comes from one article summarising Netflix's engineering blog, as of that article. The exact counter was called experimental."
+    - "The video like counts in the examples are invented."
+sections:
+  - id: "trouble"
+    title: "Why plus one is hard"
+    eyebrow: "01 · Problem"
+    checkpoint:
+      prompt: "A client times out on an increment and retries. What prevents counting it twice?"
+      options:
+        - "A faster cache"
+        - "A unique id per event, deduplicated on the server"
+        - "More shards"
+        - "A shorter timeout"
+      correctIndex: 1
+      explanation: "The client cannot know whether the first try landed, so the server must recognise the repeat."
+  - id: "three"
+    title: "Three answers"
+    eyebrow: "02 · Designs"
+  - id: "read"
+    title: "Fresh and exact"
+    eyebrow: "03 · Reads"
+    checkpoint:
+      prompt: "A stored total is 30 seconds old. How do you return an up-to-date count without scanning all history?"
+      options:
+        - "Recount every event on each read"
+        - "Return the old total and call it exact"
+        - "Lock all writers while reading"
+        - "Add the events since the total's timestamp to the total"
+      correctIndex: 3
+      explanation: "Only the recent tail needs scanning, so the cost is bounded by how far the rollup lags."
+levelExpectations:
+  mid:
+    - "Uses an atomic increment and knows it can lose data"
+  senior:
+    - "Asks how exact and fresh, adds idempotency and handles hot keys"
+  staff:
+    - "Separates the durable event record from derived totals and plans recounts across regions"
+---
+
+<Section id="trouble" title="Why plus one is hard" eyebrow="01 · Problem">
+
+Counting likes on a video sounds like one line: `INCR`. Then traffic grows. One viral video makes a **hot key**, a single item that overloads its node. A retry counts twice. A node restarts and forgets.
+
+<SequencePlayer
+  title="The retry that counts twice"
+  actors={[{ id: "a", label: "App" }, { id: "c", label: "Counter" }]}
+  steps={[
+    { from: "a", to: "c", text: "add 1", note: "The counter applies it.", state: { likes: "101" } },
+    { from: "c", to: "a", text: "reply lost", tone: "bad", dashed: true, state: { likes: "101" } },
+    { from: "a", to: "c", text: "add 1 (retry)", note: "It cannot tell this is a repeat.", tone: "bad", state: { likes: "102" } }
+  ]}
+/>
+
+</Section>
+
+<Section id="three" title="Three answers" eyebrow="02 · Designs">
+
+Ask first: may the number be approximate, how stale may it be, and is it per region or global? Netflix's counter service, as summarised by the source, offers three levels.
+
+<Approaches
+  title="From cheap to exact"
+  items={[
+    { name: "Increment in a regional cache", verdict: "works", how: "An atomic increment in an in-memory store (Netflix uses EVCache, built on Memcached). Very fast.", good: ["Lowest latency"], bad: ["Can lose counts", "Retries double count", "No global total"], pick: "A/B test metrics and other rough numbers." },
+    { name: "Log events, roll up later", verdict: "scales", how: "Store each increment with a unique id in a durable time-series store (Cassandra underneath). A background job adds them into totals, trailing a few seconds behind so a window has settled.", good: ["Retries are safe", "Auditable and recountable"], bad: ["Totals lag"], pick: "Counts people will check." },
+    { name: "Roll up plus recent events", verdict: "scales", how: "Read the last total and add the events since its timestamp.", good: ["Close to current"], bad: ["Reads cost more, especially for cold counters"], pick: "When a few seconds of lag is too much." }
+  ]}
+/>
+
+</Section>
+
+<Section id="read" title="Fresh and exact" eyebrow="03 · Reads">
+
+Follow the write, then the read. The event log is the truth; every total is a copy you can rebuild.
+
+<ArchFlow
+  title="Durable counter"
+  nodes={[
+    { id: "app", kind: "client", label: "App", at: [0, 1] },
+    { id: "api", kind: "service", label: "Counter API", at: [1.4, 1] },
+    { id: "log", kind: "db", label: "Event store", sub: "one row per click", at: [3, 0], why: "Keyed by counter and time bucket, with the event id so a repeat overwrites itself." },
+    { id: "roll", kind: "worker", label: "Rollup", at: [4.5, 1], why: "Sums settled events. One counter goes to one worker, so work is not duplicated." },
+    { id: "tot", kind: "cache", label: "Totals", sub: "value + timestamp", at: [3, 2], why: "What most reads use." }
+  ]}
+  edges={[{ from: "app", to: "api" }, { from: "api", to: "log" }, { from: "log", to: "roll" }, { from: "roll", to: "tot" }, { from: "api", to: "tot" }]}
+  flows={[
+    { id: "w", label: "Like a video", steps: [
+      { from: "app", to: "api", packet: "+1, id e42", say: "Id and event time are made once and reused on retry." },
+      { from: "api", to: "log", packet: "store e42", say: "Durable before we reply." },
+      { from: "log", to: "roll", packet: "new events", tone: "async", say: "Aggregated shortly afterwards." },
+      { from: "roll", to: "tot", packet: "total, as of t", tone: "async", say: "The total records how far it got." }
+    ] },
+    { id: "r", label: "Exact read", steps: [
+      { from: "app", to: "api", packet: "how many?", say: "A fresh answer is wanted." },
+      { from: "api", to: "tot", packet: "total as of t", say: "Most of the sum is already done." },
+      { from: "api", to: "log", packet: "events after t", tone: "slow", say: "Only the tail is added." }
+    ] }
+  ]}
+/>
+
+<BackOfEnvelope items={[
+  { label: "A hot counter's tail", formula: "5,000 likes/s × 10 s of lag", result: "50,000 events", note: "Scanned on every exact read, so cache the answer briefly or shard the counter." }
+]} />
+
+In an interview, propose the plain cache counter first and upgrade only when a requirement forces it. See also [top K](/learn/system-design/problem-breakdowns/top-k).
+
+</Section>

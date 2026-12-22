@@ -54,8 +54,8 @@ levelExpectations:
 <Steps
   items={[
     { title: "Requirements", text: "Three features, about three qualities with numbers, and what you leave out.", time: "0–5" },
-    { title: "Entities and API", text: "The nouns, then one endpoint per feature. Take the user from the auth token, never from the request body.", time: "5–12" },
-    { title: "High-level design", text: "Walk each endpoint through boxes until every feature works.", time: "12–22" },
+    { title: "Entities and API", text: "The nouns, then one endpoint per feature. REST by default, GraphQL when clients need different shapes, RPC between your own services. Take the user from the auth token, never from the request body.", time: "5–12" },
+    { title: "High-level design", text: "Walk each endpoint through boxes until every feature works. Write only the fields that matter next to the database. For a pipeline, list the processing steps first.", time: "12–22" },
     { title: "Deep dives", text: "Pick the two or three requirements the simple design misses and fix them.", time: "22–40" },
     { title: "Wrap up", text: "Say what is still weak and what you would watch in production.", time: "40–45" }
   ]}
@@ -68,6 +68,8 @@ Do sums only when the answer changes a decision. "1 million votes in a minute is
 <Section id="scope" title="Agree what you are building" eyebrow="02 · Requirements">
 
 The prompt: "design live polls". Ask before you draw.
+
+For qualities, scan this list and keep the three or so that shape the design: consistency or availability, latency, scale (bursts, read to write ratio), durability, fault tolerance, security, legal rules, and limits of the device or network.
 
 <SequencePlayer
   title="Five minutes well spent"

@@ -137,6 +137,7 @@ const spec: CodingSpec = {
   },
   testCases: [
     { id: 'normal', name: 'Eight readings', inputDisplay: '[4,9,2,5,3,7,8,6]', args: [[4, 9, 2, 5, 3, 7, 8, 6]], expected: 4 },
+    { id: 'empty', name: 'Empty list', inputDisplay: '[]', args: [[]], expected: 0 },
     { id: 'one', name: 'One value', inputDisplay: '[3]', args: [[3]], expected: 1 },
     { id: 'equal', name: 'All equal', inputDisplay: '[5,5,5]', args: [[5, 5, 5]], expected: 1 },
     { id: 'down', name: 'Falling', inputDisplay: '[9,7,4,1]', args: [[9, 7, 4, 1]], expected: 1 },

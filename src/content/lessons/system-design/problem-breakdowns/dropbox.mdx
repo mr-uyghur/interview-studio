@@ -127,24 +127,30 @@ The metadata service only handles small requests. File bytes go directly between
     { id: "up", label: "Upload an edit", steps: [
       { from: "a", to: "gw", packet: "6 hashes, base v3", say: "The laptop describes the new version before sending any bytes." },
       { from: "gw", to: "meta", say: "The user is checked for write access." },
-      { from: "meta", to: "a", packet: "need #4", say: "Only one chunk is unknown, so only one signed upload URL comes back." },
+      { from: "meta", to: "gw", packet: "need #4", say: "Only one chunk is unknown, so only one signed upload URL is issued." },
+      { from: "gw", to: "a", packet: "1 signed URL", say: "The laptop now knows what to send and where." },
       { from: "a", to: "s3", packet: "4 MB", tone: "slow", say: "The URL includes the expected SHA-256, so storage rejects different bytes." },
-      { from: "a", to: "meta", packet: "commit", say: "The laptop asks to publish version 4." },
+      { from: "a", to: "gw", packet: "commit", say: "The laptop asks to publish version 4." },
+      { from: "gw", to: "meta", say: "The request reaches the metadata service." },
       { from: "meta", to: "s3", packet: "exists?", say: "The server checks the chunk really arrived." },
       { from: "meta", to: "db", packet: "v4 + log entry", say: "One transaction. Until now nobody could see a half-uploaded file." },
       { from: "meta", to: "notify", packet: "changed", tone: "async", say: "Other devices are nudged." }
     ] },
     { id: "down", label: "Phone catches up", steps: [
       { from: "notify", to: "b", packet: "something new", say: "The phone learns only that it should ask." },
-      { from: "b", to: "meta", packet: "since cursor 910", say: "It requests every change after the last one it applied." },
-      { from: "meta", to: "b", packet: "manifest v4", say: "The reply lists the hashes and signed download URLs. The phone already has five chunks." },
+      { from: "b", to: "gw", packet: "since cursor 910", say: "It requests every change after the last one it applied." },
+      { from: "gw", to: "meta", say: "The metadata service reads the change log from that point." },
+      { from: "meta", to: "gw", packet: "manifest v4", say: "The reply lists the hashes and signed download URLs." },
+      { from: "gw", to: "b", packet: "manifest v4", say: "The phone already has five of the six chunks." },
       { from: "b", to: "cdn", packet: "get #4", say: "It fetches the one missing chunk and rebuilds the file." }
     ] },
     { id: "cut", label: "Upload is interrupted", steps: [
       { from: "a", to: "s3", packet: "chunk 41 of 100", say: "A large first upload is under way." },
       { from: "a", to: "s3", packet: "connection lost", tone: "fail", down: ["a"], say: "The train enters a tunnel. Nothing has been published." },
-      { from: "a", to: "meta", packet: "which are missing?", say: "Back online, the laptop sends the same hashes again." },
-      { from: "meta", to: "a", packet: "41 to 100", say: "The server checks storage, not the client's memory of what it sent." },
+      { from: "a", to: "gw", packet: "which are missing?", say: "Back online, the laptop sends the same hashes again." },
+      { from: "gw", to: "meta", say: "The metadata service checks storage, not the client's memory of what it sent." },
+      { from: "meta", to: "gw", packet: "41 to 100", say: "Only the missing chunks get new signed URLs." },
+      { from: "gw", to: "a", packet: "41 to 100", say: "The laptop picks up where storage says it stopped." },
       { from: "a", to: "s3", packet: "resume", tone: "ok", say: "At most the chunks that were in flight are sent twice." }
     ] }
   ]}
@@ -168,7 +174,7 @@ The metadata service only handles small requests. File bytes go directly between
 
 <Section id="sync" title="Two laptops, one file" eyebrow="03 · Sync">
 
-Each device finds local changes with file system events, plus an occasional full scan for missed ones. It finds remote changes from the change log. Every commit names the version it started from, so a stale write is caught instead of silently winning.
+Each device finds local changes with file system events, plus an occasional full scan for missed ones. It finds remote changes from the change log, checking it every few minutes even if no nudge arrives. Every commit names the version it started from, so a stale write is caught instead of silently winning.
 
 <SequencePlayer
   title="Both edit version 3 while one is offline"
@@ -191,7 +197,7 @@ Each device finds local changes with file system events, plus an occasional full
 
 <Section id="trust" title="Sharing, safety and cleanup" eyebrow="04 · The sharp edges">
 
-A share is a row: file, user, role. The metadata service checks it before issuing any URL. Traffic uses TLS and storage encrypts at rest.
+A share is a row: file, user, role. Index it by user too, so "shared with me" is one lookup. The metadata service takes the user from the login token, never from the request body, and checks the row before issuing any URL. Traffic uses TLS and storage encrypts at rest.
 
 <Callout tone="warn" title="A signed URL works for whoever holds it">
 Keep its lifetime short. Removing someone's access stops new URLs, but one already issued works until it expires.
@@ -203,6 +209,7 @@ Keep its lifetime short. Removing someone's access stops new URLs, but one alrea
     { question: "When can a chunk be deleted?", signal: "When no retained version refers to it. Sweep in the background and only remove chunks unused for days, so an upload in progress is not robbed." },
     { question: "Would you compress?", signal: "On the client, per chunk, when it helps: text shrinks a lot, photos and video barely. Compress before any client-side encryption." },
     { question: "Why not the storage service's multipart upload?", signal: "It handles resume and parallel parts well, and is a fine first answer. It produces one object, so it does not give you shared chunks or cheap edits by itself." },
+    { question: "A 50 GB download drops halfway.", signal: "Keep the chunks already verified and fetch the rest. For a single stored object, ask for the missing byte ranges with HTTP range requests." },
     { question: "How does the metadata database scale?", signal: "Partition by the account or shared folder that owns the files, so one commit and its change log stay on one shard." }
   ]}
 />

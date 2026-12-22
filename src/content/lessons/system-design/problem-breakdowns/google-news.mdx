@@ -8,7 +8,7 @@ provenance:
   status: "partial"
   checkedOn: "2026-12-22"
   unconfirmed:
-    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Only the functional requirements, the availability priority and section headings were public. Design and deep dives could not be compared."
     - "Publisher counts, traffic and freshness targets are our own assumptions."
 sections:
   - id: "two-halves"
@@ -107,10 +107,10 @@ Querying the article table for every reader repeats the same work millions of ti
   nodes={[
     { id: "pub", kind: "external", label: "Publishers", at: [0, 0] },
     { id: "fetch", kind: "worker", label: "Fetchers", sub: "scheduled", at: [1.4, 0], copies: 3, why: "Run in the background, so a slow publisher never slows a reader." },
-    { id: "q", kind: "stream", label: "New article stream", at: [2.8, 0], since: 1 },
+    { id: "q", kind: "stream", label: "New article stream", at: [2.8, 0], since: 1, why: "Hands new articles to the builder. A periodic sweep re-sends any row whose announcement was lost." },
     { id: "build", kind: "worker", label: "Feed builder", sub: "dedupe, rank", at: [4.2, 0], since: 1, why: "Groups stories and updates each region and topic list." },
     { id: "db", kind: "db", label: "Article DB", sub: "title, link, time", at: [2.8, 1], why: "The truth. Only metadata and a short summary, not the publisher's full page." },
-    { id: "feeds", kind: "cache", label: "Feed lists", sub: "Redis sorted sets", at: [4.2, 1.2], since: 1, copies: 3, why: "A few thousand IDs per region and topic. Small enough to copy to many replicas." },
+    { id: "feeds", kind: "cache", label: "Feed lists", sub: "Redis sorted sets", at: [4.2, 1.2], since: 1, copies: 3, why: "A few thousand IDs per region and topic, plus cached headline cards. Small enough to copy to many replicas." },
     { id: "user", kind: "client", label: "Reader", at: [0, 2] },
     { id: "api", kind: "service", label: "Feed service", at: [2.8, 2], copies: 3 },
     { id: "cdn", kind: "cdn", label: "CDN", sub: "thumbnails", at: [1.4, 3], since: 2, why: "Serves our resized copies of images, so publishers are not hit by our traffic." },
@@ -145,6 +145,7 @@ Querying the article table for every reader repeats the same work millions of ti
       { from: "user", to: "api", packet: "GET /feed", say: "The request names a region and maybe a topic and cursor." },
       { from: "api", to: "feeds", packet: "next 20 IDs", say: "One range read in memory." },
       { from: "api", to: "db", packet: "details", say: "Fetch titles and links for those IDs. Popular ones are cached too." },
+      { from: "api", to: "user", packet: "20 cards", say: "The page goes back with a cursor for the next one." },
       { from: "user", to: "cdn", packet: "images", say: "Images load from the nearest edge." },
       { from: "user", to: "api", packet: "clicked", say: "Tapping a headline is reported." },
       { from: "api", to: "clicks", tone: "async", say: "Logged in the background." },

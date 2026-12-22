@@ -69,6 +69,8 @@ A **job queue** holds work too slow to do inside a web request. Slack's 2017 pos
 
 All of it sat in Redis, which keeps data in memory. A slow database made workers slow, jobs piled up, and memory filled. New jobs were refused.
 
+The design had feedback loops too. Dequeuing got slower as the queue got longer, and every extra worker added polling load to Redis, so scaling up could make things worse.
+
 A queue absorbs bursts, not a lasting shortfall. See it for yourself: raise the rate above what the workers can do.
 
 <Concept3D scene="backpressure" set={{ rate: 14, workers: 4, cap: false }} title="Arrivals against workers" caption="Arrivals exceed capacity, so the backlog grows. In memory, that growth has a hard ceiling." />
@@ -158,7 +160,7 @@ Kafkagate waited only for the partition **leader** to confirm a write, not its r
   ]}
 />
 
-On the third row the relay takes the safe side. In an interview, pick per job: a lost link preview is minor, a lost billing job is not.
+On the third row the relay takes the safe side. It retries for as long as Redis is down, and sends a job that errors back into Kafka so it does not block the ones behind it. In an interview, pick per job: a lost link preview is minor, a lost billing job is not.
 
 </Section>
 
@@ -169,6 +171,7 @@ On the third row the relay takes the safe side. In an interview, pick per job: a
     { title: "Write to both", text: "Send every job down the old path and the new one." },
     { title: "Read and discard", text: "The relay runs in shadow mode: real load on every new part, no user effect." },
     { title: "Count and probe", text: "Compare job counts at each hop, and send a heartbeat job through every partition." },
+    { title: "Rehearse failures", text: "Kill a broker, force a stale leader and restart the whole cluster before users depend on it." },
     { title: "Switch gradually", text: "Internal use first, then one job type at a time." }
   ]}
 />

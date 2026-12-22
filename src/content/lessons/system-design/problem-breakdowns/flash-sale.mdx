@@ -111,7 +111,7 @@ For the last option, a background job compares Redis with the database and retur
 
 <Section id="hold" title="A hold that runs out" eyebrow="03 · Reservations">
 
-A held unit belongs to one buyer for, say, 10 minutes. Click through its life.
+Payment goes through an outside provider and takes seconds or minutes, too long to keep a database transaction open. So the claim is its own step: a unit is held for one buyer for, say, 10 minutes. Click through its life.
 
 <StateFlow
   start="free"
@@ -133,7 +133,7 @@ A held unit belongs to one buyer for, say, 10 minutes. Click through its life.
   ]}
 />
 
-Release on time with a **delayed message** that fires at the deadline, and keep a **sweeper** that scans for overdue holds in case a message goes missing. Both use the same conditional update, "release only if still held and overdue", so running twice does no harm.
+If a payment is still open at the deadline, ask the provider what happened before releasing. Release on time with a **delayed message** that fires at the deadline, and keep a **sweeper** that scans for overdue holds in case a message goes missing. Both use the same conditional update, "release only if still held and overdue", so running twice does no harm.
 
 Payment providers repeat their callbacks. Mark paid with another condition (still paying, same reservation) and repeats change nothing.
 

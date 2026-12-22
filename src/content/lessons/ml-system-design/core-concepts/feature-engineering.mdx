@@ -66,6 +66,8 @@ Do not brainstorm at random. Walk the things involved in a decision. For "will t
 
 The last row is often the strongest and easiest to forget.
 
+Freshness has a price: fixed at upload, daily batch, streaming, at request time. Each step costs more to run, so ask whether the signal earns it.
+
 </Section>
 
 <Section id="encode" title="Shaping inputs for the model" eyebrow="02 · Encoding">
@@ -82,6 +84,28 @@ Modern models learn their own combinations, but they still need each input in a 
     ["Numbers", "Log if heavy-tailed, then normalise; add a missing flag", "Usually leave as they are"]
   ]}
 />
+
+Rates need care. 3 saves from 6 views is not really 50%. **Smooth** it: pretend each listing starts with some views at the site-wide rate.
+
+<Estimator
+  title="Smoothing a rate from little data"
+  inputs={[
+    { id: "saves", label: "Saves", min: 0, max: 1000, value: 3, step: 1 },
+    { id: "views", label: "Views", min: 1, max: 10000, value: 6, log: true },
+    { id: "prior", label: "Site-wide save rate", min: 1, max: 30, value: 5, unit: "%" },
+    { id: "weight", label: "Weight of the prior, in views", min: 10, max: 500, value: 100, step: 10 }
+  ]}
+  outputs={[
+    { label: "Raw rate", formula: "100 * saves / views", unit: "%" },
+    { label: "Smoothed rate", formula: "100 * (saves + weight * prior / 100) / (views + weight)", unit: "%", note: "With little data it stays near the prior. With lots it approaches the raw rate. Keep saves no larger than views." }
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "One count over \"the last 24 hours\"?", back: "Keep a few windows, such as 1 hour, 1 day and 7 days, or decay old events gradually. Comparing windows shows a sudden change." },
+  { front: "A billion user IDs, one embedding row each?", back: "Too large, and most rows see little data. Hash IDs into fewer buckets, or give rows only to frequent IDs. Some collisions are the price." },
+  { front: "Where do scaling numbers come from?", back: "Fit means, spreads and bucket edges on training data only, and ship the same values to serving." }
+]} />
 
 </Section>
 
@@ -143,7 +167,7 @@ Two bugs look alike. **Leakage:** training uses information that did not exist y
 
 <KeyIdeas
   items={[
-    { icon: "users", title: "Cold start", text: "New items get content and context features, plus some forced exposure to earn history." },
+    { icon: "users", title: "Cold start", text: "Mark history as missing, not zero, and train with some history hidden. Give new items some exposure to earn their own." },
     { icon: "refresh", title: "Feedback loops", text: "Shown items gather clicks and get shown more. Log position and keep some exploration." },
     { icon: "shield", title: "Gameable features", text: "Anything users can inflate, such as saves, will be. Count distinct trusted accounts." },
     { icon: "trend", title: "Drift", text: "Watch feature distributions and missing rates, and alert when they move." }

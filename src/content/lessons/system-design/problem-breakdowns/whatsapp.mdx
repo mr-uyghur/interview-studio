@@ -155,7 +155,9 @@ Asha is connected to one server and Bruno to another. Something must carry the m
       { from: "bus", to: "s2", say: "Server 2 subscribed when Bruno connected." },
       { from: "s2", to: "lb", packet: "\"lunch?\"", say: "Pushed down Bruno's socket." },
       { from: "lb", to: "b", say: "Bruno's phone receives it." },
-      { from: "b", to: "lb", packet: "ack", say: "The acknowledgement goes back and the inbox entry is cleared." }
+      { from: "b", to: "lb", packet: "ack", say: "The phone confirms it has the message." },
+      { from: "lb", to: "s2", say: "The ack travels up the same socket." },
+      { from: "s2", to: "db", packet: "clear inbox", tone: "ok", say: "Only now is Bruno's inbox entry removed." }
     ] },
     { id: "drop", label: "Publish is lost", steps: [
       { from: "s1", to: "db", packet: "save", say: "Stored as usual." },
@@ -183,7 +185,7 @@ A phone in a lift can leave a connection that looks open and carries nothing. Pi
   items={[
     { icon: "layers", title: "An inbox per device", text: "A laptop that was closed must not lose messages just because the phone received them. Cap devices per account." },
     { icon: "clock", title: "Order within a chat", text: "Phone clocks disagree. Sort by a server-assigned time, or by a per-chat counter if gaps and ties matter." },
-    { icon: "eye", title: "Last seen", text: "Do not write on every heartbeat. Save a timestamp on disconnect; while a socket is open, the user is online." }
+    { icon: "eye", title: "Last seen", text: "Write a time only on disconnect. To check now, ask on that user's channel: their server answers online, and silence means show the saved time." }
   ]}
 />
 

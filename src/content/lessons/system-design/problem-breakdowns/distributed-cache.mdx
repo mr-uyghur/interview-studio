@@ -55,7 +55,7 @@ levelExpectations:
 
 <Section id="node" title="Inside one node" eyebrow="01 · One machine">
 
-Three calls: `set(key, value, ttl)`, `get(key)` and `delete(key)`. The **TTL** (time to live) is how long an entry stays valid. When memory is full, evict the **least recently used** entry. A cache may lose data; the database behind it stays the truth.
+Three calls: `set(key, value, ttl)`, `get(key)` and `delete(key)`. The **TTL** (time to live) is how long an entry stays valid. When memory is full, evict the **least recently used** entry. A cache may lose data; the database behind it stays the truth. So aim for calls in under 10 ms, and prefer staying available over being perfectly current.
 
 <StepPlayer
   title="LRU with room for three"
@@ -135,6 +135,7 @@ Keys and nodes are placed on a **hash ring**: each key belongs to the next node 
       { from: "app", to: "b", packet: "GET item:3", say: "B owns this key." },
       { from: "b", to: "app", packet: "miss", tone: "slow", say: "It is not cached." },
       { from: "app", to: "db", packet: "SELECT", tone: "slow", say: "Read the truth." },
+      { from: "db", to: "app", packet: "row", say: "The application gets the value and can answer its own caller." },
       { from: "app", to: "b", packet: "SET, TTL 300 s", say: "Fill the cache for the next reader." }
     ] },
     { id: "fail", label: "Primary A dies", steps: [
@@ -160,6 +161,12 @@ Keys and nodes are placed on a **hash ring**: each key belongs to the next node 
 />
 
 A lost delete is the nasty case: the replica still holds the old value and serves it again. A TTL on everything limits how long that lasts.
+
+<FollowUps
+  items={[
+    { question: "Who decides that a primary is dead?", signal: "Several observers must agree, through a small coordinator group or gossip between nodes. The old primary must also stop taking writes once it loses that group.", redFlag: "One client's timeout triggers failover, so two primaries accept writes." }
+  ]}
+/>
 
 <Callout tone="danger" title="The database is the real victim">
 If one node of 32 dies cold, 1/32 of reads suddenly reach the database. If half the cluster restarts, it may not survive. Restart gradually, and let only one caller per key refill a miss.

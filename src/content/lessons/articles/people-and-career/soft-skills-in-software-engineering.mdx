@@ -1,0 +1,109 @@
+---
+id: "articles/people-and-career/soft-skills-in-software-engineering"
+subtitle: "Soft skills in an interview are mostly listening, checking what was asked and answering it briefly."
+readingMinutes: 3
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Body-language cues are rough guides from general advice. They vary by person and culture."
+sections:
+  - id: "listen"
+    title: "The follow-up is the hint"
+    eyebrow: "01 · Listen"
+    checkpoint:
+      prompt: "After your project story, they ask \"How did that project start?\" What might they be after?"
+      options:
+        - "Whether you took initiative or waited to be told"
+        - "The exact calendar date, so they can compare it with your CV"
+        - "Your favourite programming language"
+        - "Nothing, it is small talk"
+      correctIndex: 0
+      explanation: "Follow-ups narrow in on the quality being checked. This one often probes initiative or comfort with vague problems."
+  - id: "signals"
+    title: "React to what you see"
+    eyebrow: "02 · Adjust"
+  - id: "say"
+    title: "Answer so it lands"
+    eyebrow: "03 · Speak"
+    checkpoint:
+      prompt: "You are unsure whether they asked about the technical problem or the disagreement. What now?"
+      options:
+        - "Answer both at full length"
+        - "Pick one and hope"
+        - "Ask which of the two they want, then answer it"
+        - "Ask them to repeat the question until it is clear"
+      correctIndex: 2
+      explanation: "A short, specific check costs seconds and shows you listen."
+levelExpectations:
+  mid:
+    - "Answers the question asked and accepts redirection gracefully"
+  senior:
+    - "Checks intent when a question is broad and adapts depth to the listener"
+  staff:
+    - "Reads what the listener cares about and reframes for it without losing accuracy"
+---
+
+<Section id="listen" title="The follow-up is the hint" eyebrow="01 · Listen">
+
+Coding skill gets you the interview. How you work with people can decide it, and it weighs more at senior levels, especially in large companies. Your interviewer is filling in a picture of you as a teammate. Their follow-ups show which part is still blank.
+
+<SequencePlayer
+  actors={[{ id: "i", label: "Interviewer" }, { id: "y", label: "You" }]}
+  steps={[
+    { from: "i", to: "y", text: "A project you are proud of?", note: "Broad: it could test skill, motivation or ownership." },
+    { from: "y", to: "i", text: "I rebuilt our search indexing" },
+    { from: "i", to: "y", text: "Who asked for it?", tone: "compare", note: "The focus narrows to initiative." },
+    { from: "y", to: "i", text: "Nobody. I saw support tickets rising", tone: "done", note: "Invented example. It answers the hidden question." },
+    { from: "i", to: "y", text: "Tell me about another time...", tone: "alt", note: "A repeat or a new example can mean the last answer missed." }
+  ]}
+/>
+
+</Section>
+
+<Section id="signals" title="React to what you see" eyebrow="02 · Adjust">
+
+Tone, pace and posture add information. Treat them as hints and check with words. On a video call you see less, so ask more.
+
+<DecisionPath
+  title="What do I do now?"
+  start="s"
+  nodes={{
+    s: { ask: "What did you notice?", options: [{ label: "They repeat the question", to: "miss" }, { label: "They look away or hurry", to: "long" }, { label: "They lean in and ask more", to: "good" }, { label: "They speak slowly and carefully", to: "slow" }] },
+    miss: { answer: "Check the intent", why: "\"Did you want the conflict itself, or how I handled the deadline?\"" },
+    long: { answer: "Wrap up", why: "State the result in one sentence and offer to go deeper." },
+    good: { answer: "Stay on this thread", why: "Give the next level of detail, briefly." },
+    slow: { answer: "Match the pace", why: "They may be hinting that you are rushing." }
+  }}
+/>
+
+</Section>
+
+<Section id="say" title="Answer so it lands" eyebrow="03 · Speak">
+
+Think for a moment, give the direct answer first, then add only what helps. Plain words beat jargon. If you are unsure you understood, restate the question in a sentence.
+
+<TradeoffTable
+  headers={["Habit", "What it shows", "Overdone, it looks like"]}
+  rows={[
+    ["Brief pause before answering", "You think first", "You are stuck"],
+    ["Direct first sentence", "You heard the question", "Curtness, if nothing follows"],
+    ["Restating the question", "Care about intent", "Stalling"],
+    ["Eye contact, upright, a real smile", "Interest and ease", "A performance"]
+  ]}
+/>
+
+<FlipCards
+  title="Small phrases that help"
+  cards={[
+    { front: "The question is wide", back: "\"Do you mean the technical side or the people side?\"" },
+    { front: "You gave the short version", back: "\"I can go deeper on the decision if that helps.\"" },
+    { front: "You were interrupted", back: "Answer the new question first. Return only if it matters." }
+  ]}
+/>
+
+For structure, see [common pitfalls](/learn/behavioral/course/common-pitfalls).
+
+</Section>

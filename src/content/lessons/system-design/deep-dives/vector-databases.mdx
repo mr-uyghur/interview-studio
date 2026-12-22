@@ -79,7 +79,7 @@ An **approximate nearest neighbour** index checks a small part of the data. The 
   title="Index choices"
   items={[
     { name: "Flat (compare everything)", verdict: "works", how: "No index. Score every vector.", good: ["Perfect recall", "Updates are trivial"], bad: ["Cost grows with the data"], pick: "Up to tens of thousands of vectors, or after a filter leaves few." },
-    { name: "IVF (clusters)", verdict: "scales", how: "Group vectors around centre points. At query time, search only the few clusters nearest the query.", good: ["Modest memory", "Fast to build"], bad: ["Misses matches across a cluster border", "Clusters drift as data changes"], pick: "Very large or memory-limited collections." },
+    { name: "IVF (clusters)", verdict: "scales", how: "Group vectors around centre points. At query time, search only the few clusters nearest the query. More clusters searched (`nprobe`) means better recall and slower queries.", good: ["Modest memory", "Fast to build"], bad: ["Misses matches across a cluster border", "Clusters drift as data changes"], pick: "Very large or memory-limited collections." },
     { name: "HNSW (layered graph)", verdict: "scales", how: "Link each vector to some neighbours. Sparse top layers take long jumps, lower layers refine.", good: ["High recall at low latency", "Accepts inserts"], bad: ["Graph plus vectors want to sit in RAM", "Deletes leave dead entries"], pick: "The usual default when memory allows." }
   ]}
 />
@@ -104,13 +104,13 @@ Real queries say "similar, **and** mine, **and** from this year".
 
 Embeddings are weak at exact strings such as an error code or part number. **Hybrid search** also runs a keyword search and merges the two ranked lists, for example by adding up `1 / (k + rank)` for each document.
 
-Updates need care. A changed document must be embedded again, and deleted entries are often only marked until a rebuild. A **new embedding model** means re-embedding everything: build a second index, fill it, compare, then switch.
+Updates need care. A changed document must be embedded again, and deleted entries are often only marked until a rebuild. If indexing each write is too costly, keep new vectors in a small side list, compare them all, and merge it in batches. A **new embedding model** means re-embedding everything: build a second index, fill it, compare, then switch. Record which model made each vector.
 
 </Section>
 
 <Section id="system" title="Where it sits in a system" eyebrow="04 · Design">
 
-Your database stays the source of truth. The vector index is a derived copy that you can rebuild.
+Your database stays the source of truth. The vector index is a derived copy that you can rebuild, and it may lag by seconds or minutes. When order matters a lot, fetch a few hundred candidates and **rerank** them with a slower, better model.
 
 <ArchFlow
   title="Help-centre search"

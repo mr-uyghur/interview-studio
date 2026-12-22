@@ -107,6 +107,8 @@ Predict minutes from order to doorstep. A late order hurts more than an early on
 
 **Examples:** one row per past order. **Label:** actual delivery minute minus order minute. **Trap:** cancelled orders never get a label, and they are often the slow ones.
 
+Ask what unlabelled data could help too. Courier location traces from every trip can teach road speeds by area and hour.
+
 <TradeoffTable
   headers={["Feature group", "Example", "Known when?"]}
   rows={[
@@ -165,6 +167,7 @@ Offline, report pinball loss and the share of orders that arrived within the est
 
 <FollowUps
   items={[
+    { question: "The model is now too slow or too costly.", signal: "Profiles first, then caches features, shrinks or quantizes the model, or distils it, and rechecks accuracy.", redFlag: "Optimises before there is a latency problem" },
     { question: "A new restaurant has no history.", signal: "Falls back to cuisine and area averages, and widens the estimate.", redFlag: "Ignores it" },
     { question: "A storm doubles delivery times.", signal: "Live features react first; monitoring compares predicted and actual by hour.", redFlag: "Waits for the weekly retrain" },
     { question: "Couriers slow down when the estimate is generous.", signal: "Recognises the model changes the labels it later learns from.", redFlag: "Treats labels as fixed truth" }

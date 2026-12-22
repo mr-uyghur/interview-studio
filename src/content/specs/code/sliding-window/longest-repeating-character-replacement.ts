@@ -41,7 +41,7 @@ const trace: AlgoTrace<Input> = {
             label: 's',
             values: chars,
             tones: { ...toneMap(range(from, to), done ? 'done' : 'compare'), ...extra },
-            windows: to >= from ? [{ from, to, label: done ? `length ${length}` : `${length} - ${top} = ${length - top} to repaint`, tone: !done && length - top > k ? 'bad' as const : 'active' as const }] : [],
+            windows: to >= from ? [{ from, to, label: done ? `length ${length}` : `length ${length} - top ${top} = ${length - top}`, tone: !done && length - top > k ? 'bad' as const : 'active' as const }] : [],
           },
           { kind: 'map', label: 'Counts in the window', entries: [...counts].map(([key, value]) => ({ key, value })) },
         ],
@@ -153,6 +153,7 @@ const spec: CodingSpec = {
   },
   testCases: [
     { id: 'one', name: 'One repaint', inputDisplay: '"GGRGBBBRB", 1', args: ['GGRGBBBRB', 1], expected: 5 },
+    { id: 'empty', name: 'Empty string', inputDisplay: '"", 2', args: ['', 2], expected: 0 },
     { id: 'single', name: 'One letter', inputDisplay: '"Q", 0', args: ['Q', 0], expected: 1 },
     { id: 'zero', name: 'No repaints', inputDisplay: '"AABBBCA", 0', args: ['AABBBCA', 0], expected: 3 },
     { id: 'all', name: 'Enough to repaint all', inputDisplay: '"XYZ", 2', args: ['XYZ', 2], expected: 3 },

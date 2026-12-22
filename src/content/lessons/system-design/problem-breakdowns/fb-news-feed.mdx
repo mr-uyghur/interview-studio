@@ -188,6 +188,7 @@ When a reader scrolls past the 500 stored ids, fall back to pulling. Few get tha
     { front: "A user has not opened the app in months. Keep pushing?", back: "No. Drop the list, skip them in fan-out, and rebuild by pulling when they return." },
     { front: "One post gets a million reads a minute.", back: "Sharding the cache by post id sends them all to one node. Replicate hot entries so any node answers, or keep a small in-process cache." },
     { front: "A post is deleted. Remove it from every feed?", back: "Not needed at once. Filter when turning ids into posts, and let the dead id age out." },
+    { front: "How big are the ready-made feeds?", back: "500 ids of about 10 bytes is 5 KB a reader, so 300 million readers need about 1.5 TB of raw ids. A real cache adds overhead on top." },
     { front: "Where would ranking go?", back: "After collecting a few hundred candidate ids and before cutting the page. The cursor then has to refer to a ranked snapshot, not to time." }
   ]}
 />

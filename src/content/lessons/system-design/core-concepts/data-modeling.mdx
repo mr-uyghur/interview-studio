@@ -119,7 +119,7 @@ Following shows is **many-to-many**, so it needs its own table. Its two-column k
 
 An **index** is a sorted lookup structure that avoids scanning the whole table. Add one per important question: `episodes (show_id, published_at)` answers the first. Each index makes writes slower and takes space, so do not index everything.
 
-Let the database enforce what it can with `UNIQUE`, `NOT NULL` and `CHECK (seconds >= 0)`. Application checks miss races.
+Let the database enforce what it can with `UNIQUE`, `NOT NULL` and `CHECK (seconds >= 0)`. Application checks miss races. Very large systems sometimes drop foreign keys to speed up writes, and then the application owns that job.
 
 </Section>
 
@@ -142,7 +142,7 @@ Whenever you copy, say which copy is the truth, who refreshes the other and how 
 
 <Section id="stores" title="Which store, and where it splits" eyebrow="04 · Choose">
 
-A relational database is the sensible default: joins, constraints and transactions come built in. Move a piece elsewhere only when a specific question forces it.
+A relational database is the sensible default: joins, constraints and transactions come built in. Keep data that must change together in the same database. Move a piece elsewhere only when a specific question forces it.
 
 <DecisionPath
   start="q"
@@ -176,18 +176,24 @@ Splitting by time would send every new write to the newest shard.
     { id: "api", kind: "service", label: "API", at: [1.4, 1], copies: 3 },
     { id: "pg", kind: "db", label: "Postgres", sub: "catalog, follows", at: [3, 0], why: "The source of truth for relationships." },
     { id: "kv", kind: "db", label: "Progress store", sub: "key: user, episode", at: [3, 2], since: 1, why: "Takes the heavy stream of position saves. Sharded by user." },
-    { id: "feed", kind: "cache", label: "Feed cache", sub: "episode ids", at: [4.4, 0], since: 1, why: "A derived copy. Losing it costs time, not data." }
+    { id: "feed", kind: "cache", label: "Feed cache", sub: "episode ids", at: [3, 1], since: 1, why: "A derived copy. Losing it costs time, not data." }
   ]}
   edges={[
     { from: "app", to: "api" },
     { from: "api", to: "pg" },
     { from: "api", to: "kv", since: 1 },
+    { from: "api", to: "feed", since: 1 },
     { from: "pg", to: "feed", label: "fills", since: 1 }
   ]}
   flows={[
     { id: "save", label: "Save position", steps: [
       { from: "app", to: "api", packet: "ep 9 at 312 s", say: "Sent every few seconds." },
       { from: "api", to: "kv", say: "One write on one shard. A client sequence number stops a late request from rewinding." }
+    ] },
+    { id: "home", label: "Open the app", steps: [
+      { from: "app", to: "api", packet: "GET /home", say: "The listener opens the app." },
+      { from: "api", to: "feed", packet: "my episode ids", say: "One lookup returns the precomputed list." },
+      { from: "api", to: "pg", packet: "titles for ids", say: "Titles are read from the source of truth, so a rename shows at once." }
     ] },
     { id: "down", label: "Progress store down", steps: [
       { from: "app", to: "api", packet: "save", say: "A listener is mid-episode." },

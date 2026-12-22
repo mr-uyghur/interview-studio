@@ -58,7 +58,7 @@ export function buildCompanyGuide(
     slug: delta.slug,
     company: base.company,
     level: delta.level,
-    title: `${base.company} — ${delta.level}`,
+    title: `${base.company}: ${delta.level}`,
     defaultLevelBar: delta.defaultLevelBar,
     summary: delta.summary,
     calibrationStatus: base.calibrationStatus,

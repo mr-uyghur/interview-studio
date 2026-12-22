@@ -72,7 +72,7 @@ const trace: AlgoTrace<Input> = {
       start = Math.min(start, s);
       end = Math.max(end, e);
       tones[i] = 'mute';
-      show(`[${s}, ${e}] touches: absorb it`, `The newcomer grows to [${start}, ${end}]. Its new end may now reach the next one too.`, { ts: 'end = Math.max(end, intervals[i][1]);', py: 'end = max(end, intervals[i][1])' });
+      show(`[${s}, ${e}] touches: absorb it`, `The newcomer grows to [${start}, ${end}]. Check whether the next one starts by that end.`, { ts: 'end = Math.max(end, intervals[i][1]);', py: 'end = max(end, intervals[i][1])' });
       i++;
     }
     out.push([start, end]);

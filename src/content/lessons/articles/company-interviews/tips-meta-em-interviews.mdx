@@ -1,0 +1,108 @@
+---
+id: "articles/company-interviews/tips-meta-em-interviews"
+subtitle: "What a Meta engineering manager loop is listening for: the right level, a candid voice, and leadership that grows engineers."
+readingMinutes: 4
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Manager levels, org sizes, down-levelling and the culture description are one former insider's view as of the source article. They date quickly."
+    - "The example answers and names are invented."
+sections:
+  - id: "level"
+    title: "Know which job you are after"
+    eyebrow: "01 · Level"
+  - id: "culture"
+    title: "Three habits they listen for"
+    eyebrow: "02 · Culture"
+    checkpoint:
+      prompt: "Asked how your team chose a new storage system, which answer fits Meta's style best?"
+      options:
+        - "I compared the options and made the call to save the team time"
+        - "I asked my director and passed the decision down"
+        - "I gave a senior engineer the business context, then backed their choice"
+        - "We followed the standard process until everyone agreed"
+      correctIndex: 2
+      explanation: "The signal is that you grow people who can decide, not that you decide for them."
+  - id: "voice"
+    title: "Sound like yourself"
+    eyebrow: "03 · Delivery"
+    checkpoint:
+      prompt: "You delivered a hard project with a strong team. What must the story add?"
+      options:
+        - "What changed because you were there"
+        - "The full technical design"
+        - "A quote from a management book"
+        - "Every person's job title"
+      correctIndex: 0
+      explanation: "A good team shipping is expected. The interviewer wants your added value."
+levelExpectations:
+  mid:
+    - "New manager: shows real coaching and at least one hard conversation"
+  senior:
+    - "M1 style: has grown people and teams, with their own part clearly visible"
+  staff:
+    - "M2 style: has shaped an org through other managers and senior engineers"
+---
+
+<Section id="level" title="Know which job you are after" eyebrow="01 · Level">
+
+Meta has had two manager shapes. An **org leader** spends most of the week on people and alignment. A **TLM** (tech lead manager) is rarer, leads a small senior group and is also judged as an engineer. Outside hires are often placed by comparing org sizes, so say yours plainly.
+
+<TradeoffTable
+  headers={["Role", "Rough scope", "Note"]}
+  rows={[
+    ["M0", "First-time manager", "A temporary step, rarely hired from outside"],
+    ["M1", "1 to 3 teams, often 8 to 40 people", "Beside senior staff engineers in level"],
+    ["M2", "Roughly 40 to 120 people", "Leads through other managers"],
+    ["TLM", "About 4 to 6 senior reports", "Expectations vary a lot between orgs"]
+  ]}
+/>
+
+Ask your recruiter which of these the loop targets before you choose stories. For the ladder itself, see [job levels](/learn/articles/company-interviews/understanding-job-levels-at-faang-companies).
+
+</Section>
+
+<Section id="culture" title="Three habits they listen for" eyebrow="02 · Culture">
+
+<KeyIdeas items={[
+  { icon: "users", title: "Engineers decide", text: "Managers support a team. Important technical calls belong to the people closest to the work." },
+  { icon: "target", title: "Play to strengths", text: "Cover one person's weak spot with another's strength, and stretch people before they stall." },
+  { icon: "branch", title: "Little process", text: "Much runs on judgment. A manager gathers context, connects teams and tolerates small misalignments." }
+]} />
+
+For each story, check which way you are leaning.
+
+<DecisionPath
+  start="who"
+  nodes={{
+    who: { ask: "Who made the key technical decision in your story?", options: [{ label: "I did", to: "why" }, { label: "Someone on my team", to: "grow" }] },
+    why: { ask: "Why did it have to be you?", options: [{ label: "Real emergency or I am a TLM", to: "ok" }, { label: "It was quicker", to: "swap" }] },
+    grow: { ask: "Can you say what you did to get them ready?", options: [{ label: "Yes", to: "strong" }, { label: "Not really", to: "add" }] },
+    ok: { answer: "Keep it, and explain the exception", why: "Say what you changed so the team could decide next time." },
+    swap: { answer: "Pick another story", why: "Speed by taking over reads as treating engineers as resources." },
+    strong: { answer: "Strong story", why: "It shows growth, trust and your contribution in one." },
+    add: { answer: "Add the missing part", why: "Context you shared, a mentor you found, a risk you let them own." }
+  }}
+/>
+
+</Section>
+
+<Section id="voice" title="Sound like yourself" eyebrow="03 · Delivery">
+
+The conversation is looser than a strict rubric interview. You may be asked for your philosophy or what drives you. A rehearsed STAR script (Situation, Task, Action, Result) can miss that question and sound flat. Admit mistakes and say what you learned.
+
+<Approaches
+  title="Describing the same result (invented example)"
+  items={[
+    { name: "List the delivery", verdict: "breaks", how: "\"We shipped the new billing pipeline on time.\"", bad: ["A stranger cannot tell if this was hard or what you did"] },
+    { name: "Recite the textbook", verdict: "works", how: "\"I set clear goals, ran one-to-ones and gave feedback.\"", bad: ["Anyone who read the book can say it"] },
+    { name: "Show your added value", verdict: "scales", how: "\"Two teams disputed who owned retries, so launch was stuck. I got one engineer from each to draft a split, and coached ours to present it. We unblocked in a week.\"", good: ["Difficulty is clear", "Your part is visible", "Someone grew"] }
+  ]}
+/>
+
+Practise on prompts like these: a clash with a partner, tough feedback you received, your team's ideal shape, how you spot a future manager. The [people management round](/learn/articles/company-interviews/meta-people-management) goes deeper.
+
+</Section>
