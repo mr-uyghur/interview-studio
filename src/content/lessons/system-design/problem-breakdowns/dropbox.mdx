@@ -1,0 +1,287 @@
+---
+id: "system-design/problem-breakdowns/dropbox"
+subtitle: "Designing cloud file storage: move files of up to 50 GB reliably, keep every device in sync, and share without leaking."
+readingMinutes: 19
+layout: "editorial"
+tier: 1
+sections:
+  - id: "requirements"
+    title: "Understanding the Problem"
+    eyebrow: "01 · Requirements & Scale"
+  - id: "setup"
+    title: "Entities and API"
+    eyebrow: "02 · Set Up"
+  - id: "hld-files"
+    title: "High-Level Design: Upload, Download, Share"
+    eyebrow: "03 · Moving Files"
+    checkpoint:
+      prompt: "You store each file's shares as a list of user IDs on the file's own row. Which screen becomes slow?"
+      options:
+        - "Opening one file's details"
+        - "'Shared with me', which must find every file whose list contains the user"
+        - "Renaming a file"
+        - "Uploading a new file"
+      correctIndex: 1
+      explanation: "A list on each file answers 'who can see this file?' but not 'which files can this person see?'. A separate shares table with one row per user and file can be indexed for both questions."
+  - id: "hld-sync"
+    title: "High-Level Design: Keeping Devices in Sync"
+    eyebrow: "04 · Sync"
+    checkpoint:
+      prompt: "Your laptop is closed for a week. When it opens, how should it find out what changed?"
+      options:
+        - "Download the full list of files and compare every one"
+        - "Wait for the server to resend a week of push notifications"
+        - "Ask for all changes after the last position it saved"
+        - "Compare the clock times on every local file with the server"
+      correctIndex: 2
+      explanation: "Each account has an ordered list of changes, and the device remembers how far it got. Catching up costs only as much as what changed. Pushes make sync quick while online but cannot be relied on, and device clocks are often wrong."
+  - id: "dd-large-files"
+    title: "Deep Dive: Large Files"
+    eyebrow: "05 · Chunks & Resuming"
+  - id: "dd-speed"
+    title: "Deep Dive: Making Transfers Fast"
+    eyebrow: "06 · Send Less"
+  - id: "dd-security"
+    title: "Deep Dive: Security"
+    eyebrow: "07 · Access & Encryption"
+  - id: "final-design"
+    title: "Final Design"
+    eyebrow: "08 · Putting It Together"
+levelExpectations:
+  mid:
+    - "Separate file contents (object storage) from file metadata (database)."
+    - "Upload directly to storage with presigned URLs."
+    - "Describe basic sync: notice a change, tell other devices, download it."
+  senior:
+    - "Design chunked, resumable uploads and explain how progress is verified."
+    - "Use a change log with cursors for sync, and handle two people editing at once."
+    - "Send only changed chunks, and know when compression does not help."
+  staff:
+    - "Compare one object per file with one object per chunk, including the effect on downloads."
+    - "Reason about chunk boundaries, deduplication, and what cross-user deduplication reveals."
+    - "Handle shared folders, permission changes, and deletion across devices."
+---
+
+<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+
+Dropbox stores your files and keeps them the same on every device. Save a document on your laptop, and it appears on your phone.
+
+### Functional Requirements
+
+- Upload a file from any device.
+- Download a file from any device.
+- Share a file with other people, and see what is shared with you.
+- Sync changes across devices automatically.
+
+**Out of scope unless asked:** editing in the browser, previews, and designing object storage itself. If the interviewer wants you to build S3, that is a different question, so check.
+
+### Non-Functional Requirements
+
+- **Files up to 50 GB.**
+- **Availability over consistency.** If your phone shows the old version for a few seconds, nothing breaks.
+- **Durability.** Losing someone's files is the one failure they will not forgive.
+- **Speed.** Uploads, downloads, and sync should be as fast as the connection allows.
+- **Security.** Only the right people can open a file.
+
+<BackOfEnvelope
+  title="Why large files shape everything"
+  items={[
+    {
+      label: "Uploading 50 GB at 100 Mbps",
+      formula: "50 GB * 8 / 100 Mbps = 4,000 s",
+      result: "~67 minutes",
+      note: "No single request will survive that. Laptops sleep and Wi-Fi drops."
+    },
+    {
+      label: "Changing one 10 MB chunk of a 1 GB file",
+      formula: "1 GB / 10 MB",
+      result: "100x less to send",
+      note: "Sending only what changed matters more than any faster server."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="setup" title="Entities and API" eyebrow="02 · Set Up">
+
+```text
+files      id, owner_id, name, folder_id, size, mime_type,
+           version, status, storage_key, updated_at
+chunks     file_id, version, index, fingerprint, size, status
+shares     user_id, file_id, permission      primary key (user_id, file_id)
+changes    account_id, sequence, file_id, type, version
+```
+
+The last two deserve a second look. `shares` is its own table so you can ask both "who can see this file?" and "what can I see?". `changes` is an ordered log that makes sync work.
+
+```text
+POST /files                 name, size, type, chunk fingerprints
+                            -> file ID + presigned upload URLs
+POST /files/{id}/complete   finish the upload
+GET  /files/{id}/download   -> short-lived signed URL
+POST /files/{id}/shares     { "email": "...", "permission": "view" }
+GET  /changes?cursor=8841   everything after this position
+```
+
+The user's identity always comes from their login token, never from the request body.
+
+</Section>
+
+<Section id="hld-files" title="High-Level Design: Upload, Download, Share" eyebrow="03 · Moving Files">
+
+### Upload
+
+- **Bad: save files on the server's disk.** It fills up, and when the server dies the files go with it.
+- **Good: send files to your server, which forwards them to object storage.** Durable, but every byte crosses your network twice.
+- **Great: upload straight to object storage.** Your server checks permission, saves the metadata as `UPLOADING`, and returns a **presigned URL**. The client sends the bytes directly to S3. An event from S3 then confirms the upload, and the file becomes `AVAILABLE`.
+
+### Download
+
+The same thinking applies. Your server checks access and returns a short-lived signed URL, and the client downloads directly.
+
+**Do you need a CDN?** Less obviously than you might think. A CDN helps when many people fetch the same file, and most Dropbox files are opened only by their owner. It earns its cost for widely shared files. Saying this is better than adding one by reflex.
+
+### Share
+
+- **Bad: a list of users on each file.** "Shared with me" would have to search every file in the system.
+- **Better: also cache each user's list of shared files.** Now two copies must be kept in agreement.
+- **Great: a separate table,** one row per person and file, with an index in each direction. Both questions are fast, and removing access is one delete.
+
+If people share **folders**, do not write a row for every file inside. Store the share on the folder and check a file's parent folders when someone opens it.
+
+</Section>
+
+<Section id="hld-sync" title="High-Level Design: Keeping Devices in Sync" eyebrow="04 · Sync">
+
+Each device runs a small **sync agent** that watches the Dropbox folder and keeps a local database of what it has: file, version, and fingerprint. Sync then has two directions.
+
+### Local Changes Go Up
+
+1. The operating system tells the agent that a file changed.
+2. The agent waits until the file stops changing, so it does not upload a half-saved document.
+3. It compares fingerprints with its local database. If the content is the same, it stops.
+4. It uploads what changed.
+5. The server saves the new version **and** adds an entry to the change log in one transaction.
+
+### Remote Changes Come Down
+
+Each account has a log of changes, numbered in order. A device remembers the last number it handled: its **cursor**.
+
+- **Catching up:** ask for everything after the cursor, apply it, and move the cursor forward. This works the same after five seconds or five weeks.
+- **Learning quickly:** while online, the device keeps a connection open, and the server sends a small "something changed" message. The device then asks for changes as usual.
+
+The push carries **no data that matters**. If it is lost, the device finds the change at its next regular check, every few minutes. This is a useful pattern: **pushes for speed, the log for correctness**.
+
+### Two Edits at Once
+
+You edit a file on a plane. A colleague edits it at the office. When you land, whose version wins?
+
+The upload says which version it started from: "this is based on version 7". The server accepts it only if version 7 is still current. If not, the agent keeps **both**, saving yours as `Budget (Alice's conflicted copy)`.
+
+Letting the last upload win is simpler, but it silently destroys someone's work. The server cannot merge arbitrary files, so keeping both is the honest choice.
+
+</Section>
+
+<Section id="dd-large-files" title="Deep Dive: Large Files" eyebrow="05 · Chunks & Resuming">
+
+Split the file into **chunks** of around 5 to 10 MB, on the client. Splitting it on the server would be pointless, since the whole file would have to arrive first. With S3 this is a **multipart upload**.
+
+1. The client splits the file and computes a fingerprint (SHA-256) for each chunk and for the whole file.
+2. It asks to start. The server creates the records and returns upload URLs.
+3. The client uploads several chunks at once.
+4. When all have arrived, the server tells S3 to assemble them and marks the file `AVAILABLE`.
+
+S3 allows at most 10,000 parts, so a 50 GB file needs parts of at least 5 MB. At 10 MB, it has about 5,000.
+
+### Who Keeps Track of Progress?
+
+- **Good: the client reports each finished chunk.** Simple, but the server is trusting a report. A bug, or a client that lies, leaves a file marked complete with pieces missing.
+- **Great: verify against storage.** Accept the client's reports to show progress, but before marking anything complete, **ask S3 which parts it holds**. Storage is the authority.
+
+To **resume**, the client picks the file again, computes its fingerprint, and the server finds the unfinished upload that matches. The client then sends only the missing chunks. The fingerprint identifies the content, so this works even if the file was renamed.
+
+Delete uploads that have been abandoned for a few days, because their parts still cost money.
+
+</Section>
+
+<Section id="dd-speed" title="Deep Dive: Making Transfers Fast" eyebrow="06 · Send Less">
+
+**Send chunks in parallel.** A single connection often cannot fill the available bandwidth, especially over long distances. Four to eight at once usually helps. Adjust the number to what the connection can take.
+
+**Send only what changed.** Compare the new chunk fingerprints with those of the previous version, and upload only the ones that differ.
+
+There is a catch. With fixed 10 MB chunks, inserting one byte at the **start** of a file shifts everything after it, and every chunk looks new. **Content-defined chunking** solves this by choosing boundaries based on the data itself, so an insertion changes only the chunk around it. Many files, such as photos and videos, are never edited in the middle, so say when it is worth it.
+
+**One object or many?** This choice follows from the previous one:
+
+<TradeoffTable
+  headers={["", "One object per file", "One object per chunk"]}
+  rows={[
+    ["Upload", "S3 multipart; S3 assembles the file", "Each chunk saved separately, plus a list of chunks"],
+    ["Small edit to a big file", "Awkward: the object must be rebuilt, though S3 can copy unchanged ranges", "Upload one chunk and save a new list"],
+    ["Download in a browser", "One signed URL", "Chunks must be joined, by the app or a service"],
+    ["Old versions", "A full copy each", "Only the changed chunks"]
+  ]}
+/>
+
+**Start with one object per file.** Move to chunks if the interviewer focuses on frequent edits or version history.
+
+**Compress when it helps.** Text shrinks a lot. Photos, video, and zip files are already compressed, so trying again wastes battery for almost nothing. Decide by file type, and compress **before** encrypting, because encrypted data does not compress.
+
+</Section>
+
+<Section id="dd-security" title="Deep Dive: Security" eyebrow="07 · Access & Encryption">
+
+- **In transit:** HTTPS everywhere.
+- **At rest:** object storage encrypts files, with keys kept in a separate key service.
+- **Access:** check ownership or a share **every time** you issue a download URL. A signed URL works for anyone who has it, so keep it to a few minutes.
+- **Removing access:** delete the share, and no new URLs are issued. One already issued works until it expires, which is another reason to keep it short. Files already downloaded are beyond your control. Be honest about that.
+
+**What about end-to-end encryption?** If only users hold the keys, you cannot read their files, but you also cannot offer search, previews, or a password reset that recovers data. It is a product decision, not a free upgrade.
+
+**Deduplicating across users** saves storage but leaks information: if a large upload completes instantly, the user learns someone else has that file. And never let a client gain a file just by presenting its fingerprint. Deduplicate within one account and both concerns go away.
+
+</Section>
+
+<Section id="final-design" title="Final Design" eyebrow="08 · Putting It Together">
+
+```text
+Sync agent / browser
+   |        |        \
+   |        |         \== chunks (presigned) ==> S3 --> event
+   |        |                                             |
+   |   Gateway --> File service --> Metadata DB <---------+
+   |                                files, chunks,
+   |                                shares, changes
+   |                                      |
+   +<-- "something changed" -- Notification service
+```
+
+1. Metadata goes through the file service, and file contents go directly to S3.
+2. Finishing an upload saves the new version and a change log entry together.
+3. The notification service nudges connected devices, which read the log from their cursor.
+
+Shard metadata by account if it grows too large for one database, which keeps each account's change log in one place and in order. A file shared with someone else then needs an entry in **their** log too, added in the background.
+
+<FollowUps
+  items={[
+    {
+      question: "How would you add version history?",
+      signal: "Never overwrites an object: each version gets its own key or chunk list, and the file points to the current one. Restoring creates a new version. Adds a rule for removing old versions, and only deletes chunks that no version still uses.",
+      redFlag: "Overwrites the same key and tries to reconstruct old versions afterwards."
+    },
+    {
+      question: "A user deletes a folder of 100,000 files by mistake, and it syncs to every device. What protects them?",
+      signal: "Deleting marks files as deleted for 30 days rather than erasing them, so it can be undone. Pauses or asks for confirmation on unusually large deletions, which also helps against ransomware.",
+      redFlag: "Removes the objects immediately because the client asked."
+    },
+    {
+      question: "How would a sync across two devices on the same Wi-Fi be faster?",
+      signal: "Devices can find each other and copy chunks directly, checking each against the fingerprint from the server. The server still decides which version is current and who has access.",
+      redFlag: "Lets devices agree on versions between themselves, without the server."
+    }
+  ]}
+/>
+
+</Section>

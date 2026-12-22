@@ -1,0 +1,324 @@
+---
+id: "system-design/problem-breakdowns/uber"
+subtitle: "Designing ride-hailing: track moving drivers, find the closest ones, and make sure one driver never gets two riders."
+readingMinutes: 20
+layout: "editorial"
+tier: 1
+sections:
+  - id: "requirements"
+    title: "Understanding the Problem"
+    eyebrow: "01 · Requirements & Scale"
+  - id: "setup"
+    title: "Entities and API"
+    eyebrow: "02 · Set Up"
+  - id: "hld"
+    title: "High-Level Design"
+    eyebrow: "03 · Fare, Request, Match & Ride"
+  - id: "dd-locations"
+    title: "Deep Dive: Tracking and Searching Locations"
+    eyebrow: "04 · Bad → Good → Great"
+    checkpoint:
+      prompt: "A driver's phone dies while they are parked outside a stadium. Hours later, they are still first in the search results for riders there. What is missing?"
+      options:
+        - "A larger search radius"
+        - "A way to remove drivers whose last update is too old"
+        - "More Redis replicas"
+        - "A more precise GPS"
+      correctIndex: 1
+      explanation: "The geospatial index keeps the last known position until something removes it, and members of a Redis geo set do not expire individually. Record when each driver was last heard from, ignore stale ones during searches, and clean them out regularly."
+  - id: "dd-matching"
+    title: "Deep Dive: One Driver, One Rider"
+    eyebrow: "05 · Consistency"
+    checkpoint:
+      prompt: "A driver taps Accept at the last second. Meanwhile the offer has expired and the ride was offered to someone else, who also accepts. What guarantees that only one gets the ride?"
+      options:
+        - "The driver whose phone is faster"
+        - "The countdown timer in the app"
+        - "The Redis lock on each driver"
+        - "A conditional update: assign the driver only if the ride is still unassigned and offered to them"
+      correctIndex: 3
+      explanation: "Locks and timers reduce overlap but cannot rule it out, because messages can arrive late. The database applies the two updates one at a time, and the second finds that the ride is no longer available. Each driver's lock is separate, so it says nothing about the ride."
+  - id: "dd-surges"
+    title: "Deep Dive: Surges and Silent Drivers"
+    eyebrow: "06 · Reliability"
+  - id: "dd-geo-scaling"
+    title: "Deep Dive: Scaling by Region"
+    eyebrow: "07 · Geography"
+  - id: "final-design"
+    title: "Final Design"
+    eyebrow: "08 · Putting It Together"
+levelExpectations:
+  mid:
+    - "Cover the full ride: estimate, request, match, accept, and finish."
+    - "Explain why ordinary indexes suit location search poorly, and use a geospatial one."
+    - "Recognize that a driver must not be offered two rides at once."
+  senior:
+    - "Estimate the location update rate, and keep it out of the main database."
+    - "Offer rides one at a time with an expiry, and enforce the final assignment in the database."
+    - "Keep requests in a durable queue so that a crash does not lose a rider."
+  staff:
+    - "Compare a delay queue with a durable workflow for the offer loop."
+    - "Shard by region and handle searches that cross a border."
+    - "Weigh nearest-driver matching against matching groups for better overall results."
+---
+
+<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+
+A rider says where they want to go. Within a minute, a nearby driver should be on the way. Behind that are three quite different problems: a flood of location updates, a search over moving points, and a decision that must never be made twice.
+
+### Functional Requirements
+
+- Riders enter a pickup and destination and get a **fare estimate**.
+- Riders **request** a ride based on that estimate.
+- The system **matches** them with a nearby, available driver.
+- Drivers **accept or decline**, then drive to the pickup and the destination.
+
+**Out of scope unless asked:** ratings, scheduled rides, vehicle types, and payments.
+
+### Non-Functional Requirements
+
+- **Quick matching:** found, or told no, within a minute.
+- **No double assignment:** a driver has at most one ride, and a ride at most one driver.
+- **Handles surges:** a concert ends, and thousands of people request at once.
+
+Notice that consistency matters for **matching** and not for **locations**. A position a few seconds old is fine.
+
+<BackOfEnvelope
+  title="Two very different loads"
+  items={[
+    {
+      label: "Location updates",
+      formula: "3M active drivers / 5 s",
+      result: "600K writes/s",
+      note: "Enormous, but each value is worthless once the next one arrives."
+    },
+    {
+      label: "Ride requests",
+      formula: "20M per day / 86,400 s",
+      result: "~230/s",
+      note: "Even 10 times that at peak is modest, but each one matters."
+    },
+    {
+      label: "Drivers you can ask, one at a time",
+      formula: "60 s / 10 s per offer",
+      result: "6 at most",
+      note: "So choose good candidates, and keep each offer short."
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="setup" title="Entities and API" eyebrow="02 · Set Up">
+
+```text
+riders      id, name, payment_method
+drivers     id, name, vehicle, status (OFFLINE, AVAILABLE, ON_RIDE)
+fares       id, rider_id, pickup, destination, price, eta, expires_at
+rides       id, fare_id, rider_id, driver_id, status, created_at
+locations   driver_id, lat, lng, updated_at    kept in memory
+```
+
+```text
+POST  /fares               { pickup, destination }  -> fare ID, price, ETA
+POST  /rides               { fare_id }              -> ride ID
+POST  /drivers/location    { lat, lng }
+PATCH /rides/{id}/offer    { "decision": "accept" }
+PATCH /rides/{id}          { "status": "PICKED_UP" }
+```
+
+Two details are worth saying aloud:
+
+- **The driver's ID comes from their login**, not from the request. Otherwise one driver could move another.
+- **The price comes from the saved fare.** The rider sends a `fare_id`, never an amount.
+
+</Section>
+
+<Section id="hld" title="High-Level Design" eyebrow="03 · Fare, Request, Match & Ride">
+
+### 1. Estimate the Fare
+
+The ride service asks a mapping provider for distance and travel time, applies the pricing rules, and saves a **fare** with an expiry of a few minutes. Saving it means the rider pays what they were shown.
+
+### 2. Request the Ride
+
+The rider confirms. The service checks that the fare is theirs and has not expired, creates a ride with status `REQUESTED`, and starts matching. It replies immediately. The rider's app then waits for updates over a live connection.
+
+### 3. Match a Driver
+
+Drivers' apps send their position every few seconds to a **location service**. The matching service asks it for available drivers near the pickup, ranks them, and offers the ride to the best one. The offer reaches the driver over their app's open connection, with a push notification as backup.
+
+### 4. Accept and Drive
+
+If the driver accepts, the ride records them, both apps are told, and the driver gets directions. If they decline, the next candidate is asked. The ride then moves through its stages:
+
+```text
+REQUESTED -> ACCEPTED -> ARRIVED -> PICKED_UP -> COMPLETED
+
+REQUESTED                    -> NO_DRIVER   nobody accepted in time
+REQUESTED, ACCEPTED, ARRIVED -> CANCELLED   by rider or driver
+```
+
+Allow only these moves, using conditional updates. A ride cannot be completed before the rider is picked up.
+
+</Section>
+
+<Section id="dd-locations" title="Deep Dive: Tracking and Searching Locations" eyebrow="04 · Bad → Good → Great">
+
+You have two problems at once: 600,000 updates per second, and fast answers to "who is within 3 km?".
+
+### Bad: Write to the Main Database
+
+600,000 updates per second is far more than one Postgres server can take. Searching is poor too: an index on latitude matches a band around the whole planet, and one on longitude does the same the other way.
+
+### Good: Batch the Writes and Use a Spatial Index
+
+Collect updates for a few seconds, then save them together, and use PostGIS for searching. Better on both counts. But batching makes positions older, and the database is still working hard to store data nobody will want in ten seconds.
+
+### Great: Keep Locations in Memory
+
+Redis has geospatial commands. `GEOADD` stores a position, and `GEOSEARCH` finds everyone within a radius. It turns each position into a **geohash**, a number that puts nearby places close together, and keeps them in a sorted set. Each update simply replaces the last.
+
+A single Redis server handles roughly 100,000 or more simple operations per second, so spread drivers across several, **one key per city or area**.
+
+**If Redis loses its data?** Every driver reports again within seconds, and it fills up by itself. That is why memory is the right place. If you need history, for disputes or analysis, send updates to Kafka separately.
+
+**Drivers who disappear** are a problem, because entries in a geo set do not expire individually. Keep a second sorted set of when each driver was last heard from. Skip anyone silent for 30 seconds, and remove them regularly.
+
+### Send Fewer Updates
+
+The best way to handle 600,000 updates is not to receive them. The driver's app can decide how often to report:
+
+- **Parked:** every 30 seconds or so.
+- **Moving steadily on a highway:** less often, since the position is predictable.
+- **Near a pickup, or turning often:** every couple of seconds.
+- **On a ride:** often enough for the rider's map to look smooth.
+
+This costs some logic in the app, saves battery, and removes a large share of the traffic, because many drivers are parked or waiting.
+
+</Section>
+
+<Section id="dd-matching" title="Deep Dive: One Driver, One Rider" eyebrow="05 · Consistency">
+
+There are two rules, and candidates often protect only one:
+
+1. A driver should be considering only **one offer at a time**.
+2. A ride must end up with exactly **one driver**.
+
+### Rule 1: One Offer at a Time
+
+- **Bad: remember it in the server's memory.** Another matching server knows nothing about it, and a restart forgets it.
+- **Good: a status on the driver's row,** set to `OFFERED` with a conditional update. Correct, but if the server crashes, the driver stays stuck until something resets them. Storing `offered_until` with it fixes that, because an old offer then counts as finished.
+- **Great: a lock that expires.** `SET offer:driver:88 ride_512 NX PX 10000` succeeds for only one caller and disappears after 10 seconds, whatever crashes.
+
+The database version with an expiry and the Redis version are both good answers. Redis is faster; the database means one less thing to run.
+
+### Rule 2: The Final Assignment
+
+The Redis lock is not enough, because a tap on Accept can arrive after it expires. So the last word belongs to the database:
+
+```sql
+UPDATE rides
+SET driver_id = 88, status = 'ACCEPTED'
+WHERE id = 512
+  AND status = 'REQUESTED'
+  AND offered_driver_id = 88;
+```
+
+If this changes no rows, tell the driver the offer has gone.
+
+In the same transaction, set the driver to `ON_RIDE`, only if they are `AVAILABLE`. A **unique index on `driver_id` for active rides** adds a final safeguard: even a bug cannot give a driver two rides.
+
+<Callout tone="interview" title="Why not offer to several drivers at once?">
+It is faster, and the update above keeps it correct: the first to accept wins. But the others tap Accept and are told no, which annoys them. Start with one at a time. Suggest small groups if matching is too slow or many drivers decline.
+</Callout>
+
+</Section>
+
+<Section id="dd-surges" title="Deep Dive: Surges and Silent Drivers" eyebrow="06 · Reliability">
+
+### Do Not Lose Requests
+
+A stadium empties and 20,000 people request rides. If matching runs inside each web request, servers run out of capacity, and a crash loses everyone being matched on that server.
+
+Save the ride, then put it on a **durable queue**. Matching workers take from it and confirm only when the job is finished, so a crash returns the work to the queue. Add workers as the queue grows.
+
+- **Partition by region,** so a surge in Paris does not delay riders in Lyon.
+- **Do not let one hard case block the rest.** A ride in the countryside may need the full minute. With Kafka, hand the ride to a separate process rather than holding up its partition.
+- **Skip requests that are too old.** If the minute has passed, or the rider cancelled, tell them rather than searching.
+
+A queue does not create drivers. When demand exceeds supply, show an honest wait time. Raising prices to attract more drivers is the business answer.
+
+### A Driver Does Not Answer
+
+After 10 seconds, move on. But who is watching the clock, if the server holding the timer might crash?
+
+- **Good: a delayed message.** When offering, also schedule a "check ride 512" message for 10 seconds later. When it arrives, if the ride is still waiting on that driver, offer it to the next. This survives crashes. As steps are added, the logic spreads over many handlers.
+- **Great: a durable workflow.** With a tool such as Temporal, write it as a simple loop: offer, wait for an answer or 10 seconds, move to the next. The engine remembers where it was, even if the server dies in the middle.
+
+```text
+for each candidate, until 60 seconds have passed:
+    try to lock the driver; if already taken, skip
+    send the offer
+    wait for an answer, or 10 seconds
+    accepted?  assign the ride and stop
+    otherwise  release the lock and continue
+no one accepted -> tell the rider
+```
+
+Temporal is one more system to run. For this loop it earns its place. Either answer is fine if you explain it.
+
+</Section>
+
+<Section id="dd-geo-scaling" title="Deep Dive: Scaling by Region" eyebrow="07 · Geography">
+
+Rides are local. Someone in Tokyo never needs a driver in Berlin, so **split everything by geography**: location index, queue, matching workers, and ride database. Each region runs near its users, handles only its own traffic, and can fail without affecting the others.
+
+**Borders** are the difficult part. A rider near the edge may be closest to a driver on the other side. Search every area that the circle touches, and combine the results. The **pickup location** decides which region owns the ride, so that there is always one owner.
+
+**Busy areas.** Manhattan has far more drivers per square kilometer than Montana. Use smaller areas where it is dense, or give very busy cities more servers. Split by expected load, not by size on the map.
+
+**Replicas** serve ride history and receipts. Matching reads from the primary, since a stale driver status could cause a wasted offer.
+
+</Section>
+
+<Section id="final-design" title="Final Design" eyebrow="08 · Putting It Together">
+
+```text
+Rider app --> Gateway --> Ride service --> Mapping provider
+                               |
+                               +--> Ride DB (Postgres)
+                               +--> Queue, by region
+                                        |
+                                        v
+                               Matching workers (workflow)
+                                 |          |         |
+                              nearby?     lock      offer
+                                 |          |         |
+Driver app --> Location ----> Redis geo   Redis   Notification
+               service                    locks   --> driver app
+```
+
+**To summarize:** locations live in memory because they are frequent and disposable. Rides live in Postgres because they must be right. A queue and a workflow keep each request moving. Everything is split by region.
+
+<FollowUps
+  items={[
+    {
+      question: "Is the closest driver always the best choice?",
+      signal: "No: uses estimated driving time rather than straight-line distance, since a river may be in the way. Then considers collecting requests for a few seconds and matching a group together, which lowers total waiting at the cost of a short delay.",
+      redFlag: "Always picks the nearest by straight-line distance."
+    },
+    {
+      question: "How does the rider see the car moving on the map?",
+      signal: "Location updates for a driver on a ride are also published to that ride's topic, and the rider's connection receives them. The app smooths the movement between updates.",
+      redFlag: "The rider's app searches the geospatial index every second."
+    },
+    {
+      question: "The rider cancels at the same moment the driver accepts. What happens?",
+      signal: "Both are conditional updates on the same row, so one happens first. If accepting came first, the cancellation applies to an accepted ride: the driver is freed and told, and a fee may apply.",
+      redFlag: "Lets both succeed, leaving a driver on the way to a cancelled ride."
+    }
+  ]}
+/>
+
+</Section>
