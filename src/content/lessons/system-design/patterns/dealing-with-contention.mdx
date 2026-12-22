@@ -1,0 +1,315 @@
+---
+id: "system-design/patterns/dealing-with-contention"
+subtitle: "How to stay correct when many people want the same thing at once: conditional writes, locks, versions, and temporary holds, from simplest to most involved."
+readingMinutes: 15
+layout: "editorial"
+tier: 1
+sections:
+  - id: "the-race"
+    title: "The Race Condition"
+    eyebrow: "01 · What Goes Wrong"
+  - id: "conditional-writes"
+    title: "Conditional Writes: Check and Change Together"
+    eyebrow: "02 · Start Here"
+    checkpoint:
+      prompt: "Two people try to buy the last ticket at the same moment. Both run: UPDATE events SET tickets_left = tickets_left - 1 WHERE id = 7 AND tickets_left > 0. What happens?"
+      options:
+        - "Both succeed, and tickets_left becomes -1"
+        - "One changes a row; the other changes zero rows, and the application must treat that as sold out"
+        - "Both fail with a deadlock error"
+        - "The second one waits until more tickets are added"
+      correctIndex: 1
+      explanation: "The database locks the row for the first update. The second waits, then re-checks its condition against the new value, finds no tickets left, and changes zero rows. Zero rows is not an error, so the code has to check the count."
+  - id: "pessimistic-locking"
+    title: "Pessimistic Locking"
+    eyebrow: "03 · Lock First, Then Decide"
+  - id: "optimistic-concurrency"
+    title: "Optimistic Concurrency Control"
+    eyebrow: "04 · Detect the Conflict"
+  - id: "isolation-levels"
+    title: "Isolation Levels"
+    eyebrow: "05 · When the Conflict Spans Rows"
+    checkpoint:
+      prompt: "A hospital requires at least one doctor on call. Two are on call. Each opens a transaction, sees two on call, and removes only themselves. Both commit, and nobody is on call. Why did row locks from the updates not prevent this?"
+      options:
+        - "Each transaction updated a different row, so the updates never conflicted"
+        - "Row locks only apply to inserts"
+        - "The transactions were too short"
+        - "The table had no primary key"
+      correctIndex: 0
+      explanation: "This is write skew: both decisions relied on the same set of rows, but each changed a different one. Use SERIALIZABLE isolation and retry on failure, or lock something both transactions share, such as the shift row."
+  - id: "holds-and-distributed-locks"
+    title: "Holds and Distributed Locks"
+    eyebrow: "06 · Longer Than a Transaction"
+  - id: "choosing"
+    title: "Choosing, and Surviving a Hot Row"
+    eyebrow: "07 · Decision Guide"
+  - id: "in-the-interview"
+    title: "Using This in an Interview"
+    eyebrow: "08 · Delivery & Follow-Ups"
+levelExpectations:
+  mid:
+    - "Spot the race in a read-then-write flow without being prompted."
+    - "Fix a single-row race with a conditional update, and check the affected row count."
+    - "Explain the difference between optimistic and pessimistic approaches."
+  senior:
+    - "Never hold a database lock across a payment or other external call; use a hold with an expiry instead."
+    - "Prevent deadlocks with consistent lock ordering, and retry conflicts with backoff."
+    - "Recognize write skew, and choose between SERIALIZABLE and an explicit shared lock."
+  staff:
+    - "Explain why an expiring lock alone cannot guarantee correctness, and where fencing tokens or constraints come in."
+    - "Estimate the throughput limit of one hot row and redesign around it."
+    - "Keep contended data on one shard so that a distributed transaction is not needed."
+---
+
+<Section id="the-race" title="The Race Condition" eyebrow="01 · What Goes Wrong">
+
+One concert ticket is left. Alice and Bob both press Buy:
+
+```text
+Alice's request                  Bob's request
+read tickets_left   -> 1
+                                 read tickets_left   -> 1
+1 > 0, so continue
+                                 1 > 0, so continue
+write tickets_left = 0
+                                 write tickets_left = 0
+"You got it!"                    "You got it!"
+```
+
+Neither request did anything wrong on its own. The trouble is the **gap between checking and changing**: by the time Bob acts, what he checked is no longer true.
+
+Wrapping each request in a transaction does not fix this by itself, which surprises many people. At the default isolation level in PostgreSQL, both transactions can read `1` and both can commit. "All or nothing" is not the same as "one at a time".
+
+You will see the same shape in auctions, seat booking, inventory, account balances, ride matching, and any "only one person may have this" rule. The solutions all close the gap, in different ways.
+
+</Section>
+
+<Section id="conditional-writes" title="Conditional Writes: Check and Change Together" eyebrow="02 · Start Here">
+
+The simplest fix is to put the check **inside** the write, so nothing can slip between them:
+
+```sql
+UPDATE events
+SET tickets_left = tickets_left - 1
+WHERE id = 7 AND tickets_left > 0;
+```
+
+The database handles updates to one row one at a time. The second buyer's condition is checked against the new value, fails, and changes **zero rows**. Your code must look at that number: zero rows means "sold out", not success.
+
+Usually something else has to happen too, such as recording the order. Put both in one transaction, and roll back if the update changed nothing:
+
+```sql
+BEGIN;
+UPDATE events SET tickets_left = tickets_left - 1
+WHERE id = 7 AND tickets_left > 0;
+-- zero rows changed? ROLLBACK and tell the user it is sold out
+INSERT INTO orders (event_id, user_id) VALUES (7, 'alice');
+COMMIT;
+```
+
+**Unique constraints** are the other half of this idea. `UNIQUE (event_id, seat_number)` on bookings means a second booking for the same seat fails, whatever bugs exist in your code. Add one wherever the rule can be expressed that way.
+
+Most databases have an equivalent: condition expressions in DynamoDB, `SET ... NX` or a Lua script in Redis, and lightweight transactions in Cassandra, which are noticeably slower than its normal writes.
+
+Use this whenever the decision depends only on the row you are changing. It covers more cases than people expect.
+
+</Section>
+
+<Section id="pessimistic-locking" title="Pessimistic Locking" eyebrow="03 · Lock First, Then Decide">
+
+Sometimes you must read, run some logic, and then write, and the logic will not fit in a `WHERE` clause. **Pessimistic locking** assumes a conflict is likely, so it takes the lock before reading:
+
+```sql
+BEGIN;
+SELECT * FROM events WHERE id = 7 FOR UPDATE;
+-- anyone else running this same statement now waits
+-- ...check pricing rules, purchase limits, and so on...
+UPDATE events SET tickets_left = tickets_left - 1 WHERE id = 7;
+COMMIT;
+```
+
+It is easy to reason about, and it does not waste work: people wait instead of failing and retrying. The danger is in how long they wait. **Keep the locked section to a few milliseconds.** Never wait for a user or call a payment provider while holding the lock.
+
+### Deadlocks
+
+Alice transfers money to Bob while Bob transfers to Alice. Each transaction locks its own account, then waits for the other's. Neither can continue.
+
+- **Lock in a consistent order**, such as lowest account ID first. Both transactions then compete for the same first lock, and one simply waits. This prevents the problem.
+- **Handle the rest.** Databases detect deadlocks and cancel one transaction. Catch that error and retry. Also set a lock timeout, so a stuck transaction cannot hold up everyone else.
+
+If any one of several items will do, such as the next job in a queue, use `FOR UPDATE SKIP LOCKED`. Each worker skips rows that others have claimed, so nobody waits.
+
+</Section>
+
+<Section id="optimistic-concurrency" title="Optimistic Concurrency Control" eyebrow="04 · Detect the Conflict">
+
+**Optimistic** control assumes conflicts are rare. Read without locking, do your work, then write only if nothing has changed since. A version number is the usual way to tell:
+
+```sql
+-- you read the row earlier: price = 100, version = 12
+UPDATE auctions
+SET price = 110, version = version + 1
+WHERE id = 7 AND version = 12;
+-- zero rows changed? Someone got there first: read and decide again
+```
+
+Nothing is locked while you think, so it suits slow steps and even people editing a form. Over HTTP the same idea appears as `ETag` and `If-Match`.
+
+The cost is retries. When many requests fight over one row, most of them fail, retry, and fail again. Limit the attempts, and wait a random, growing time between them.
+
+### The ABA Problem
+
+You could skip the version column and compare a value you already have, such as the price. That is risky if the value can **change and then change back**. You read `A`, someone changes it to `B`, someone else changes it back to `A`, and your check passes even though things happened in between.
+
+Whether that matters depends on the data. An auction price that only rises is safe to compare. A review average that returns to 4.0 after two new reviews is not. A version number that only goes up is always safe, so prefer it.
+
+</Section>
+
+<Section id="isolation-levels" title="Isolation Levels" eyebrow="05 · When the Conflict Spans Rows">
+
+Everything so far involves one row that both sides change. Some rules depend on **several rows**: "at least one doctor on call", or "no overlapping bookings for this room". Two transactions can each read the group, each change a different row, and together break the rule. This is called **write skew**.
+
+<TradeoffTable
+  headers={["Level", "What you get in PostgreSQL", "Read-then-write races"]}
+  rows={[
+    ["Read Committed (default)", "Each statement sees the latest committed data.", "Possible. Use conditional writes or locks."],
+    ["Repeatable Read", "The whole transaction sees one snapshot.", "Two writes to the same row: the second fails with an error. Write skew is still possible."],
+    ["Serializable", "The result matches running the transactions one at a time.", "Prevented. Some transactions fail and must be retried."]
+  ]}
+/>
+
+Names are not consistent between databases. MySQL's Repeatable Read behaves differently from PostgreSQL's, so say which database you mean.
+
+**Serializable** is the simplest correct answer for multi-row rules: the database finds the conflicts for you. It adds overhead, and you must retry failed transactions. The alternative is to lock one row that everyone involved has to touch, such as the shift or the room. For overlapping bookings, PostgreSQL can also enforce the rule directly with an **exclusion constraint**.
+
+</Section>
+
+<Section id="holds-and-distributed-locks" title="Holds and Distributed Locks" eyebrow="06 · Longer Than a Transaction">
+
+Checkout takes minutes. You cannot keep a transaction open that long: it ties up a database connection and blocks everyone else. Instead, **save the hold as data**, with an expiry:
+
+```sql
+UPDATE seats
+SET status = 'HELD',
+    held_by = 'alice',
+    held_until = now() + interval '10 minutes'
+WHERE id = 42
+  AND (status = 'AVAILABLE'
+       OR (status = 'HELD' AND held_until < now()));
+```
+
+This takes a few milliseconds, survives restarts, and needs no cleanup job to be correct, because an expired hold counts as available. The user also gets a better experience: they learn the seat is gone **before** typing their card number.
+
+When payment succeeds, confirm with another conditional write: only if the seat is still `HELD` by Alice and has not expired. If that changes zero rows, the hold ran out while the payment was going through, so refund it.
+
+### Locks Outside the Database
+
+You can also keep the hold in Redis: `SET hold:seat:42 <token> NX PX 600000`. It is fast, expires by itself, and works when several services or databases are involved. **ZooKeeper** and **etcd** offer stronger guarantees and are more work to run.
+
+Any lock that expires has a weakness:
+
+```text
+Worker A takes the lock (expires in 30 s)
+Worker A freezes for 40 s
+                               the lock expires; Worker B takes it
+                               Worker B writes
+Worker A wakes, believes it still holds the lock, and writes
+```
+
+No timeout setting removes this. The storage has to reject the late write. A **fencing token** does that: each lock grant comes with a higher number, and storage refuses any write carrying a lower number than one it has already seen. In ordinary systems, a unique constraint or conditional update on the final write plays the same role.
+
+<Callout tone="tip" title="A useful rule">
+Use the lock to avoid wasted effort, and the database to guarantee correctness. Then losing the lock costs you some efficiency, not a double-booked seat.
+</Callout>
+
+</Section>
+
+<Section id="choosing" title="Choosing, and Surviving a Hot Row" eyebrow="07 · Decision Guide">
+
+<TradeoffTable
+  headers={["Situation", "Use", "Main risk"]}
+  rows={[
+    ["The check fits in one row's WHERE clause", "Conditional write", "Forgetting to check the affected row count"],
+    ["Read, decide in code, write; conflicts are common", "Pessimistic lock", "Holding it too long; deadlocks"],
+    ["Read, decide in code, write; conflicts are rare", "Version check", "Constant retries if you guessed wrong"],
+    ["The rule covers several rows", "Serializable, or lock a shared row", "Failed transactions that need retrying"],
+    ["A person needs minutes to finish", "Hold with an expiry", "Payment finishing after the hold ends"],
+    ["The resource is outside your database", "Distributed lock", "Acting after the lock has expired"]
+  ]}
+/>
+
+**Try to keep contended data in one database.** If seats and orders live together, one transaction does the job. If they are in different systems you need a saga or two-phase commit, both much more work. Shard so that things which compete are on the same shard, for example by `event_id`.
+
+### When Everyone Wants the Same Row
+
+These techniques make a row correct, not fast. Updates to it still happen one at a time.
+
+<BackOfEnvelope
+  title="The speed limit of a single row"
+  items={[
+    {
+      label: "Lock held for 5 ms",
+      formula: "1,000 ms / 5 ms",
+      result: "200 updates/s",
+      note: "More servers do not raise this. Only a shorter lock or a different design does."
+    },
+    {
+      label: "Lock held during a 2 s payment call",
+      formula: "1 / 2 s",
+      result: "0.5 updates/s",
+      note: "This is why you never call out while holding a lock."
+    },
+    {
+      label: "Flash sale demand",
+      formula: "100K buyers in the first second",
+      result: "500x over the limit",
+      note: "Compared with 200 per second. Most of these buyers should never reach the row."
+    }
+  ]}
+/>
+
+Options, in the order to consider them:
+
+1. **Change the product.** Ten separate seats are ten rows, not one counter. Let people pick, and the contention spreads out.
+2. **Split the stock.** Divide 10,000 units into 20 buckets of 500. Each buyer tries one bucket, then others if it is empty. The final few units take more searching.
+3. **Admit people gradually.** A waiting room lets through only as many as the system can serve.
+4. **Process requests one at a time through a queue** for that item. This gives a clear order and no lock fights, but buyers wait for an answer.
+
+</Section>
+
+<Section id="in-the-interview" title="Using This in an Interview" eyebrow="08 · Delivery & Follow-Ups">
+
+Raise it before you are asked: "Two people could try to book the same seat. I will hold it for ten minutes with a conditional update, so only one succeeds, and confirm with a second conditional update after payment."
+
+Where it shows up:
+
+- **Ticketmaster:** holds with expiry, plus a waiting room for popular events.
+- **Online auction:** a bid is accepted only if it beats the current highest, which is one conditional write.
+- **Uber:** offer a ride to one driver at a time, with a short hold on the driver.
+- **Flash sale:** hot stock. Split it or queue for it.
+- **Payments:** a conditional debit, plus an idempotency key so a retry does not charge twice.
+
+**When not to use it:** if only the owner edits their own data, a version check is plenty. If slight inaccuracy is fine, as with view counts, skip coordination altogether. Bringing in ZooKeeper to protect a single Postgres row suggests you are reciting patterns.
+
+<FollowUps
+  items={[
+    {
+      question: "Alice's payment succeeds one second after her hold expires, and Bob now holds the seat. What happens?",
+      signal: "The confirming update requires a valid hold by Alice, so it changes nothing, and the system refunds her automatically. Reduces the odds by making the payment window shorter than the hold, or by extending the hold once payment starts.",
+      redFlag: "Confirms the seat because payment succeeded, or assumes the timing cannot happen."
+    },
+    {
+      question: "How do you transfer money between two accounts safely?",
+      signal: "One transaction, accounts locked in a consistent order, a conditional debit so the balance cannot go negative, and an idempotency key. If the accounts are on different shards, explains the move to a saga with a pending state.",
+      redFlag: "Reads both balances, does the math in application code, and writes the results back."
+    },
+    {
+      question: "Your version checks fail 80% of the time during a sale. What now?",
+      signal: "Recognizes that conflicts are no longer rare. Switches to a conditional decrement if the logic allows, otherwise a short lock, and then reduces demand on the row by splitting or queueing.",
+      redFlag: "Raises the retry limit, which adds load when the system is already struggling."
+    }
+  ]}
+/>
+
+</Section>

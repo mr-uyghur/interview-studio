@@ -1,0 +1,240 @@
+---
+id: "system-design/patterns/realtime-updates"
+subtitle: "How to get a change from your servers to a user's screen within moments: choose the connection, find the right server, and recover when the connection drops."
+readingMinutes: 14
+layout: "editorial"
+tier: 1
+sections:
+  - id: "two-hops"
+    title: "One Problem, Two Hops"
+    eyebrow: "01 · Framing"
+  - id: "client-connection"
+    title: "Hop One: Server to Client"
+    eyebrow: "02 · Choosing a Connection"
+    checkpoint:
+      prompt: "Customers watch the status of a food order, which changes about six times in 40 minutes. A delay of a few seconds is fine. What should you choose first?"
+      options:
+        - "WebSockets with a dedicated gateway fleet"
+        - "WebRTC between the restaurant and the customer"
+        - "Polling every 5 to 10 seconds"
+        - "A UDP connection from the browser"
+      correctIndex: 2
+      explanation: "Updates are rare, short-lived, and tolerate a few seconds of delay. Polling uses the infrastructure you already have and recovers from failures by itself. If polling volume became a problem, or updates had to feel instant, server-sent events would be the next step."
+  - id: "server-side"
+    title: "Hop Two: Finding the Right Server"
+    eyebrow: "03 · Routing Updates"
+    checkpoint:
+      prompt: "In a collaborative editor, the server keeps each open document in memory and merges everyone's edits. How should connections be routed?"
+      options:
+        - "Round robin, so that load is even"
+        - "By document ID with consistent hashing, so everyone editing a document reaches the same server"
+        - "By the user's region only"
+        - "Randomly, with Redis Pub/Sub copying every keystroke to all servers"
+      correctIndex: 1
+      explanation: "One server must own the document's working state to merge edits in order. Consistent hashing sends everyone to that owner and moves few documents when servers change. Pub/Sub suits passing on finished messages, not coordinating shared state."
+  - id: "disconnects"
+    title: "Dropped Connections and Missed Messages"
+    eyebrow: "04 · Recovery"
+  - id: "fan-out-ordering"
+    title: "Huge Audiences and Message Order"
+    eyebrow: "05 · Scale"
+  - id: "in-the-interview"
+    title: "Using This in an Interview"
+    eyebrow: "06 · Delivery & Follow-Ups"
+levelExpectations:
+  mid:
+    - "Compare polling, server-sent events, and WebSockets, and start with the simplest that works."
+    - "Explain why a second server needs a way to reach a user connected to the first."
+    - "Reconnect with backoff after a dropped connection."
+  senior:
+    - "Separate the client connection from the server-side routing, and justify each."
+    - "Recover missed messages with a cursor and durable storage."
+    - "Choose between Pub/Sub and consistent hashing based on where state lives."
+  staff:
+    - "Plan deploys and failures so that millions of clients do not reconnect at once."
+    - "Handle very large audiences with layered fan-out, sampling, or pull."
+    - "Define ordering per conversation, and explain why a global order is unnecessary."
+---
+
+<Section id="two-hops" title="One Problem, Two Hops" eyebrow="01 · Framing">
+
+HTTP works by request and response: the client asks, the server answers. That fits loading a page, but not a chat message, because the recipient does not know there is anything to ask for.
+
+Split the problem in two and it becomes much easier to discuss:
+
+```text
+ Something happens  --(hop 2)-->  The server holding   --(hop 1)-->  User's
+ anywhere in your                 the user's                         screen
+ system                           connection
+```
+
+- **Hop one:** how does a server push to a client?
+- **Hop two:** how does an update reach the particular server that the client is connected to?
+
+Many candidates say "WebSockets" and stop. That answers only the first hop. With 50 servers, Alice may be connected to server 3 and Bob to server 41, and server 3 has no idea where Bob is.
+
+</Section>
+
+<Section id="client-connection" title="Hop One: Server to Client" eyebrow="02 · Choosing a Connection">
+
+<TradeoffTable
+  headers={["Option", "How it works", "Strength", "Cost"]}
+  rows={[
+    ["Polling", "The client asks every few seconds.", "Nothing new to build; recovers by itself.", "Delay up to the interval, and many empty answers."],
+    ["Long polling", "The server holds each request open until there is news.", "Near-instant, over ordinary HTTP.", "A new request per update; awkward when updates are frequent."],
+    ["Server-sent events (SSE)", "One HTTP response that stays open and keeps sending.", "Simple, and browsers reconnect automatically.", "One direction only. Over HTTP/1.1, browsers allow about 6 connections per site."],
+    ["WebSockets", "A lasting two-way connection.", "Frequent messages in both directions.", "Servers hold state: you handle routing, heartbeats, reconnects, and deploys."],
+    ["WebRTC", "Clients connect directly to each other.", "Lowest delay, and media skips your servers.", "Complex setup, and relay servers for when a direct path fails."]
+  ]}
+/>
+
+Choose with a few questions, stopping at the first yes:
+
+1. **Is a delay of several seconds fine?** Poll.
+2. **Is it audio or video between people?** WebRTC.
+3. **Does the client also send often?** WebSockets.
+4. **Otherwise,** use SSE, and send the occasional client action as a normal request.
+
+Polling deserves more respect than it gets. "I will poll every five seconds, because order status changes only a few times an hour" is a good answer. Check the volume, though:
+
+<BackOfEnvelope
+  title="What does polling cost?"
+  items={[
+    {
+      label: "2M people polling every 5 s",
+      formula: "2M / 5 s",
+      result: "400K requests/s",
+      note: "Almost all of them return nothing new."
+    },
+    {
+      label: "2M open connections at 100K per server",
+      formula: "2M / 100K",
+      result: "20 servers",
+      note: "Add spare capacity so that losing one server is not a crisis. Memory per connection is the usual limit."
+    }
+  ]}
+/>
+
+**Check what sits in between.** Some proxies hold back streamed responses until they are complete, which breaks SSE. Load balancers close idle connections after a timeout, so send a small heartbeat more often than that. A heartbeat also reveals clients that disappeared without closing the connection, such as a phone entering a tunnel.
+
+</Section>
+
+<Section id="server-side" title="Hop Two: Finding the Right Server" eyebrow="03 · Routing Updates">
+
+### Read It From the Database
+
+If clients poll, there is no second hop. Whatever changed is saved to the database, and any server can answer the next poll. This is another reason to like polling.
+
+### Publish and Subscribe
+
+Put a messaging layer between the servers. When Bob connects to server 41, that server **subscribes** to Bob's topic. Whoever has a message for Bob **publishes** to that topic and does not need to know where Bob is.
+
+```text
+Alice -> server 3 -> save message -> publish "user:bob"
+                                           |
+                                        Pub/Sub
+                                           |
+                       server 41 (subscribed) -> Bob
+```
+
+Connection servers stay lightweight, and any client can connect to any of them. This is the **default for chat, notifications, and live feeds**.
+
+Know what your tool promises. **Redis Pub/Sub does not store messages**: if a server is disconnected for a moment, whatever was published is gone. That is acceptable only when the message is **also saved elsewhere** and the client can catch up later. Kafka stores messages, but it is not designed for a separate topic per user.
+
+### Consistent Hashing
+
+Sometimes the server does more than pass messages along. A collaborative document or a multiplayer game keeps **working state in memory**, and everyone involved must reach the same server.
+
+Hash the document ID to choose the owner, and route everyone there. Consistent hashing means that adding a server moves only a small share of documents. ZooKeeper or etcd can hold the list of servers so that everyone agrees on it.
+
+The harder part is moving ownership. When servers are added or fail, affected clients must reconnect and the new owner must rebuild its state from storage. Save edits as they happen, not only when the document closes.
+
+<TradeoffTable
+  headers={["", "Pub/Sub", "Consistent hashing"]}
+  rows={[
+    ["Servers hold", "Connections only", "Connections and working state"],
+    ["Clients connect to", "Any server", "The owner of their document or room"],
+    ["Adding servers", "Easy", "Some documents move, with brief interruption"],
+    ["Best for", "Chat, notifications, feeds", "Shared documents, games"]
+  ]}
+/>
+
+</Section>
+
+<Section id="disconnects" title="Dropped Connections and Missed Messages" eyebrow="04 · Recovery">
+
+Connections drop constantly: phones change networks, laptops sleep, servers get deployed. Design for it.
+
+**The rule: save first, then push.** The push makes things fast. Storage makes them reliable. If a push is lost, the message still exists.
+
+Then let the client catch up:
+
+1. Every message in a conversation gets an increasing **sequence number**.
+2. The client remembers the last number it received.
+3. On reconnecting, it asks for "everything after 1,041".
+4. The server reads that from storage, then continues live.
+
+SSE has this built in: browsers send `Last-Event-ID` when they reconnect. With WebSockets you build it yourself.
+
+**Watch the gap between catching up and going live.** If you read history and then subscribe, a message arriving in between is lost. Subscribe first, then read history, and drop duplicates by sequence number.
+
+<Callout tone="warn" title="Do not let everyone reconnect at once">
+Restart a server with 100,000 connections and all of them return immediately, often overloading login and history lookups. Have clients wait a **random, growing delay**. During deploys, drain servers gradually. Spreading 2 million reconnects over 60 seconds is about 33,000 per second, which is why draining a few servers at a time matters.
+</Callout>
+
+</Section>
+
+<Section id="fan-out-ordering" title="Huge Audiences and Message Order" eyebrow="05 · Scale">
+
+### Millions of Recipients
+
+A celebrity goes live to 5 million viewers. Publishing to 5 million personal topics is far too slow. Use the fact that **many viewers share a server**:
+
+- **One topic per stream.** Each connection server subscribes once, however many viewers it has, then passes the message to its own viewers. With 100 servers, one comment is sent 100 times internally rather than 5 million times.
+- **Send in groups.** Collect updates for a few hundred milliseconds and send them together.
+- **Send less.** Nobody can read 1,000 comments per second. Show a sample, and let people scroll back for the rest.
+- **Let clients pull.** When everyone sees the same thing, a short-lived file on a CDN, polled every second or two, scales better than any push system. Live scores are a good fit.
+
+### Order
+
+Two messages sent moments apart can pass through different servers and arrive reversed. Ask **what actually needs an order**. It is nearly always one conversation or one document, never the whole system.
+
+So give each conversation a single place that assigns sequence numbers: one database row, one Kafka partition, or the owning server. Clients sort by that number, and can tell from a gap that something is missing. Avoid ordering by the phone's clock, since clocks disagree.
+
+</Section>
+
+<Section id="in-the-interview" title="Using This in an Interview" eyebrow="06 · Delivery & Follow-Ups">
+
+Cover both hops in a couple of sentences: "Clients keep a WebSocket to a connection server. When a message arrives, we save it, then publish it on the recipient's topic; the server holding their connection delivers it. If they are offline, they catch up from storage using their last sequence number."
+
+Where it shows up:
+
+- **WhatsApp:** WebSockets, Pub/Sub, and storage for offline devices.
+- **FB live comments:** SSE, one topic per video, and sampling for busy streams.
+- **Google Docs:** WebSockets, with consistent hashing by document.
+- **Uber:** drivers send locations; riders receive only their own driver's position.
+- **Online auction:** SSE for the current price. The bid itself is an ordinary request.
+
+**When not to use it:** if people would not notice a ten-second delay, poll. Holding millions of connections open for a dashboard that changes hourly is wasted effort.
+
+<FollowUps
+  items={[
+    {
+      question: "A user has the app open on a phone and a laptop. How do both stay in sync?",
+      signal: "Tracks delivery per device, with each device keeping its own cursor. Both devices' servers subscribe to the same user topic, and read status is saved as an event that syncs too.",
+      redFlag: "Stores one connection per user, so the second device replaces the first."
+    },
+    {
+      question: "The server crashes right after saving a message but before publishing it. Is it lost?",
+      signal: "No, because it was saved first. The recipient finds the gap when the next message arrives, on reconnect, or through an occasional check for the latest sequence number. An outbox can publish it later if that delay matters.",
+      redFlag: "Publishes first and saves later, or treats Redis Pub/Sub as reliable storage."
+    },
+    {
+      question: "How do you show who is online?",
+      signal: "Uses heartbeats that refresh a short-lived key, accepts being slightly out of date, and sends presence only to people looking at that contact.",
+      redFlag: "Writes to the main database on every heartbeat, or announces each change to all of a user's contacts."
+    }
+  ]}
+/>
+
+</Section>

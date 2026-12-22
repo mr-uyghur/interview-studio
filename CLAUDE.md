@@ -62,9 +62,9 @@ Largest files, worth grepping instead of reading whole: `curriculum.json` (~10k 
 
 - **Module id** is `<track>/<section>/<slug>`, e.g. `code/two-pointers/3-sum`. The same string keys the MDX path, the
   frontmatter `id`, the coding spec, playbook references and DB rows. Renaming one orphans saved user data.
-- **Status**: 269 modules in 7 tracks. 26 are `live` (have an MDX file): all 8 `code/two-pointers`, all 8
-  `system-design/in-a-hurry`, all 9 `system-design/core-concepts`, and `problem-breakdowns/ticketmaster`. The rest are
-  `indexed` and render `PlannedModuleView` from their outline.
+- **Status**: 269 modules in 7 tracks. 33 are `live` (have an MDX file): all 8 `code/two-pointers`, all 8
+  `system-design/in-a-hurry`, all 9 `system-design/core-concepts`, all 7 `system-design/patterns`, and
+  `system-design/problem-breakdowns/ticketmaster`. The rest are `indexed` and render `PlannedModuleView` from their outline.
 - **Guide / lens**: 23 playbooks across 7 companies, with slugs like `google/l4`. The active one is a user preference;
   it sets the default level bar and highlights modules. A module's `companyTags` are derived from the playbooks'
   `curatedModules`; do not author them.

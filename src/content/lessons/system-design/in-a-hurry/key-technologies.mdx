@@ -1,7 +1,7 @@
 ---
 id: "system-design/in-a-hurry/key-technologies"
 subtitle: "A practical five-bucket taxonomy of production infrastructure—how Postgres, DynamoDB, Redis, Kafka, SQS, Elasticsearch, and S3 behave under load and when to reach for each."
-readingMinutes: 8
+readingMinutes: 11
 layout: "editorial"
 tier: 1
 sections:
@@ -18,7 +18,7 @@ sections:
       correctIndex: 1
       explanation: "At 2,500 QPS with strict relational integrity and multi-row ACID transactions, PostgreSQL is an ideal fit. Cassandra sacrifices joins and multi-row ACID for massive distributed write scale you do not need here."
   - id: "bucket-2-caches-and-coordination"
-    title: "In-Memory Caches and Distributed Coordination"
+    title: "In-Memory Caches, Distributed Locks, and Coordination"
     eyebrow: "02 · Memory & State"
   - id: "bucket-3-logs-and-queues"
     title: "Append-Only Event Logs vs. Managed Work Queues"
@@ -36,7 +36,7 @@ sections:
       correctIndex: 2
       explanation: "Search engines optimize inverted-index retrieval, not transactional durability. Keep authoritative writes in Postgres or DynamoDB and project changes into Elasticsearch asynchronously."
   - id: "bucket-5-blobs-and-edge"
-    title: "Object Storage, CDNs, and API Gateways"
+    title: "Object Storage, CDNs, API Gateways, and Load Balancers"
     eyebrow: "05 · Edge & Media"
 levelExpectations:
   mid:
@@ -68,7 +68,7 @@ In Postgres, remember **connection pooling (`PgBouncer`)**: each raw Postgres ba
 
 </Section>
 
-<Section id="bucket-2-caches-and-coordination" title="In-Memory Caches and Distributed Coordination" eyebrow="02 · Memory & State">
+<Section id="bucket-2-caches-and-coordination" title="In-Memory Caches, Distributed Locks, and Coordination" eyebrow="02 · Memory & State">
 
 **Redis** and **Memcached** both hold hot state in RAM for sub-millisecond reads, but they solve different problems:
 - **Memcached** is multi-threaded, dead-simple key-value string caching with minimal memory overhead—great for pure look-aside HTML/object caching.
@@ -77,6 +77,19 @@ In Postgres, remember **connection pooling (`PgBouncer`)**: each raw Postgres ba
 Keep in mind that classic Redis executes commands on a **single-threaded event loop** (~100K+ ops/sec per shard). Never run `O(N)` blocking commands (`KEYS *`, huge `LRANGE` scans) on a production shard, and partition large datasets with Redis Cluster (16,384 hash slots). For **cache eviction**, pair TTLs with `allkeys-lru` or `allkeys-lfu`, and accept that Redis is ephemeral unless configured with AOF `appendfsync always` (which sacrifices RAM-speed writes).
 
 For **hard coordination metadata**—leader election, distributed configuration, service discovery, and shard maps—use a Raft/Paxos consensus store like **`etcd` or ZooKeeper**, not Redis. Consensus stores write tiny metadata (`KB`, not `TB`) synchronously across a `3–5` node quorum so split-brain cannot grant two active leaders simultaneously.
+
+### Distributed Locks
+
+A database row lock protects work inside one database transaction. When the thing you are protecting spans several services, or lasts longer than a transaction should, you need a **distributed lock**: a shared record saying "this resource is taken until 10:05".
+
+The common Redis version is one atomic command, `SET lock:seat:42 <random-token> NX PX 30000`, which means "create this key only if nobody holds it, and delete it after 30 seconds". Two details matter:
+
+- **Always set an expiry.** Otherwise a crashed holder blocks everyone forever.
+- **Release only your own lock.** Compare the random token and delete in one Lua script. If your lock already expired, a plain `DEL` would remove the next holder's lock.
+
+Expiry has a cost: a holder that pauses for too long can wake up and keep working after its lock has passed to someone else. So treat a Redis lock as a way to **avoid duplicate work**, and keep the final guarantee in the database, with a unique constraint or a conditional update. If the lock itself must be correct, take it from ZooKeeper or etcd and pass an increasing **fencing token** that the storage layer checks, so it can reject a stale holder.
+
+Typical uses are holding a ticket during checkout, assigning one driver to one ride, and making sure a scheduled job runs on a single node.
 
 </Section>
 
@@ -112,13 +125,18 @@ If you only need basic full-text search or modest vector similarity (`< 5–10M`
 
 </Section>
 
-<Section id="bucket-5-blobs-and-edge" title="Object Storage, CDNs, and API Gateways" eyebrow="05 · Edge & Media">
+<Section id="bucket-5-blobs-and-edge" title="Object Storage, CDNs, API Gateways, and Load Balancers" eyebrow="05 · Edge & Media">
 
 Never route multi-megabyte images, videos, or documents through your application fleet. Let **Object Storage (S3 / GCS)** and **CDNs (CloudFront / Cloudflare)** absorb binary I/O:
 
 1. **Direct Presigned Uploads:** Client requests upload permission from your API service; the service authorizes the user, creates a `PENDING` metadata row in SQL, and returns a short-lived **presigned `PUT` URL** (or multipart upload session). The client streams bytes directly to S3, which fires an `ObjectCreated` event (or client completion ping) to trigger async validation and transcoding.
 2. **CDN Edge Offload:** Static and immutable media assets (content-addressed or versioned keys like `img/v3/<sha256>.webp`) receive `Cache-Control: public, max-age=31536000, immutable` so edge PoPs serve 95%+ of traffic near the user (`10–30 ms` RTT) without touching origin. For private blobs, issue short-lived **signed CDN URLs or cookies**.
 3. **API Gateway:** Centralize TLS termination, JWT verification, schema validation, and token-bucket rate limiting at the edge gateway so downstream microservices stay focused on domain logic.
+4. **Load Balancer:** Spreads requests across identical servers and stops sending traffic to unhealthy ones, which is what makes a stateless service horizontally scalable. Use an **L7** balancer (ALB, NGINX, Envoy) for ordinary HTTP, where routing by path or header is useful. Use an **L4** balancer (NLB) for very high connection counts or non-HTTP protocols. WebSockets work through either one.
+
+<Callout tone="interview" title="Gateway or load balancer?">
+A **load balancer** picks which copy of a service handles a request. An **API gateway** picks which service handles it, and applies shared rules such as authentication and rate limits. Most designs have both, and many products combine them. Draw one at the entrance, say that every service behind it runs as several balanced instances, and move on. Drawing a balancer in front of every box adds clutter, not information. Run the balancer itself redundantly across zones, or it becomes the single point of failure.
+</Callout>
 
 <FollowUps
   title="Technology Selection Questions to Expect"

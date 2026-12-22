@@ -1,7 +1,7 @@
 ---
 id: "system-design/core-concepts/networking-essentials"
 subtitle: "From DNS resolution and TLS handshakes to L4 vs L7 load balancing, HTTP/2 multiplexing, and real-time push protocols."
-readingMinutes: 13
+readingMinutes: 16
 layout: "editorial"
 tier: 1
 sections:
@@ -24,7 +24,7 @@ sections:
     title: "HTTP/1.1, HTTP/2, HTTP/3 (QUIC), and gRPC"
     eyebrow: "03 · Transport Protocols"
   - id: "realtime-push"
-    title: "Real-Time Communication: Polling, SSE, and WebSockets"
+    title: "Real-Time Communication: Polling, SSE, WebSockets, and WebRTC"
     eyebrow: "04 · Server-to-Client Delivery"
     checkpoint:
       prompt: "You are designing a live stock-ticker dashboard and a ChatGPT-style token streaming UI. Clients only receive server updates and send occasional REST requests. Which push transport is simplest and most firewall-friendly?"
@@ -36,7 +36,7 @@ sections:
       correctIndex: 1
       explanation: "SSE runs over plain HTTP/1.1 or HTTP/2, supports automatic browser reconnection with Last-Event-ID, passes cleanly through corporate proxies, and avoids WebSocket's bidirectional state overhead when traffic is strictly server-to-client."
   - id: "edge-reliability"
-    title: "CDNs, Anycast, Timeouts, and Backpressure"
+    title: "CDNs, Anycast, Timeouts, Circuit Breakers, and Backpressure"
     eyebrow: "05 · Production Network Hygiene"
 levelExpectations:
   mid:
@@ -91,6 +91,17 @@ In production, large platforms stack both: an **L4 Anycast tier** (e.g., Maglev,
 - **Power of Two Choices (P2C):** Picks two backends at random and routes to the one with fewer active requests/lower load. Matches Least Connections without requiring global synchronized queue counters across distributed L7 proxies.
 - **Consistent Hashing / Ring Hash:** Hashes a `user_id` or `guild_id` so requests hit the same stateful worker or local L1 cache. Use only when affinity buys a real cache or state win.
 
+### Client-Side Load Balancing: Skipping the Middle Hop
+
+A dedicated load balancer is not the only option. In **client-side load balancing**, the caller fetches the list of healthy backends from a service registry (Consul, etcd, or Kubernetes endpoints), keeps it refreshed, and picks a backend itself for every request.
+
+- **What you gain:** one less network hop, no shared proxy to size or fail over, and per-request balancing for protocols such as gRPC that reuse a single long-lived connection.
+- **What you give up:** every client needs the balancing logic, and its backend list can be stale for a few seconds after an instance dies. Clients must retry on another backend when a connection fails.
+
+It suits **internal traffic between services you control**. gRPC supports it natively, and Redis Cluster clients do something similar by mapping each key to the node that owns its slot. For browsers and mobile apps, keep a dedicated load balancer: you cannot trust or quickly update those clients. DNS returning several IPs is a coarse form of the same idea, limited by how long resolvers cache the answer.
+
+A **service mesh** sits in between: a sidecar proxy beside each service does the balancing, so application code stays simple while traffic still avoids a central bottleneck.
+
 </Section>
 
 <Section id="http-evolution" title="HTTP/1.1, HTTP/2, HTTP/3 (QUIC), and gRPC" eyebrow="03 · Transport Protocols">
@@ -104,7 +115,7 @@ Understanding protocol evolution prevents subtle performance bugs when choosing 
 
 </Section>
 
-<Section id="realtime-push" title="Real-Time Communication: Polling, SSE, and WebSockets" eyebrow="04 · Server-to-Client Delivery">
+<Section id="realtime-push" title="Real-Time Communication: Polling, SSE, WebSockets, and WebRTC" eyebrow="04 · Server-to-Client Delivery">
 
 Interviews routinely ask how updates reach the user without refreshing the page. Pick the lightest mechanism that satisfies the directionality and latency SLA:
 
@@ -114,7 +125,8 @@ Interviews routinely ask how updates reach the user without refreshing the page.
     ["Short Polling", "Client pulls every N sec", "Standard HTTP; wastes 90%+ requests returning 304/empty.", "Rarely at scale; acceptable only for low-QPS admin dashboards."],
     ["Long Polling", "Client holds GET open until event or timeout", "HTTP; avoids empty responses, but reconnect overhead spikes on bursts.", "Legacy fallback when SSE/WebSockets are blocked."],
     ["Server-Sent Events (SSE)", "Unidirectional (Server -> Client)", "Plain HTTP/1.1 or HTTP/2; auto-reconnect + EventSource API.", "LLM token streaming, live ticket availability diffs, notifications, sports scores."],
-    ["WebSockets", "Full-duplex Bidirectional", "HTTP Upgrade -> persistent stateful TCP frame pipe; requires sticky routing.", "Multiplayer collaboration (Figma), chat, live trading, gaming."]
+    ["WebSockets", "Full-duplex Bidirectional", "HTTP Upgrade -> persistent stateful TCP frame pipe; requires sticky routing.", "Multiplayer collaboration (Figma), chat, live trading, gaming."],
+    ["WebRTC", "Peer-to-peer, bidirectional", "Usually UDP; needs a signaling server to connect peers, plus STUN/TURN to get through NATs.", "Audio/video calls, screen sharing, low-latency peer data."]
   ]}
 />
 
@@ -122,16 +134,31 @@ Interviews routinely ask how updates reach the user without refreshing the page.
 Candidates routinely jump straight to WebSockets for notifications or live feeds. Pointing out that SSE uses standard HTTP, multiplexes cleanly over HTTP/2, requires no custom heartbeat framing, and scales cleanly behind ordinary L7 proxies is an immediate Senior-level signal.
 </Callout>
 
+### WebRTC: When Peers Should Talk Directly
+
+WebRTC lets two browsers exchange media or data without sending every byte through your servers. It normally runs over **UDP**, because in a live call a late packet is useless: skipping it is better than pausing everything behind it to wait for a retransmission.
+
+Setting up the connection still needs servers:
+
+1. **Signaling server:** peers swap connection details through a channel you build, commonly a WebSocket.
+2. **STUN server:** tells each peer the public address its NAT has given it, so the other side has somewhere to send packets.
+3. **TURN server:** relays the traffic when a direct path is impossible, for example behind strict corporate firewalls. TURN carries the full media bandwidth, so budget for it.
+
+A pure peer-to-peer mesh breaks down quickly for group calls: with `N` people, each one uploads `N - 1` copies of their video. Beyond a handful of participants, send each stream once to a **Selective Forwarding Unit (SFU)**, a server that forwards it to everyone else.
+
+Bring up WebRTC for calls and conferencing. For chat, notifications, or shared documents, SSE or WebSockets are simpler and give the server a copy of every message.
+
 </Section>
 
-<Section id="edge-reliability" title="CDNs, Anycast, Timeouts, and Backpressure" eyebrow="05 · Production Network Hygiene">
+<Section id="edge-reliability" title="CDNs, Anycast, Timeouts, Circuit Breakers, and Backpressure" eyebrow="05 · Production Network Hygiene">
 
 Two concepts tie networking directly to system resilience:
 
 1. **Pull vs. Push CDNs:** A **Pull CDN** caches objects on demand when the first user in a region misses (`Cache-Control: max-age=...`), ideal for dynamic user uploads, avatars, and immutable static bundles (`app.8f2a1.js`). A **Push CDN** pre-populates edge storage proactively via API, worth the extra sync complexity only for huge scheduled events (software OS updates, global premieres) where first-byte latency on cold hits matters.
 2. **Anycast BGP Routing:** Instead of pinning one IP per datacenter, **Anycast** announces the exact same IP prefix from dozens of global edge PoPs simultaneously. Internet BGP routers automatically steer each user's packets to the topologically closest PoP—delivering instant DDoS absorption and seamless regional failover without waiting for slow client DNS TTL expiry.
 3. **Timeouts, Retries, and Jitter:** Every network call *must* set explicit connect and read timeouts—an un-timed socket leak exhausts thread/connection pools during brownouts. When retrying transient `5xx` or timeout errors, pair **exponential backoff** with **full jitter** (`sleep = random(0, min(cap, base * 2^attempt))`) so 10,000 disconnected clients do not synchronize into a thundering herd at `t = 2s, 4s, 8s`. Combine retries with **retry budgets** (e.g., max 10% extra traffic) to avoid retry storms amplifying an outage into a full collapse.
-4. **Connection Pooling & Backpressure:** Opening a fresh TLS+TCP socket per microservice RPC adds `2–3 ms` even inside the same region and exhausts ephemeral ports under load. Keep persistent HTTP/2 or mTLS pools warm via sidecars (Envoy) or database poolers (PgBouncer), and shed excess load early with `503 Service Unavailable` + `Retry-After` before worker queues spiral past SLA deadlines.
+4. **Circuit Breakers:** Retries help with brief glitches, but they make a struggling dependency worse. A circuit breaker tracks recent failures per dependency and moves between three states. **Closed:** calls flow normally. **Open:** once failures or slow calls cross a threshold (say, 50% over 10 seconds), calls fail immediately without touching the network, which frees your threads and gives the dependency room to recover. **Half-open:** after a cool-down, a few trial calls go through; success closes the circuit, failure reopens it. Decide what the user sees while it is open: cached data, a reduced page, or a clear error. Falling back to stale recommendations is fine; inventing a payment result is not.
+5. **Connection Pooling & Backpressure:** Opening a fresh TLS+TCP socket per microservice RPC adds `2–3 ms` even inside the same region and exhausts ephemeral ports under load. Keep persistent HTTP/2 or mTLS pools warm via sidecars (Envoy) or database poolers (PgBouncer), and shed excess load early with `503 Service Unavailable` + `Retry-After` before worker queues spiral past SLA deadlines.
 
 <BackOfEnvelope
   title="Edge Termination & Persistent Socket Sizing"
@@ -168,6 +195,11 @@ Two concepts tie networking directly to system resilience:
       question: "Why would you NOT put a gRPC microservice API directly behind an L4 load balancer without client-side or L7 balancing?",
       signal: "Explains that gRPC multiplexes all RPCs over one long-lived HTTP/2 TCP connection; an L4 LB pins that entire TCP connection to a single backend pod, breaking load distribution across autoscaled pods unless L7 (Envoy) or client-side balancing is used.",
       redFlag: "Assumes L4 balances every individual gRPC call across all backend pods automatically."
+    },
+    {
+      question: "The recommendations service slows from 50 ms to 10 s, and soon your whole product page is down. What happened, and how do you contain it?",
+      signal: "Explains that calls waiting on the slow service tied up every request thread. Adds a tight timeout, a circuit breaker, and a separate connection pool per dependency (a bulkhead), then serves the page without recommendations.",
+      redFlag: "Adds more retries, or only scales out the product page servers, which soon fill up with waiting calls too."
     }
   ]}
 />

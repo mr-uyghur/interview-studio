@@ -1,7 +1,7 @@
 ---
 id: "system-design/core-concepts/api-design"
 subtitle: "Designing evolvable, idempotent, and abuse-resistant contracts across REST, GraphQL, gRPC, pagination, and rate limiting."
-readingMinutes: 12
+readingMinutes: 15
 layout: "editorial"
 tier: 1
 sections:
@@ -35,9 +35,21 @@ sections:
         - "Set a 1-second TTL in Nginx cache"
       correctIndex: 1
       explanation: "An Idempotency-Key (UUIDv4 generated per user checkout attempt) lets the server persist the key alongside the transaction status inside an atomic DB transaction. Replays with the same key return the stored result instead of executing a second charge."
+  - id: "authentication-authorization"
+    title: "Authentication, Authorization, and Access Control"
+    eyebrow: "05 · Who Can Do What"
+    checkpoint:
+      prompt: "GET /invoices/{id} checks that the caller has a valid, unexpired JWT, then returns the invoice. A customer changes the id in the URL and sees another company's invoice. What is missing?"
+      options:
+        - "A longer signing key for the JWT"
+        - "HTTPS on the invoice endpoint"
+        - "An authorization check that this invoice belongs to the caller's tenant"
+        - "A shorter token expiry"
+      correctIndex: 2
+      explanation: "The token proved who the caller is, not what they may read. Every lookup by id also needs an ownership check, ideally built into the query itself: WHERE id = $1 AND tenant_id = $2. Random UUIDs make ids harder to guess, but they do not replace the check."
   - id: "interview-checklist"
     title: "Structuring the API Section in 5 Minutes"
-    eyebrow: "05 · Practical Delivery"
+    eyebrow: "06 · Practical Delivery"
 levelExpectations:
   mid:
     - "Define clear noun-oriented REST endpoints with accurate HTTP verbs, status codes (200/201/400/401/403/404/409/429), and request/response bodies."
@@ -147,7 +159,42 @@ Public and internal APIs need guardrails against both malicious abuse and buggy 
 
 </Section>
 
-<Section id="interview-checklist" title="Structuring the API Section in 5 Minutes" eyebrow="05 · Practical Delivery">
+<Section id="authentication-authorization" title="Authentication, Authorization, and Access Control" eyebrow="05 · Who Can Do What">
+
+Two separate questions guard every endpoint. **Authentication** asks who is calling. **Authorization** asks whether that caller may do this particular thing to this particular resource. Fail the first and you return `401`; fail the second and you return `403` (or `404`, if even confirming that the resource exists would leak something).
+
+### Proving Identity
+
+<TradeoffTable
+  headers={["Method", "How it works", "Strength", "Weakness", "Use it for"]}
+  rows={[
+    ["Session cookie", "A random ID in a cookie; the server looks up the session in Redis or a database.", "Can be revoked instantly.", "A lookup on every request; cookies need CSRF protection.", "Web apps you host."],
+    ["JWT access token", "A signed token carrying claims such as user, tenant, and expiry; any service can verify it locally.", "No shared lookup, so it suits many services.", "Stays valid until it expires, even after logout or a role change.", "Mobile apps and service-heavy backends."],
+    ["API key", "A long random secret sent with each request; the server stores only its hash.", "Simple for developers and scripts.", "Long-lived, and identifies an application rather than a person.", "Server-to-server and public developer APIs."],
+    ["OAuth 2.0", "The user grants a third-party app limited scopes without sharing a password.", "Narrow, revocable delegation.", "More moving parts.", "Letting other products act for your users."]
+  ]}
+/>
+
+The usual answer to the JWT revocation problem is to pair a **short-lived access token** (5-15 minutes) with a **refresh token** stored on the server. Revoking the refresh token stops new access tokens, so the exposure is limited to the minutes left on the current one. A JWT is signed, not encrypted: anyone holding it can read its claims, so keep secrets out.
+
+### Deciding What They Can Do
+
+- **Role-based access control (RBAC):** users get roles, and roles carry permissions (`viewer`, `editor`, `admin`). It is easy to explain and audit, and it is the right default.
+- **Ownership checks:** roles alone are not enough. An `editor` can edit documents, but only those in their own workspace. Scope the query itself: `WHERE id = $1 AND tenant_id = $2`.
+- **Attribute-based (ABAC):** rules over attributes, such as "managers can approve expenses under $5,000 in their own region". More flexible, and harder to reason about.
+- **Relationship-based (ReBAC):** access follows links between objects, such as "anyone who can view the folder can view its files". This fits Google Docs-style sharing, and is the model behind Google's Zanzibar.
+
+### Where to Check
+
+Verify the token once at the **API gateway**, then pass the identity to services over a trusted channel. Keep the resource-level check **inside the service that owns the data**, because only that service knows who owns invoice 812. Services should not accept identity headers from callers that bypassed the gateway; mutual TLS between services enforces that.
+
+<Callout tone="interview" title="One sentence is usually enough">
+"The gateway validates the JWT, the user ID comes from the token rather than the request body, and each service checks ownership in its query." Say that, then move on unless the interviewer wants more or the product is about sharing and permissions.
+</Callout>
+
+</Section>
+
+<Section id="interview-checklist" title="Structuring the API Section in 5 Minutes" eyebrow="06 · Practical Delivery">
 
 In a 45-minute system design interview, your API design block should take **3 to 5 minutes**—just enough to nail the contract without bogging down in boilerplate CRUD fields:
 

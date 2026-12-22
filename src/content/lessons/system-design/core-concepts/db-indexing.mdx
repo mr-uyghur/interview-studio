@@ -1,7 +1,7 @@
 ---
 id: "system-design/core-concepts/db-indexing"
 subtitle: "How B-Trees, LSM-Trees, composite index column order, covering indexes, and inverted/GIN structures trade read speed for write amplification."
-readingMinutes: 14
+readingMinutes: 17
 layout: "editorial"
 tier: 1
 sections:
@@ -9,7 +9,7 @@ sections:
     title: "The Core Bargain: Faster Reads vs. Write Amplification"
     eyebrow: "01 · Cost Model"
   - id: "btree-vs-lsm"
-    title: "B-Trees vs. LSM-Trees Under the Hood"
+    title: "B-Trees, LSM-Trees, and Hash Indexes Under the Hood"
     eyebrow: "02 · Storage Engines"
     checkpoint:
       prompt: "You run an IoT telemetry ingestion pipeline writing 250,000 time-ordered sensor events per second into disk-backed storage, with occasional lookups by (device_id, timestamp). Why do LSM-tree engines (RocksDB, Cassandra, Pebble) typically sustain much higher write throughput than B-tree engines on this workload?"
@@ -33,7 +33,7 @@ sections:
       correctIndex: 2
       explanation: "A composite B-tree sorts primarily by tenant_id, then status, then created_at. Skipping the leftmost column (tenant_id) leaves matching status values scattered across every tenant subtree, preventing a contiguous range seek."
   - id: "specialized-indexes"
-    title: "Full-Text (GIN), Spatial (R-Tree/Geohash), and Vector Indexes"
+    title: "Full-Text (GIN), Spatial (Geohash/Quadtree/R-Tree), and Vector Indexes"
     eyebrow: "04 · Beyond Scalar Lookups"
   - id: "index-traps"
     title: "Production Indexing Traps & Follow-Ups"
@@ -65,7 +65,7 @@ An index on a low-cardinality column like `boolean is_active` (50% true, 50% fal
 
 </Section>
 
-<Section id="btree-vs-lsm" title="B-Trees vs. LSM-Trees Under the Hood" eyebrow="02 · Storage Engines">
+<Section id="btree-vs-lsm" title="B-Trees, LSM-Trees, and Hash Indexes Under the Hood" eyebrow="02 · Storage Engines">
 
 Virtually every production disk-backed database relies on one of two foundational index architectures: **B-Trees** (PostgreSQL, MySQL InnoDB, SQLite) or **Log-Structured Merge-Trees (LSM-Trees)** (RocksDB, Cassandra, ScyllaDB, Pebble).
 
@@ -85,6 +85,14 @@ Database engineers evaluate every index using the **RUM Conjecture**: you can op
     ["Best Fit", "OLTP apps with mixed reads/writes, transactions, and predictable p99 reads.", "Write-heavy ingestion: telemetry, logs, messaging, time-series, high-churn KV."]
   ]}
 />
+
+### Hash Indexes: Exact Matches Only
+
+A **hash index** runs the key through a hash function and jumps straight to the bucket holding the row's location. Lookups take constant time on average, however large the table grows.
+
+The catch is that hashing destroys order. `user_41` and `user_42` land in unrelated buckets, so a hash index cannot serve range filters, `ORDER BY`, prefix matches, or the leading column of a composite key. A B-tree does all of those, and with its upper levels cached in memory its exact-match lookups are nearly as fast.
+
+That is why relational databases default to B-trees and hash indexes are a niche choice there. The idea matters far more **in memory**: Redis and Memcached are hash tables at heart, and databases build temporary hash tables to run hash joins. In an interview, choose a B-tree unless the workload is purely key-value.
 
 </Section>
 
@@ -125,13 +133,28 @@ In both engines, if every column in your `SELECT` list already lives inside the 
 
 </Section>
 
-<Section id="specialized-indexes" title="Full-Text (GIN), Spatial (R-Tree/Geohash), and Vector Indexes" eyebrow="04 · Beyond Scalar Lookups">
+<Section id="specialized-indexes" title="Full-Text (GIN), Spatial (Geohash/Quadtree/R-Tree), and Vector Indexes" eyebrow="04 · Beyond Scalar Lookups">
 
 B-trees answer `<`, `=`, `>`, and prefix `LIKE 'abc%'` queries cleanly because strings and numbers form a 1D total order. Three common workloads break 1D ordering and demand specialized indexes:
 
 - **Full-Text & JSONB Queries (`GIN` Inverted Index):** Leading-wildcard searches (`LIKE '%taylor%'`) or JSON array containment (`tags @> '["rock"]'`) cannot use a B-tree prefix seek and collapse into full table scans. A **GIN (Generalized Inverted Index)** maps each normalized token or trigram (`pg_trgm`) directly to a sorted posting list of matching row IDs. For fuzzy typo-tolerant ranking across millions of documents, offload via CDC to **Elasticsearch**.
-- **Geospatial Proximity (Geohash / R-Tree / S2 / H3):** Indexing `(lat, lon)` in a standard composite B-tree only restricts latitude efficiently while scanning huge longitude bands. Encode 2D coordinates into a 1D space-filling curve (**Geohash**, Google **S2**, Uber **H3** hexagons) or use a spatial **R-Tree / GiST** index (`PostGIS`) to prune bounding boxes in logarithmic time.
+- **Geospatial Proximity (Geohash / R-Tree / S2 / H3):** Indexing `(lat, lon)` in a standard composite B-tree only restricts latitude efficiently while scanning huge longitude bands. Encode 2D coordinates into a 1D space-filling curve (**Geohash**, Google **S2**, Uber **H3** hexagons) or use a spatial **R-Tree / GiST** index (`PostGIS`) to prune bounding boxes in logarithmic time. The options are compared below.
 - **Semantic Vector Search (`HNSW` / `IVF`):** High-dimensional embeddings (768–1536 floats) suffer the curse of dimensionality in trees. **HNSW (Hierarchical Navigable Small World)** builds multi-layer proximity graphs for sub-10ms approximate nearest neighbor (ANN) recall.
+
+### Choosing a Geospatial Index
+
+<TradeoffTable
+  headers={["Approach", "How it divides space", "Strength", "Watch out for"]}
+  rows={[
+    ["Geohash", "A fixed grid. Each extra character narrows the cell, so nearby points usually share a prefix.", "It is just a string: an ordinary B-tree or a Redis sorted set can index it.", "Two points on either side of a cell edge can have very different hashes, so always search the 8 neighboring cells too."],
+    ["Quadtree", "Splits a square into four whenever it holds too many points, and repeats.", "Adapts to density: small cells in Manhattan, huge ones over the ocean.", "Usually an in-memory tree you build and maintain yourself; frequent movement means constant splitting and merging."],
+    ["R-tree", "Groups nearby objects into nested bounding rectangles, which may overlap.", "Handles shapes such as delivery zones and roads, not only points. PostGIS uses this approach through GiST.", "Overlapping rectangles mean a search may follow several branches; heavy updates are costly."]
+  ]}
+/>
+
+All three only narrow the candidates. A grid cell or rectangle is not a circle, so finish by computing the **exact distance** for each candidate and dropping those outside the radius.
+
+For interviews: use **PostGIS** when the data already lives in Postgres and changes slowly, such as restaurants. Use **geohashes in Redis** when locations change every few seconds, such as drivers. Mention a **quadtree** when density varies wildly and you can explain who maintains the tree.
 
 </Section>
 

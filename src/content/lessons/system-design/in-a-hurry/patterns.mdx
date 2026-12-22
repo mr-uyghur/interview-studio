@@ -1,7 +1,7 @@
 ---
 id: "system-design/in-a-hurry/patterns"
-subtitle: "Seven reusable architectural patterns that bridge the gap from a naive HLD to production scale: read caching, write buffering, contention locks, realtime push, large blobs, async jobs, and durable workflows."
-readingMinutes: 9
+subtitle: "Eight reusable architectural patterns that bridge the gap from a naive HLD to production scale: read caching, write buffering, contention locks, realtime push, large blobs, async jobs, durable workflows, and proximity search."
+readingMinutes: 11
 layout: "editorial"
 tier: 1
 sections:
@@ -41,6 +41,18 @@ sections:
         - "No bug occurs because PostgreSQL automatically rolls back Kafka messages."
       correctIndex: 0
       explanation: "There is no cheap atomic commit across Postgres and Kafka. Writing the domain row and an outbox row in the same local database transaction, then tailing/polling the outbox to publish with idempotency, eliminates lost or phantom events."
+  - id: "proximity-search"
+    title: "Proximity Search: Finding What Is Nearby"
+    eyebrow: "07 · Location"
+    checkpoint:
+      prompt: "A ride-hailing app has 500,000 active drivers, each sending a location every 5 seconds, and riders search for drivers within 2 km. What is the best home for current driver locations?"
+      options:
+        - "A PostgreSQL table with separate B-tree indexes on latitude and longitude"
+        - "An in-memory geospatial index such as Redis GEO, partitioned by city"
+        - "An S3 bucket with one object per driver"
+        - "A Kafka topic that is scanned for each rider search"
+      correctIndex: 1
+      explanation: "500,000 drivers / 5 s is 100,000 updates per second of data that is worthless a few seconds later. An in-memory index absorbs that and answers radius searches quickly. Partitioning by city spreads the load, because riders only search locally. Two separate B-trees each match a whole band of the globe."
 levelExpectations:
   mid:
     - "Applies cache-aside, read replicas, presigned blob uploads, and async worker queues accurately."
@@ -150,5 +162,20 @@ Distributed business workflows—charging a card, reserving inventory, issuing a
     }
   ]}
 />
+
+</Section>
+
+<Section id="proximity-search" title="Proximity Search: Finding What Is Nearby" eyebrow="07 · Location">
+
+Restaurants near me, the closest driver, available couriers: all ask for points within a radius. Ordinary indexes on latitude and longitude do poorly here, because each one matches a band stretching around the globe. A **geospatial index** fixes that by grouping nearby points together.
+
+Let **how often locations change** drive the choice:
+
+- **Rarely (restaurants, shops):** PostGIS in your existing Postgres, or Elasticsearch if users also search by text and filters.
+- **Constantly (drivers, couriers):** Redis geospatial commands (`GEOADD`, `GEOSEARCH`), which store geohashes in a sorted set. Keep only the latest position. Members of the set do not expire individually, so also record when each driver was last seen and remove the silent ones.
+
+The search itself has two steps: use the index to collect candidates from the matching cells **and their neighbors**, then compute exact distances and sort. Partition by region, since almost every search is local, and expect dense cities to need smaller cells or more shards than rural areas.
+
+Do not add any of this too early. With a few thousand locations, scanning them all in memory is fast enough, and saying so shows judgment.
 
 </Section>

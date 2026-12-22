@@ -1,0 +1,287 @@
+---
+id: "system-design/patterns/multi-step-processes"
+subtitle: "How to finish a process that spans several services when any step can fail: sagas, event chains, orchestrators, and durable workflows."
+readingMinutes: 15
+layout: "editorial"
+tier: 2
+sections:
+  - id: "the-problem"
+    title: "Half-Finished Is the Hard Part"
+    eyebrow: "01 · Recognizing the Pattern"
+  - id: "simple-start"
+    title: "Start in One Place"
+    eyebrow: "02 · A Single Service With Saved State"
+  - id: "sagas"
+    title: "Sagas: Undoing What You Cannot Roll Back"
+    eyebrow: "03 · Compensation"
+    checkpoint:
+      prompt: "An order flow can: reserve stock, charge the card, book a courier, and send a confirmation email. The email cannot be unsent. Where does it belong?"
+      options:
+        - "First, so the customer hears quickly"
+        - "Between reserving stock and charging the card"
+        - "Last, after every step that might still fail"
+        - "It does not matter, because every saga step has a compensation"
+      correctIndex: 2
+      explanation: "Put steps that cannot be undone after everything that could still force you to cancel. If the email went out first and the card was declined, you would need a second email to apologize. That is a possible compensation, but a poor one."
+  - id: "choreography-orchestration"
+    title: "Choreography or Orchestration"
+    eyebrow: "04 · Who Is in Charge?"
+  - id: "durable-execution"
+    title: "Durable Execution"
+    eyebrow: "05 · Workflows as Code"
+    checkpoint:
+      prompt: "A Temporal workflow calls the system clock directly to decide whether an offer has expired. It sometimes fails after a worker restarts. Why?"
+      options:
+        - "Temporal does not support time-based logic"
+        - "The workflow code is re-run from its recorded history, and the clock now gives a different answer"
+        - "The worker's memory was not saved to disk"
+        - "The activity timed out"
+      correctIndex: 1
+      explanation: "After a restart, the engine rebuilds state by running the workflow code again against the recorded history. The code must make the same decisions each time. Use the time, random, and ID functions the engine provides, and put anything else that varies in an activity."
+  - id: "practical-issues"
+    title: "Exactly Once, Long Waits, and Changing Code"
+    eyebrow: "06 · Running It for Real"
+  - id: "in-the-interview"
+    title: "Using This in an Interview"
+    eyebrow: "07 · Delivery & Follow-Ups"
+levelExpectations:
+  mid:
+    - "List what can go wrong between two steps, and save progress after each one."
+    - "Explain a saga and give a compensation for each step."
+    - "Know that one database transaction is the best answer when it is possible."
+  senior:
+    - "Compare choreography and orchestration, and choose for the case at hand."
+    - "Make every step safe to repeat, and publish events with an outbox."
+    - "Order steps so that those that cannot be undone come last."
+  staff:
+    - "Explain replay in durable execution and the limits it places on code."
+    - "Change a workflow while thousands of instances are still running."
+    - "Handle failed compensations and show operators what is stuck."
+---
+
+<Section id="the-problem" title="Half-Finished Is the Hard Part" eyebrow="01 · Recognizing the Pattern">
+
+Placing an order looks like one action. Behind it there are several, in different systems:
+
+```text
+charge card --> reserve stock --> book courier --> send confirmation
+ (payment        (inventory        (outside         (email
+  provider)       service)          company)         provider)
+```
+
+If the server crashes after charging the card, the customer has paid and nothing ships. Within one database, a transaction would undo everything. Here nothing can: the payment company does not take part in your transactions.
+
+Failures are not rare once you multiply them:
+
+<BackOfEnvelope
+  title="Small failure rates add up"
+  items={[
+    {
+      label: "Six steps, each 99.9% reliable",
+      formula: "0.999^6",
+      result: "99.4% succeed"
+    },
+    {
+      label: "Failures at 1M orders per day",
+      formula: "1M * 0.6%",
+      result: "~6,000 per day",
+      note: "Far too many to fix by hand. Recovery has to be automatic."
+    }
+  ]}
+/>
+
+You need answers to three questions: **How do we know how far it got? What do we do about a step that failed? Who makes sure that happens?**
+
+Look for this in orders, bookings, payments, account signup, and ride matching: anything with several systems, long waits, or people in the loop.
+
+</Section>
+
+<Section id="simple-start" title="Start in One Place" eyebrow="02 · A Single Service With Saved State">
+
+**First, check whether you need this at all.** If the steps touch one database, use one transaction. Combining two services' tables may be a better answer than coordinating them.
+
+Next simplest is one service calling each step in order and **saving its progress** after each:
+
+```text
+order 812:  CREATED -> PAID -> STOCK_RESERVED -> COURIER_BOOKED -> DONE
+```
+
+If the server crashes, another looks for unfinished orders and continues from the saved state. For three or four steps, this is a perfectly good design.
+
+One gap remains. The server might charge the card and crash **before** saving `PAID`. On restart it charges again. So every step must be **safe to repeat**: send the payment provider an idempotency key based on the order, `order-812-charge`, and it will recognize the retry and return the original result.
+
+As the process grows, you find yourself writing timeouts, retries, schedules, locks to stop two servers resuming the same order, and a page for support staff. At that point you are building a workflow engine by hand.
+
+**Why not two-phase commit?** It asks every participant to prepare, then tells all of them to commit. All participants must support it, which outside companies do not, and they hold locks while waiting for each other. It exists inside some databases, but it rarely suits a process across services.
+
+</Section>
+
+<Section id="sagas" title="Sagas: Undoing What You Cannot Roll Back" eyebrow="03 · Compensation">
+
+A **saga** is a series of ordinary local transactions. If one fails, you run **compensations** for the earlier steps, in reverse order.
+
+<TradeoffTable
+  headers={["Step", "If a later step fails"]}
+  rows={[
+    ["Reserve stock", "Release the stock"],
+    ["Authorize the card", "Cancel the authorization"],
+    ["Book a courier", "Cancel the booking"],
+    ["Capture the payment", "Refund it"],
+    ["Send the confirmation", "Cannot be undone; send a correction"]
+  ]}
+/>
+
+A compensation is **not a rollback**. A refund does not erase a charge: the customer sees both on their statement. And between steps, other people can see the unfinished state. Three habits help:
+
+- **Order the steps by how hard they are to undo.** Check and reserve first. Do what cannot be reversed last. With cards, authorize early and capture late, because cancelling an authorization is cleaner than refunding.
+- **Show in-between states honestly.** Mark the order `PENDING` so that other code and the user know it is not final.
+- **Know the point of no return.** Once the parcel has shipped, failures should be retried until they succeed, not undone.
+
+**What if a compensation fails?** Keep retrying: it has to be safe to repeat as well. If it still fails, alert a person. Do not silently give up, because this is somebody's money.
+
+</Section>
+
+<Section id="choreography-orchestration" title="Choreography or Orchestration" eyebrow="04 · Who Is in Charge?">
+
+### Choreography: Services React to Events
+
+There is no central controller. Each service listens for events and publishes its own:
+
+```text
+OrderPlaced    --> Payment service charges, publishes PaymentCharged
+PaymentCharged --> Inventory service reserves, publishes StockReserved
+StockReserved  --> Shipping service books a courier
+
+StockFailed    --> Payment service refunds
+```
+
+New listeners can be added without touching existing services, and there is no central piece to fail. But **the process is not written down anywhere**. To learn what happens after an order, you read several codebases. "Why is order 812 stuck?" means searching logs in each of them.
+
+Each service must also save its change **and** publish its event. Doing them separately risks losing one, so save the event in an **outbox** table in the same transaction and publish it from there.
+
+### Orchestration: One Coordinator
+
+One component knows the steps, tells each service what to do, records the result, and decides what comes next. The process is in one place that you can read, test, and query.
+
+The cost is a component that must be reliable and that knows about every service involved. Keep business rules in the services, and only the sequence in the coordinator.
+
+<TradeoffTable
+  headers={["", "Choreography", "Orchestration"]}
+  rows={[
+    ["The process is defined", "Across all services", "In one place"],
+    ["Adding a listener, such as analytics", "Easy", "Better done with events anyway"],
+    ["Changing the order of steps", "Touches several services", "Touches the coordinator"],
+    ["Finding a stuck order", "Search several logs", "Look it up"],
+    ["Best for", "Two or three steps, or independent reactions", "Longer flows, branches, compensation"]
+  ]}
+/>
+
+**Use both.** Orchestrate the part that must complete correctly: payment, stock, shipping. Then publish `OrderCompleted` and let email, analytics, and loyalty points react on their own.
+
+</Section>
+
+<Section id="durable-execution" title="Durable Execution" eyebrow="05 · Workflows as Code">
+
+A **durable execution engine**, such as Temporal, lets you write the process as ordinary code and takes care of surviving crashes:
+
+```typescript
+async function placeOrder(order: Order) {
+  await reserveStock(order);
+  try {
+    await chargeCard(order);
+    await bookCourier(order);
+  } catch (err) {
+    await refundIfCharged(order);
+    await releaseStock(order);
+    throw err;
+  }
+  await sendConfirmation(order);
+}
+```
+
+It looks as though a crash would lose everything. It does not, because of how the engine splits the code:
+
+- **The workflow** is the function above: the sequence and the decisions.
+- **Activities** are the steps that touch the outside world, such as `chargeCard`.
+
+Each time an activity finishes, the engine saves its result to a **history**. If the worker dies, another worker **runs the workflow function again from the top**. Completed activities are not repeated; the engine supplies their saved results. The code moves quickly to where it stopped and carries on.
+
+This works only if the workflow makes the **same decisions every time it runs**. It must be **deterministic**: no direct clock reads, random numbers, or network calls. Use the engine's own versions of those, or put them in an activity.
+
+### Managed Alternatives
+
+AWS Step Functions and similar services describe the process as a **state machine** in configuration rather than code. Less to operate, with a helpful visual view, but complex logic becomes awkward to express.
+
+Apache Airflow is also a workflow tool, but it is built for **scheduled data pipelines**, such as a nightly report. It is not a good fit for a process started by each customer order.
+
+<Callout tone="tip" title="What to say">
+"I would use Temporal here, because the process has several outside services, compensations, and a wait of up to a day for the courier. For three quick steps I would keep a status column and a recovery job."
+</Callout>
+
+</Section>
+
+<Section id="practical-issues" title="Exactly Once, Long Waits, and Changing Code" eyebrow="06 · Running It for Real">
+
+### Can a Step Run Exactly Once?
+
+Not by itself. If a worker charges the card and dies before reporting back, the engine cannot tell whether it happened, so it tries again. Activities can therefore **run more than once**.
+
+What you can achieve is running more than once with the **effect of once**. Give each step an idempotency key that stays the same across retries, and have the receiving side recognize it. No engine removes this requirement, and interviewers like to check that you know it.
+
+### Waiting for Something Outside
+
+A process might wait two days for a customer to sign a document. Do not poll, and do not hold a thread. The workflow pauses, and an outside event wakes it: Temporal calls this a **signal**, and Step Functions uses a callback token. A paused workflow uses almost no resources.
+
+**Always pair a wait with a timeout.** "Wait for a signature, or remind them after 24 hours and cancel after 7 days."
+
+### Histories That Grow
+
+Every step adds to the history, and the engine replays it after a crash. A workflow that loops for months would become slow and then hit a limit. Keep large data out of the history: store the file elsewhere and pass its ID. For endless loops, finish the current run and start a new one with only the state you need. Temporal calls this **continue-as-new**.
+
+### Changing the Code While Workflows Run
+
+You deploy a new version that adds a fraud check between two steps. Ten thousand orders are already in progress. When one is replayed, the new code expects a fraud check that its history does not contain, and replay fails.
+
+- **Let old ones finish on the old version.** Run both versions side by side. Best when workflows are short.
+- **Branch inside the code.** Mark the change so that workflows started earlier skip the new step. Necessary when they run for weeks. Remove the branch once the old ones finish.
+
+If you store status yourself, you have the same problem in a simpler form: decide what the new code does with an order that is in an old state.
+
+</Section>
+
+<Section id="in-the-interview" title="Using This in an Interview" eyebrow="07 · Delivery & Follow-Ups">
+
+Raise it when a flow crosses services: "If we crash after charging but before reserving stock, the customer has paid for nothing. I will run this as an orchestrated saga: each step has an idempotency key and a compensation, and progress is saved after every step."
+
+Then walk through **one failure from start to finish**. That is more convincing than naming tools.
+
+Where it shows up:
+
+- **Payment system:** waiting for bank confirmation, and reconciling with its records.
+- **Uber:** offer the ride, wait ten seconds, then try the next driver.
+- **Food or grocery delivery:** store, courier, and customer, all with timeouts.
+- **Bookings:** flight, hotel, and car, where any one can fail.
+
+**When not to use it:** steps in a single database; a single background job, where a queue is enough; or a fast request where the user is waiting for an answer. A workflow engine is one more critical system to run, so make sure the process deserves it.
+
+<FollowUps
+  items={[
+    {
+      question: "The payment call times out. Did the charge go through?",
+      signal: "Says it is unknown, not failed. Retries with the same idempotency key or asks the provider for the status. Keeps the order pending until it is settled, and checks later against the provider's records.",
+      redFlag: "Treats a timeout as a failure and either cancels or charges again with a new key."
+    },
+    {
+      question: "Two parts of the saga succeed, and then the user cancels. How do you handle it?",
+      signal: "Sends the cancellation to the coordinator, which acts on it at the next safe point and runs compensations. After the point of no return, the cancellation becomes a return or refund process.",
+      redFlag: "Updates the order row to cancelled while the saga carries on in the background."
+    },
+    {
+      question: "What happens if the orchestrator goes down?",
+      signal: "New steps stop, but nothing is lost, because progress is stored durably. Another instance resumes. Runs several instances over a replicated store, and alerts on workflows that have stopped moving.",
+      redFlag: "Keeps workflow state in the orchestrator's memory."
+    }
+  ]}
+/>
+
+</Section>
