@@ -4,6 +4,10 @@ Single-user, local-first study app for technical interviews: MDX lessons, intera
 Python/TypeScript sandbox, spaced repetition with notes, and company interview playbooks. There is no auth, no remote
 backend and no LLM integration. State lives in one local SQLite file.
 
+**Source and focus**: the curriculum is based on [Hello Interview](https://www.hellointerview.com). The owner's main focus
+is system design and DSA (`system-design` and `code` tracks); the other tracks are welcome but secondary. Module ids and
+sections follow Hello Interview's URLs, and each module's `sourceUrl` points to its source page.
+
 Stack: Next.js 16 App Router, React 19, strict TypeScript, Tailwind v4, Drizzle + better-sqlite3, pnpm.
 Import alias: `@/*` → `src/*`.
 
