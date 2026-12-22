@@ -1,0 +1,95 @@
+---
+id: "code/dynamic-programming/unique-paths"
+subtitle: "A walker who only moves right or down: add the routes from above and from the left."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/unique-paths"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "walk"
+    title: "Crossing the warehouse"
+    eyebrow: "01 · Problem"
+  - id: "arrive"
+    title: "How did you get here?"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A cell has 10 routes from the top-left. The cell above it has 4. How many does its left neighbour have?"
+      options: ["4", "14", "6", "10"]
+      correctIndex: 2
+      explanation: "A cell is the sum of above and left, so left is 10 − 4 = 6."
+  - id: "twists"
+    title: "When the grid changes"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Some cells are blocked. What changes?"
+      options:
+        - "A blocked cell gets 0 routes, and the edges are no longer all 1"
+        - "Subtract 1 from the final answer for each block"
+        - "Only the formula m + n choose m needs a new m"
+        - "Nothing, because routes go around blocks"
+      correctIndex: 0
+      explanation: "A block passes nothing on. On an edge, every cell after a block is also unreachable."
+levelExpectations:
+  mid:
+    - "Builds the table and then keeps only one row."
+  senior:
+    - "Gives the closed form with binomial coefficients and says when DP is still needed."
+  staff:
+    - "Handles huge grids: modular arithmetic, overflow and computing the binomial safely."
+---
+
+<Section id="walk" title="Crossing the warehouse" eyebrow="01 · Problem">
+
+A cart starts in the top-left square of a floor with `m` rows and `n` columns. It can move **one square right or one square down**. How many different routes reach the bottom-right square?
+
+For 2 rows and 3 columns there are three: the single downward move can happen in the first, second or third column.
+
+</Section>
+
+<Section id="arrive" title="How did you get here?" eyebrow="02 · Idea">
+
+Stand on any square and ask where the last move came from. Only two places: **above** or **left**. Routes through them are different, so add:
+
+```text
+paths[r][c] = paths[r−1][c] + paths[r][c−1]
+```
+
+The first row and first column hold 1 each. In the animation, two arrows feed every new cell.
+
+Filling row by row, you only ever need the previous row. One array does it: before you write `row[c]`, it still holds the value from above.
+
+<BarCompare
+  title="Work for an 18 × 18 floor"
+  unit="steps"
+  log
+  items={[
+    { label: "Plain recursion", value: 4667212439, note: "calls", tone: "bad" },
+    { label: "Table", value: 289, note: "additions", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="twists" title="When the grid changes" eyebrow="03 · Interview">
+
+Without obstacles there is a shortcut. Every route has `m−1` downs and `n−1` rights, so you only choose **which moves are downs**: the binomial coefficient C(m+n−2, m−1). For 4 × 5 that is C(7, 3) = 35.
+
+<Approaches
+  title="Three ways to answer"
+  items={[
+    { name: "Recurse with no memory", verdict: "breaks", how: "Call above and left until you hit an edge.", bad: ["Work grows with the answer itself"] },
+    { name: "One-row DP", verdict: "works", how: "Add left into the current entry, row by row.", good: ["Survives obstacles and per-cell weights"], bad: ["O(m × n) time"] },
+    { name: "Binomial coefficient", verdict: "scales", how: "Multiply and divide in a loop of length min(m, n) − 1.", good: ["Tiny time and constant space"], bad: ["Only for a clean rectangle"], pick: "Mention it, then write whichever the follow-up needs." }
+  ]}
+/>
+
+<Callout tone="note" title="Big numbers">
+
+The count grows fast. In languages with fixed-size integers it overflows, so ask whether the answer is wanted modulo some number.
+
+</Callout>
+
+</Section>

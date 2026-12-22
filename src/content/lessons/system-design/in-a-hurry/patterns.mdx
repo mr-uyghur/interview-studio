@@ -1,181 +1,144 @@
 ---
 id: "system-design/in-a-hurry/patterns"
-subtitle: "Eight reusable architectural patterns that bridge the gap from a naive HLD to production scale: read caching, write buffering, contention locks, realtime push, large blobs, async jobs, durable workflows, and proximity search."
-readingMinutes: 11
+subtitle: "Recognise the symptom, reach for the matching pattern, and know the catch that comes with it."
+readingMinutes: 5
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
 sections:
-  - id: "scaling-reads"
-    title: "Scaling Reads: Caching Strategies and Stampede Defense"
-    eyebrow: "01 · Read Path"
-  - id: "scaling-writes"
-    title: "Scaling Writes: Batching, Buffering, and Sharding"
-    eyebrow: "02 · Write Path"
+  - id: "spot"
+    title: "Start from the symptom"
+    eyebrow: "01 · Recognise"
     checkpoint:
-      prompt: "Your telemetry ingestion endpoint receives sudden 10x bursts that overwhelm primary database IOPS and connection pools, though clients do not need the write reflected in search for 5 seconds. Which pattern absorbs the burst cleanly?"
+      prompt: "Generating a yearly report takes 40 seconds and requests keep timing out. Which pattern?"
       options:
-        - "Add five synchronous read replicas to handle the incoming write traffic."
-        - "Put an append-only log or queue (Kafka/SQS) in front of batching consumer workers that flush aggregated writes at a steady pace."
-        - "Switch from cursor pagination to SQL OFFSET pagination."
-        - "Increase the API Gateway request timeout from 5 seconds to 120 seconds."
+        - "Scaling reads with more replicas"
+        - "Return a job ID and let a worker build it"
+        - "A distributed lock around the report"
+        - "A longer timeout on every service"
       correctIndex: 1
-      explanation: "Read replicas still receive every write from the primary and do not scale write capacity. Buffering writes in Kafka or SQS decouples burst ingestion from downstream database write pacing and enables micro-batching."
-  - id: "dealing-with-contention"
-    title: "Dealing with Contention: Locks, Leases, and Atomic State"
-    eyebrow: "03 · Concurrency"
-  - id: "realtime-updates"
-    title: "Realtime Updates: Polling, SSE, and WebSockets"
-    eyebrow: "04 · Push Delivery"
-  - id: "large-blobs-and-async-jobs"
-    title: "Large Blobs and Long-Running Async Jobs"
-    eyebrow: "05 · Heavy Payloads"
-  - id: "multi-step-workflows"
-    title: "Multi-Step Processes: Outbox, Sagas, and Durable Execution"
-    eyebrow: "06 · Reliability"
+      explanation: "The work is too slow to hold a request open. Accept it, do it in the background and report status."
+  - id: "combine"
+    title: "Real designs stack them"
+    eyebrow: "02 · Combine"
+  - id: "catch"
+    title: "Every pattern has a catch"
+    eyebrow: "03 · Costs"
     checkpoint:
-      prompt: "A service updates an Order row in PostgreSQL and immediately tries to publish an OrderPaid event to Kafka in two separate network calls. What bug occurs if the process crashes between the two calls, and how do you fix it?"
+      prompt: "Jobs arrive at 100 a second and workers finish 80 a second. What does a queue do for you?"
       options:
-        - "A dual-write inconsistency; fix it with the Transactional Outbox pattern so the order update and outbox event commit in one local ACID transaction."
-        - "A cache stampede; fix it by adding a Bloom filter in front of Kafka."
-        - "A TCP head-of-line block; fix it by switching Kafka to UDP."
-        - "No bug occurs because PostgreSQL automatically rolls back Kafka messages."
-      correctIndex: 0
-      explanation: "There is no cheap atomic commit across Postgres and Kafka. Writing the domain row and an outbox row in the same local database transaction, then tailing/polling the outbox to publish with idempotency, eliminates lost or phantom events."
-  - id: "proximity-search"
-    title: "Proximity Search: Finding What Is Nearby"
-    eyebrow: "07 · Location"
-    checkpoint:
-      prompt: "A ride-hailing app has 500,000 active drivers, each sending a location every 5 seconds, and riders search for drivers within 2 km. What is the best home for current driver locations?"
-      options:
-        - "A PostgreSQL table with separate B-tree indexes on latitude and longitude"
-        - "An in-memory geospatial index such as Redis GEO, partitioned by city"
-        - "An S3 bucket with one object per driver"
-        - "A Kafka topic that is scanned for each rider search"
-      correctIndex: 1
-      explanation: "500,000 drivers / 5 s is 100,000 updates per second of data that is worthless a few seconds later. An in-memory index absorbs that and answers radius searches quickly. Partitioning by city spreads the load, because riders only search locally. Two separate B-trees each match a whole band of the globe."
+        - "Solves it, since queues are unlimited"
+        - "Speeds up each worker"
+        - "Delays the problem: the backlog grows by 20 jobs every second"
+        - "Drops duplicate jobs so the rates match"
+      correctIndex: 2
+      explanation: "A queue absorbs bursts, not a lasting shortfall. Add workers, or reject work."
 levelExpectations:
   mid:
-    - "Applies cache-aside, read replicas, presigned blob uploads, and async worker queues accurately."
-    - "Recognizes when polling should switch to WebSockets or SSE."
+    - "Applies the obvious pattern when prompted."
   senior:
-    - "Prevents cache stampedes (singleflight/jitter), cache penetration, and thundering herds on reconnect."
-    - "Selects deliberately between pessimistic row locks, optimistic CAS, and short-TTL distributed leases for contention."
-    - "Resolves dual-write failures with Transactional Outbox + idempotent consumers."
+    - "Spots the pattern from the requirements and names its main failure."
   staff:
-    - "Designs bounded backpressure, adaptive shedding, and graceful degradation when async queues or locks saturate."
-    - "Articulates compensation tradeoffs in Sagas vs. durable execution engines (Temporal) across failure boundaries."
+    - "Says when the simpler design is enough and the pattern is not worth it."
 ---
 
-<Section id="scaling-reads" title="Scaling Reads: Caching Strategies and Stampede Defense" eyebrow="01 · Read Path">
+<Section id="spot" title="Start from the symptom" eyebrow="01 · Recognise">
 
-When reads outnumber writes by 20:1 or 100:1, start with **indexed queries**, move to **read replicas** (accepting replication lag), and layer **in-memory caching** on top of hot working sets.
-
-Most read-heavy systems use **Cache-Aside (Lazy Loading)**: read Redis first; on miss, fetch from DB, populate Redis with a TTL, and return. Use **Write-Through** only when newly written keys are almost guaranteed to be read immediately and consistently.
-
-At high concurrency, three classic cache failure modes surface in interviews:
-- **Cache Stampede (Thundering Herd):** A popular key expires and 5,000 concurrent requests miss simultaneously, slamming the DB. Fix it with **request coalescing (`singleflight`)** per key so one worker refreshes while others await the shared promise, plus **jittered TTLs** (`baseTTL + rand(0, 15%)`) or probabilistic early refresh.
-- **Cache Penetration:** Attackers or bugs query nonexistent IDs (`user/-999`), bypassing cache every time. Fix by caching short-TTL **negative tombstones** (`NULL` markers) or placing a **Bloom filter** in front of DB lookups.
-- **Hot-Key Saturation:** One celebrity object overwhelms a single Redis shard's network/CPU. Fix with a tiny **in-process L1 LRU cache** (`5–30 s` TTL) on app servers or **replicated hot keys** (`key#0..key#k`).
-
-</Section>
-
-<Section id="scaling-writes" title="Scaling Writes: Batching, Buffering, and Sharding" eyebrow="02 · Write Path">
-
-Scaling writes is harder than scaling reads because adding replicas never reduces write volume on the leader—it can even increase replication overhead. Reach for four progressive levers:
-
-1. **Queue-Driven Load Leveling:** Place Kafka or SQS in front of storage when spikes exceed sustained DB write capacity. Workers pull at a bounded concurrency and stay inside database IOPS limits.
-2. **Batching & Micro-Aggregation:** Instead of running 10,000 single-row `INSERT`s per second, buffer events in memory (`100 ms` or `500` records) and execute bulk writes (`INSERT ... VALUES (...), (...)`), or pre-aggregate counters in Redis/Flink before flushing deltas every few seconds.
-3. **LSM Storage & Sharding:** Move append-heavy logs from B-Tree tables to LSM engines (Cassandra/RocksDB) or hash-shard relational databases by tenant/entity ID so write locks spread across independent primaries.
-4. **Hot-Partition Salting:** When millions of writes target one parent ID (e.g., live-stream likes on one broadcast), shard writes across `N` salted buckets (`videoId#0..#9`) and sum the `N` buckets periodically or on read.
-
-</Section>
-
-<Section id="dealing-with-contention" title="Dealing with Contention: Locks, Leases, and Atomic State" eyebrow="03 · Concurrency">
-
-Whenever two concurrent actors mutate the same scarce resource—concert seats, flash-sale inventory, wallet balances, or driver dispatch—naively reading state in app memory and writing back creates **lost updates** and **double-booking**.
-
-<TradeoffTable
-  headers={["Mechanism", "How It Enforces Mutual Exclusion", "Best Fit", "Failure / Bottleneck"]}
-  rows={[
-    ["Pessimistic Locking (SELECT ... FOR UPDATE)", "Database locks the row until transaction commits or rolls back.", "Short, multi-statement DB transactions with moderate contention.", "Holds connections open; deadlocks or pool exhaustion under high contention or external RPCs."],
-    ["Optimistic Concurrency (CAS / Version Column)", "UPDATE ... SET qty = qty - 1, version = version + 1 WHERE id = ? AND version = ?.", "Low-to-medium contention where conflicts are rare.", "High retry thrashing when 1,000 threads race on the exact same row."],
-    ["Atomic Conditional Update", "UPDATE seats SET status = 'HELD', holder = ? WHERE id = ? AND status = 'OPEN'.", "Single-row state transitions without extra round-trips.", "No protection if workflow spans external payment callbacks without a TTL lease."],
-    ["Distributed Lease + Fencing Token", "Redis/etcd short-TTL hold paired with monotonic fencing token checked by storage.", "Multi-step holds (e.g., 10-min Ticketmaster checkout) across services.", "Requires sweeper/TTL expiry on abandoned checkouts and clock-skew awareness."]
-  ]}
+<DecisionPath
+  start="pain"
+  nodes={{
+    pain: { ask: "What hurts?", options: [{ label: "Load or size", to: "load" }, { label: "Time", to: "time" }, { label: "Many actors at once", to: "cont" }, { label: "Where things are", to: "geo" }] },
+    load: { ask: "What is too much?", options: [{ label: "Reads", to: "reads" }, { label: "Writes", to: "writes" }, { label: "File bytes", to: "blob" }] },
+    time: { ask: "Who is waiting?", options: [{ label: "Caller, on one slow job", to: "long" }, { label: "A process with many steps", to: "multi" }, { label: "A user, for news", to: "live" }] },
+    cont: { answer: "Dealing with contention", why: "Two buyers, one seat. Start with a conditional update or a lock inside one database." },
+    reads: { answer: "Scaling reads", why: "Index, then replicas, then caches and a CDN." },
+    writes: { answer: "Scaling writes", why: "Batch, buffer, and split data by a key that spreads load." },
+    blob: { answer: "Large blobs", why: "Clients upload straight to object storage with a short-lived signed URL." },
+    long: { answer: "Long-running tasks", why: "Reply with a job ID, queue the work, let workers do it." },
+    multi: { answer: "Multi-step processes", why: "Record progress durably so a crash resumes instead of restarting, and undo steps that must not stand." },
+    live: { answer: "Real-time updates", why: "Poll if seconds are fine, server-sent events for one-way push, WebSockets for two-way." },
+    geo: { answer: "Proximity search", why: "A geospatial index narrows millions of places to a few cells before measuring distance." }
+  }}
 />
 
-<Callout tone="interview" title="Never Hold a DB Transaction Across an External HTTP Call">
-Calling Stripe or an email API while inside a Postgres `BEGIN ... COMMIT` transaction locks database rows and exhausts connection pools whenever the third-party vendor slows down. Reserve inventory with a short-TTL `HELD` state first, call Stripe outside the transaction, then transition `HELD → CONFIRMED` idempotently.
-</Callout>
+The full lessons:
+
+- [Scaling reads](/learn/system-design/patterns/scaling-reads)
+- [Scaling writes](/learn/system-design/patterns/scaling-writes)
+- [Large blobs](/learn/system-design/patterns/large-blobs)
+- [Long-running tasks](/learn/system-design/patterns/long-running-tasks)
+- [Multi-step processes](/learn/system-design/patterns/multi-step-processes)
+- [Real-time updates](/learn/system-design/patterns/realtime-updates)
+- [Dealing with contention](/learn/system-design/patterns/dealing-with-contention)
+- [Proximity search](/learn/system-design/deep-dives/proximity-search)
 
 </Section>
 
-<Section id="realtime-updates" title="Realtime Updates: Polling, SSE, and WebSockets" eyebrow="04 · Push Delivery">
+<Section id="combine" title="Real designs stack them" eyebrow="02 · Combine">
 
-Match update transport to directionality, latency SLA, and fan-out shape:
+"Upload a video and watch it get processed" uses four patterns at once. Play it, then break it.
 
-<TradeoffTable
-  headers={["Transport", "Direction & Protocol", "Infra Cost & Scaling", "Ideal Use Cases"]}
-  rows={[
-    ["Short / Long Polling", "Client-initiated HTTP GET on interval or held open until event/timeout.", "Stateless L7 friendly; wastes headers/QPS at short intervals.", "Slow-changing dashboards, job-status checks (> 2–5 s SLA)."],
-    ["Server-Sent Events (SSE)", "Unidirectional server-to-client stream over standard HTTP.", "Auto-reconnect + Last-Event-ID built in; works seamlessly over HTTP/2.", "LLM token streaming, live feeds, notifications, stock tickers."],
-    ["WebSockets", "Persistent full-duplex TCP connection upgraded from HTTP.", "Stateful gateway tier + Pub/Sub router (Redis/NATS) + connection heartbeats.", "Bidirectional chat, multiplayer games, collaborative doc cursors."]
+<ArchFlow
+  title="Video processing"
+  nodes={[
+    { id: "app", kind: "mobile", label: "Phone", at: [0, 1] },
+    { id: "api", kind: "service", label: "Video service", at: [1.5, 1], copies: 2, why: "Signs upload URLs and reports status. It never carries the video." },
+    { id: "s3", kind: "blob", label: "Object storage", at: [1.5, 0], why: "Large blobs: the phone sends bytes here directly." },
+    { id: "q", kind: "queue", label: "Job queue", at: [3, 1], why: "Long-running tasks: encoding takes minutes." },
+    { id: "enc", kind: "worker", label: "Encoders", at: [4.5, 1], copies: 3, why: "Multi-step: encode, thumbnail, publish. Finished steps are recorded." },
+    { id: "db", kind: "db", label: "Job status", at: [3, 2], why: "The durable record of which step each video reached." },
+    { id: "live", kind: "notify", label: "Status stream", at: [0, 2], why: "Real-time updates: pushes progress to the phone." }
   ]}
-/>
-
-When scaling WebSockets across `100K–10M` concurrent connections, stateless API servers cannot store socket maps in local memory alone. Terminate sockets at a dedicated **Realtime Gateway** fleet, maintain a `userId → gatewayNodeId` presence registry in Redis, and route outbound messages through a lightweight **Pub/Sub bus** (Redis Pub/Sub or Kafka) to the exact gateway holding the recipient's socket. Always add **exponential backoff with jitter** on client reconnects so a gateway restart does not trigger a reconnect storm.
-
-</Section>
-
-<Section id="large-blobs-and-async-jobs" title="Large Blobs and Long-Running Async Jobs" eyebrow="05 · Heavy Payloads">
-
-Both multi-megabyte media uploads and multi-minute compute jobs (video transcoding, PDF exports, ML batch scoring) share one golden rule: **never block an interactive HTTP request thread waiting for heavy I/O or CPU work.**
-
-For **large blobs**, split uploads into **chunked multipart transfers** (`5–10 MB` chunks) directly to S3 via presigned URLs so flaky connections resume from the last completed part rather than restarting from zero. Compute content hashes (`SHA-256`) per chunk to deduplicate identical blocks (like Dropbox delta sync).
-
-For **long-running jobs**, immediately persist a job record (`status = QUEUED`), push a lightweight pointer (`jobId` + S3 input key) onto SQS/Kafka, and return `202 Accepted` with a status/SSE endpoint. Inside workers:
-- **Make handlers idempotent** because queues deliver *at-least-once*.
-- **Extend visibility timeouts or emit heartbeats** while processing long tasks so the queue does not re-deliver a still-running job.
-- **Route repeated failures (`attempts >= 3–5`) to a Dead-Letter Queue (DLQ)** with structured error metadata for alerting and replay.
-
-</Section>
-
-<Section id="multi-step-workflows" title="Multi-Step Processes: Outbox, Sagas, and Durable Execution" eyebrow="06 · Reliability">
-
-Distributed business workflows—charging a card, reserving inventory, issuing a ticket, emailing a receipt—fail mid-flight. Classic distributed two-phase commit (**2PC**) locks across external services do not scale across microservices or third-party APIs. Instead, use two battle-tested patterns:
-
-1. **Transactional Outbox + CDC:** Whenever a service must update its local database *and* emit an event, write both the entity mutation and an `outbox_events` row inside one local ACID transaction. A background relay (or Debezium CDC tailing the WAL) publishes those rows to Kafka/SQS and marks them sent; downstream consumers deduplicate using the `event_id`.
-2. **Sagas (Choreography vs. Orchestration):** Model a multi-service flow as local transactions paired with explicit **compensating actions** on failure (e.g., `refundPayment()` if `confirmSeat()` fails). Use **event choreography** for simple 2–3 step flows; switch to an **orchestrator or durable execution engine (e.g., Temporal)** once workflows span 4+ steps, timers, human approvals, or branching retries—giving you persisted execution state, automatic backoff retries, and clean visibility into stuck workflows.
-
-<FollowUps
-  title="Pattern-Level Probes Interviewers Ask"
-  items={[
-    {
-      question: "How do you recover if a worker crashes after charging the customer's card via Stripe but before committing CONFIRMED in your database?",
-      signal: "Combines a client/workflow idempotency key sent to Stripe, a durable PENDING_CONFIRMATION state before the RPC, and reconciliation via Stripe webhooks + periodic state sweeper.",
-      redFlag: "Retries the charge with a fresh idempotency key or assumes database transactions wrap external APIs."
-    },
-    {
-      question: "Why does jitter matter on cache TTLs and WebSocket reconnect backoff?",
-      signal: "Breaks synchronization across thousands of clients or keys so expirations/reconnects smear smoothly over time instead of spiking simultaneously.",
-      redFlag: "Uses fixed 60-second TTLs and fixed 1-second reconnect loops."
-    }
+  edges={[
+    { from: "app", to: "api" },
+    { from: "app", to: "s3", label: "bytes" },
+    { from: "api", to: "q" },
+    { from: "q", to: "enc" },
+    { from: "enc", to: "s3" },
+    { from: "enc", to: "db" },
+    { from: "db", to: "live" },
+    { from: "live", to: "app" }
+  ]}
+  flows={[
+    { id: "ok", label: "Upload and process", steps: [
+      { from: "app", to: "api", packet: "POST /videos", say: "The phone asks where to upload." },
+      { from: "app", to: "s3", packet: "2 GB in parts", tone: "slow", say: "Parts can be retried one by one." },
+      { from: "app", to: "api", packet: "done", say: "The service confirms the file exists." },
+      { from: "api", to: "q", packet: "encode v42", tone: "async", say: "The request ends here." },
+      { from: "q", to: "enc", packet: "job", tone: "async", say: "A free encoder takes it." },
+      { from: "enc", to: "db", packet: "step 1 done", say: "Progress is saved after each step." },
+      { from: "db", to: "live", packet: "changed", tone: "async", say: "The change is published." },
+      { from: "live", to: "app", packet: "33%", say: "The user watches progress." }
+    ] },
+    { id: "crash", label: "Encoder crashes", steps: [
+      { from: "q", to: "enc", packet: "job", tone: "async", say: "Encoding is under way." },
+      { from: "enc", to: "db", packet: "step 1 done", say: "One step is safely recorded." },
+      { from: "enc", to: "q", packet: "silence", tone: "fail", down: ["enc"], say: "The worker dies and stops renewing its claim on the job." },
+      { from: "q", to: "enc", packet: "redeliver", tone: "slow", say: "Another encoder receives it." },
+      { from: "enc", to: "db", packet: "resume at 2", say: "It reads the record and skips finished work." }
+    ] }
   ]}
 />
 
 </Section>
 
-<Section id="proximity-search" title="Proximity Search: Finding What Is Nearby" eyebrow="07 · Location">
+<Section id="catch" title="Every pattern has a catch" eyebrow="03 · Costs">
 
-Restaurants near me, the closest driver, available couriers: all ask for points within a radius. Ordinary indexes on latitude and longitude do poorly here, because each one matches a band stretching around the globe. A **geospatial index** fixes that by grouping nearby points together.
+Say the catch when you propose the pattern. The queue's is the one most often missed. Raise the arrival rate above what the workers can handle.
 
-Let **how often locations change** drive the choice:
+<Concept3D scene="backpressure" set={{ rate: 100, workers: 4 }} title="A queue is a buffer, not extra capacity" />
 
-- **Rarely (restaurants, shops):** PostGIS in your existing Postgres, or Elasticsearch if users also search by text and filters.
-- **Constantly (drivers, couriers):** Redis geospatial commands (`GEOADD`, `GEOSEARCH`), which store geohashes in a sorted set. Keep only the latest position. Members of the set do not expire individually, so also record when each driver was last seen and remove the silent ones.
-
-The search itself has two steps: use the index to collect candidates from the matching cells **and their neighbors**, then compute exact distances and sort. Partition by region, since almost every search is local, and expect dense cities to need smaller cells or more shards than rural areas.
-
-Do not add any of this too early. With a few thousand locations, scanning them all in memory is fast enough, and saying so shows judgment.
+<FlipCards
+  cards={[
+    { front: "Catch of scaling reads?", back: "Copies go stale. Say how old a value may be and how it gets refreshed." },
+    { front: "Catch of scaling writes?", back: "A hot key still lands on one shard, and queries across shards cost more." },
+    { front: "Catch of direct uploads?", back: "You must check the file afterwards and clean up abandoned uploads." },
+    { front: "Catch of real-time push?", back: "Open connections are state. Clients reconnect and need the messages they missed." },
+    { front: "Catch of contention locks?", back: "Waiting and deadlocks. A lease can expire while its holder is paused, so the store must reject the stale write." }
+  ]}
+/>
 
 </Section>

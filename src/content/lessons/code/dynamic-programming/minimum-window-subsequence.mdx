@@ -1,0 +1,89 @@
+---
+id: "code/dynamic-programming/minimum-window-subsequence"
+subtitle: "Find the shortest slice that spells a pattern in order, by remembering the latest place each prefix could begin."
+readingMinutes: 5
+layout: "coding"
+tier: 3
+codingSpecId: "code/dynamic-programming/minimum-window-subsequence"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page could be compared; its worked solutions were not read."
+sections:
+  - id: "hidden"
+    title: "A word hidden in order"
+    eyebrow: "01 · Problem"
+  - id: "latest"
+    title: "Keep the latest start"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why are the letters of `s2` updated from last to first for each letter of `s1`?"
+      options:
+        - "So the answer is the leftmost one"
+        - "So one letter is not used twice"
+        - "Because the window is read backwards"
+        - "To skip letters that are not in `s2`"
+      correctIndex: 1
+      explanation: "Position `j` reads position `j−1`. Going downward, `j−1` still holds the value from before this letter."
+  - id: "compare"
+    title: "Look-alikes and limits"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "How does this differ from Minimum Window Substring?"
+      options:
+        - "Here the window must have fixed length"
+        - "Here letters may be in any order"
+        - "Here order matters, not just counts"
+        - "Here the pattern cannot repeat letters"
+      correctIndex: 2
+      explanation: "The substring version only needs the right counts, which a sliding window can track. This one needs the letters in sequence."
+levelExpectations:
+  mid:
+    - "Writes the scan-forward-from-each-start solution and states its cost."
+  senior:
+    - "Gets O(n × m) time with O(m) memory and explains the update order."
+  staff:
+    - "Handles a stream of text or many queries over the same text."
+---
+
+<Section id="hidden" title="A word hidden in order" eyebrow="01 · Problem">
+
+Given text `s1` and pattern `s2`, find the **shortest contiguous piece** of `s1` in which the letters of `s2` appear in order. Gaps are allowed. If several pieces tie, return the leftmost. If none exists, return `""`.
+
+In `axbycabzc` with pattern `abc`, the first hit is `axbyc` (5 letters). The better one comes later: `abzc` (4).
+
+</Section>
+
+<Section id="latest" title="Keep the latest start" eyebrow="02 · Idea">
+
+Stand at some position in `s1`. A window ending here is shortest when it **starts as late as possible**. So for each prefix of `s2`, remember one number: the latest index where a match of that prefix, finished by now, can begin.
+
+When the current letter equals `s2[j]`:
+
+- If `j` is 0, a match begins right here.
+- Otherwise it extends the best match of the previous prefix, so copy that start.
+
+Every other entry stays. A later start is never worse, because any letters still to come fit after either match.
+
+Whenever the full pattern has a start, `i − start + 1` is a candidate. In the table, a diagonal arrow is an extension and a flat arrow is a carried value.
+
+</Section>
+
+<Section id="compare" title="Look-alikes and limits" eyebrow="03 · Interview">
+
+<FlipCards
+  cards={[
+    { front: "The text never ends. What do you keep?", back: "The starts and the best piece. Once a best of length L exists, only the last L letters can still matter. Each letter costs the length of s2." },
+    { front: "Why not two pointers only?", back: "You can: scan forward until the pattern is matched, scan back to tighten the start, restart just after it. Memory is O(1), worst-case time still O(n × m)." },
+    { front: "s2 is huge and s1 has few matching letters. Any saving?", back: "Index the positions of each letter in s2, and visit only those j, still from high to low." }
+  ]}
+/>
+
+<Callout tone="warn" title="Ties">
+
+Replace the best only when the new window is **strictly** shorter. Using `≤` returns the rightmost tie.
+
+</Callout>
+
+</Section>

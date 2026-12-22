@@ -1,0 +1,103 @@
+---
+id: "code/binary-search/split-array-largest-sum"
+subtitle: "Cut a list into k consecutive blocks so that the heaviest block is as light as possible."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/binary-search/split-array-largest-sum"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the problem statement was visible; the greedy check, proof and variations are our own."
+sections:
+  - id: "task"
+    title: "Fair shares, fixed order"
+    eyebrow: "01 · Understand"
+  - id: "flip"
+    title: "Turn the question around"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "With a cap of 12, the greedy fill uses 4 workers and you have 3. What now?"
+      options:
+        - "Try cutting in different places at cap 12"
+        - "Search only caps above 12"
+        - "Search only caps below 12"
+        - "Return 12, the closest possible"
+      correctIndex: 1
+      explanation: "Greedy uses the fewest workers possible for a cap. If it needs 4, no other cut manages 3, and tighter caps are worse."
+  - id: "why"
+    title: "Why greedy is enough"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The greedy fill uses only 2 of your 3 workers. Is the cap still valid?"
+      options:
+        - "Yes, splitting a block further never raises its sum"
+        - "No, exactly 3 blocks are required so it fails"
+        - "Only if the heaviest task is last"
+        - "Only if the weights are sorted"
+      correctIndex: 0
+      explanation: "With at least 3 tasks you can cut any block again. Sums of non-negative weights can only go down."
+levelExpectations:
+  mid:
+    - "Sets the bounds to the largest item and the total, and writes the greedy count."
+    - "States O(n log S)."
+  senior:
+    - "Argues that greedy gives the fewest blocks for a cap, and that fewer than k is fine."
+    - "Names the DP alternative and why it is slower here."
+  staff:
+    - "Says which assumption negative numbers break and what to use then."
+---
+
+<Section id="task" title="Fair shares, fixed order" eyebrow="01 · Understand">
+
+Tasks sit in a line with non-negative weights. You have `k` workers. Each takes one **consecutive** run of tasks, every task is taken, and no worker is empty. Make the heaviest worker's total as small as you can, and return it.
+
+For `[5, 2, 9, 4, 6, 3]` and 3 workers the best is **13**:
+
+`[5, 2] [9, 4] [6, 3]` carry 7, 13 and 9.
+
+Trying every set of cut points grows out of control as the list gets longer.
+
+</Section>
+
+<Section id="flip" title="Turn the question around" eyebrow="02 · Idea">
+
+"What is the best largest sum?" is hard. "Can every worker stay at or below `cap`?" is easy:
+
+<Steps
+  items={[
+    { title: "Start one worker", text: "Its load begins at zero." },
+    { title: "Add tasks left to right", text: "While the next task fits under the cap, give it to the current worker." },
+    { title: "Open a new worker when it does not", text: "That task becomes the first of the new block." },
+    { title: "Compare", text: "If you used at most `k` workers, the cap works." }
+  ]}
+/>
+
+A cap that works stays workable when raised. So binary search for the smallest working cap, between the heaviest task and the total.
+
+</Section>
+
+<Section id="why" title="Why greedy is enough" eyebrow="03 · Interview">
+
+Under a fixed cap, filling each block as far as possible means every cut lands **as late as it can**. Any other valid split makes its first cut no later, then its second no later, and so on. It can never get ahead, so it never needs fewer blocks.
+
+<FollowUps
+  items={[
+    {
+      question: "Can you solve it with dynamic programming?",
+      signal: "Yes: best(i, j) is the smallest maximum for the first i tasks in j blocks, trying every last cut. That is O(k n^2), against O(n log S) here.",
+      redFlag: "Has no way to describe the state."
+    },
+    {
+      question: "What if weights could be negative?",
+      signal: "A block sum no longer only grows, so the greedy check is wrong. Fall back to the DP."
+    }
+  ]}
+/>
+
+<Callout tone="note" title="Same problem, other stories">
+Splitting a book among copiers, or shipping parcels in order within D days: both are this search with a different cover story.
+</Callout>
+
+</Section>

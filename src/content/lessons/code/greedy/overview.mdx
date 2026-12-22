@@ -1,0 +1,107 @@
+---
+id: "code/greedy/overview"
+subtitle: "Make the best-looking choice and never undo it, but only after you can say why that is safe."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/greedy/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "choice"
+    title: "One choice, never revisited"
+    eyebrow: "01 · Understand"
+  - id: "safe"
+    title: "Why it is safe"
+    eyebrow: "02 · Prove"
+    checkpoint:
+      prompt: "What does an exchange argument show?"
+      options:
+        - "The greedy code runs faster than trying everything"
+        - "Any best solution can be edited to include the greedy choice without getting worse"
+        - "Every best solution is identical to the greedy one"
+        - "The input has to be sorted first"
+      correctIndex: 1
+      explanation: "You do not need greedy to be the only good answer. You need at least one best answer that agrees with its first choice; then repeat on what is left."
+  - id: "breaks"
+    title: "When it breaks"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Coins are worth 1, 5 and 7. You greedily take the largest coin to make 10. What happens?"
+      options:
+        - "You use 4 coins, although 2 are enough"
+        - "You use 2 coins, which is optimal"
+        - "You get stuck and cannot make 10"
+        - "You use 10 coins"
+      correctIndex: 0
+      explanation: "Greedy takes 7, then 1, 1, 1. Two fives do it. One counterexample is enough to reject a greedy rule."
+levelExpectations:
+  mid:
+    - "Spots the greedy rule, usually after sorting, and codes it cleanly."
+  senior:
+    - "Argues safety with an exchange or stays-ahead argument, not with examples."
+    - "Tries to break the rule with a small input before committing."
+  staff:
+    - "Says which change to the problem would break the rule, and what replaces it."
+---
+
+<Section id="choice" title="One choice, never revisited" eyebrow="01 · Understand">
+
+A greedy algorithm builds an answer one decision at a time. It picks what looks best **now** and never takes it back. No tree of options, no table of subproblems.
+
+The warm-up in the editor: a flood rescue has rafts that carry **at most two people** and at most `limit` kilograms. Everyone weighs no more than the limit. How few rafts move everybody?
+
+The rule: seat the **heaviest** person still waiting. If the **lightest** fits beside them, take them too. Press play.
+
+</Section>
+
+<Section id="safe" title="Why it is safe" eyebrow="02 · Prove">
+
+Working on examples proves nothing. Here is the argument, with H the heaviest and L the lightest.
+
+**H and L do not fit together.** Then nobody fits with H. Sending H alone is forced.
+
+**They do fit.** Take any best plan where H sits with X and L sits with Y. Swap so H takes L, and X takes Y. X fits beside H, and Y weighs no more than H, so X and Y fit too. Same number of rafts.
+
+So some best plan starts exactly like ours. Remove that raft and the same argument applies to whoever is left.
+
+<KeyIdeas
+  items={[
+    { icon: "refresh", title: "Exchange", text: "Swap the greedy choice into a best solution and show it gets no worse. Used here, in scheduling and in pairing problems." },
+    { icon: "trend", title: "Stays ahead", text: "Show that after every step greedy has reached at least as far as any other strategy. Used in the jump problems." },
+    { icon: "eye", title: "Rule out", text: "Show that the options you skip cannot win. Used in Best Time to Buy and Sell Stock and Gas Station." }
+  ]}
+/>
+
+</Section>
+
+<Section id="breaks" title="When it breaks" eyebrow="03 · Interview">
+
+Make 6 from coins worth 1, 3 and 4. "Largest coin first" sounds just as sensible as the raft rule.
+
+<StepPlayer
+  title="A greedy rule that fails"
+  frames={[
+    { title: "Take the biggest coin: 4", note: "It covers the most, so it looks best. 2 remains.", panels: [{ kind: "array", label: "coins taken", values: [4], tones: { "0": "active" } }], vars: { left: 2 } },
+    { title: "3 no longer fits, take 1", note: "The first choice has closed off the better option.", panels: [{ kind: "array", label: "coins taken", values: [4, 1], tones: { "1": "active" } }], vars: { left: 1 } },
+    { title: "Take another 1: three coins", note: "Done, with three coins.", panels: [{ kind: "array", label: "coins taken", values: [4, 1, 1], tones: { "0": "bad", "1": "bad", "2": "bad" } }], vars: { left: 0 } },
+    { title: "The best answer: 3 + 3", note: "Two coins. No swap turns a plan with 4 in it into this one without changing several coins.", panels: [{ kind: "array", label: "coins taken", values: [3, 3], tones: { "0": "done", "1": "done" } }], vars: { left: 0 } }
+  ]}
+/>
+
+When a choice changes what is possible later in a way you cannot bound, use dynamic programming: try each option and remember the results.
+
+<DecisionPath
+  start="rule"
+  nodes={{
+    rule: { ask: "Can you state a one-line rule for the next choice?", options: [{ label: "Yes", to: "break" }, { label: "No", to: "dp" }] },
+    break: { ask: "Spend two minutes on tiny inputs with ties and near misses. Does the rule ever lose?", options: [{ label: "It loses", to: "dp" }, { label: "Not so far", to: "prove" }] },
+    prove: { ask: "Can you argue swap, stays ahead, or rule out?", options: [{ label: "Yes", to: "greedy" }, { label: "No", to: "dp" }] },
+    greedy: { answer: "Greedy", why: "Say the argument out loud before you code. It is the part interviewers grade." },
+    dp: { answer: "Search or dynamic programming", why: "Consider every option for this step. If subproblems repeat, cache them." }
+  }}
+/>
+
+</Section>

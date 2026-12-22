@@ -1,0 +1,187 @@
+---
+id: "system-design/problem-breakdowns/youtube"
+subtitle: "Accept huge uploads over flaky connections, turn each into many versions, and stream them smoothly to anyone."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Upload counts, file sizes, bitrates and traffic are our own assumptions, not figures about any real service."
+sections:
+  - id: "bytes"
+    title: "Follow the bytes"
+    eyebrow: "01 · Size it"
+  - id: "upload"
+    title: "An upload that survives a tunnel"
+    eyebrow: "02 · Getting video in"
+    checkpoint:
+      prompt: "A 4 GB upload drops at 90 percent. What lets it resume cheaply?"
+      options:
+        - "A faster server that accepts the whole file again"
+        - "Splitting the file into parts and recording which ones arrived"
+        - "Compressing the file before sending it"
+        - "Keeping the HTTP connection open for longer"
+      correctIndex: 1
+      explanation: "Each part is uploaded and confirmed on its own. After a drop, the client asks which parts exist and sends only the rest."
+  - id: "process"
+    title: "One file in, many out"
+    eyebrow: "03 · Processing and delivery"
+  - id: "play"
+    title: "Why the picture goes soft"
+    eyebrow: "04 · Playback"
+    checkpoint:
+      prompt: "In adaptive streaming, who decides which quality to fetch next?"
+      options:
+        - "The transcoder, when the video is uploaded"
+        - "The origin server, by watching each viewer"
+        - "The CDN, based on the viewer's country"
+        - "The player, from its download speed and buffer"
+      correctIndex: 3
+      explanation: "The server only publishes the versions and a list of segments. The player knows its own network best and chooses segment by segment, which keeps servers stateless."
+levelExpectations:
+  mid:
+    - "Uploads go to object storage and metadata to a database."
+    - "Videos are converted to several qualities and served through a CDN."
+    - "Large uploads are split into parts."
+  senior:
+    - "Explains segments, manifests and adaptive bitrate."
+    - "Runs processing as retryable parallel tasks."
+    - "Uses traffic numbers to justify the CDN."
+  staff:
+    - "Spends compute and storage by popularity: cheap formats first, costly ones for hits."
+    - "Handles a sudden hit without crushing the origin."
+    - "Covers deletion, takedown and private videos across caches."
+---
+
+<Section id="bytes" title="Follow the bytes" eyebrow="01 · Size it">
+
+Two features: upload a video and watch a video. Comments, search and recommendations stay out. Playback should start quickly and keep going on a weak phone connection.
+
+<Estimator
+  title="Where is the weight?"
+  inputs={[
+    { id: "ups", label: "Uploads per day", min: 10000, max: 10000000, value: 1000000, log: true },
+    { id: "file", label: "Average upload", min: 10000000, max: 5000000000, value: 500000000, log: true, unit: "bytes" },
+    { id: "views", label: "Views per day", min: 1000000, max: 10000000000, value: 100000000, log: true },
+    { id: "watch", label: "Data per view", min: 10000000, max: 2000000000, value: 200000000, log: true, unit: "bytes" }
+  ]}
+  outputs={[
+    { label: "New raw video per day", formula: "ups * file", unit: "bytes", note: "Before making any extra versions." },
+    { label: "Traffic out, on average", formula: "views * watch / 86400", unit: "bytes/s", note: "This must come from caches near viewers, not from your servers." }
+  ]}
+/>
+
+Video bytes and video facts live apart: files in object storage, titles and status in a database keyed by video id. Services handle small requests and never carry the video.
+
+</Section>
+
+<Section id="upload" title="An upload that survives a tunnel" eyebrow="02 · Getting video in">
+
+The service asks object storage for short-lived **signed URLs**, one per part, and the phone uploads straight to storage.
+
+<SequencePlayer
+  title="Resumable upload"
+  actors={[
+    { id: "p", label: "Phone" },
+    { id: "s", label: "Upload service" },
+    { id: "o", label: "Object storage" }
+  ]}
+  steps={[
+    { from: "p", to: "s", text: "start: 500 parts of 8 MB", note: "A 4 GB file. The service records the video as uploading.", state: { stored: 0 } },
+    { from: "s", to: "p", text: "upload id + signed URLs", dashed: true, note: "Each URL allows writing one part for a short time.", state: { stored: 0 } },
+    { from: "p", to: "o", text: "parts 1 to 450", note: "Several go in parallel.", state: { stored: 450 } },
+    { from: "p", to: "o", text: "part 451 (connection lost)", tone: "bad", note: "The train enters a tunnel.", state: { stored: 450 } },
+    { from: "p", to: "s", text: "which parts do you have?", tone: "compare", note: "The service checks with storage rather than trusting the phone.", state: { stored: 450 } },
+    { from: "p", to: "o", text: "parts 451 to 500", note: "Only a tenth is sent again, with fresh URLs if the old ones expired.", state: { stored: 500 } },
+    { from: "p", to: "s", text: "complete", tone: "done", note: "Storage joins the parts and processing can begin.", state: { stored: 500 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="process" title="One file in, many out" eyebrow="03 · Processing and delivery">
+
+Viewers have different screens and networks, so make several **renditions** (360p, 720p, 1080p). Cut each into segments of about 4 seconds, and write a **manifest**, a small index listing the renditions and their segments.
+
+A 10 minute video is 150 segments. With 3 renditions that is 450 independent tasks, so many workers finish it quickly and a crash costs one segment.
+
+<ArchFlow
+  title="Video platform"
+  stages={["Upload", "Process", "Watch"]}
+  nodes={[
+    { id: "creator", kind: "mobile", label: "Creator", at: [0, 0] },
+    { id: "api", kind: "service", label: "Video service", at: [1.4, 1.2], why: "Signs URLs and serves video details." },
+    { id: "meta", kind: "db", label: "Video metadata", sub: "status, owner", at: [1.4, 2.5] },
+    { id: "raw", kind: "blob", label: "Original files", at: [2.8, 0], why: "Kept so you can re-encode with better codecs later." },
+    { id: "jobs", kind: "queue", label: "Task queue", at: [4.2, 0], since: 1 },
+    { id: "enc", kind: "worker", label: "Transcoders", at: [5.6, 0], since: 1, copies: 3, why: "Stateless. Add machines when the backlog grows." },
+    { id: "out", kind: "blob", label: "Segments + manifests", at: [5.6, 1.5], since: 1 },
+    { id: "cdn", kind: "cdn", label: "CDN edge", at: [4.2, 2.5], since: 2, why: "Segments never change, so they cache perfectly." },
+    { id: "viewer", kind: "client", label: "Viewer", at: [2.8, 2.5], since: 2 }
+  ]}
+  edges={[
+    { from: "creator", to: "api" },
+    { from: "creator", to: "raw", label: "parts" },
+    { from: "api", to: "meta" },
+    { from: "raw", to: "jobs", since: 1 },
+    { from: "jobs", to: "enc", since: 1 },
+    { from: "enc", to: "raw", since: 1 },
+    { from: "enc", to: "out", since: 1 },
+    { from: "enc", to: "meta", since: 1 },
+    { from: "viewer", to: "api", since: 2 },
+    { from: "viewer", to: "cdn", since: 2 },
+    { from: "cdn", to: "out", since: 2 }
+  ]}
+  flows={[
+    { id: "pub", label: "Publish a video", steps: [
+      { from: "creator", to: "api", packet: "start upload", say: "Ask for permission to upload." },
+      { from: "api", to: "meta", packet: "uploading", say: "Create the record." },
+      { from: "creator", to: "raw", packet: "parts", tone: "slow", say: "Bytes go straight to storage." },
+      { from: "raw", to: "jobs", packet: "split and encode", tone: "async", say: "The finished upload creates tasks, starting with cutting the file." },
+      { from: "jobs", to: "enc", packet: "seg 17, 720p", say: "Each task is one segment in one rendition." },
+      { from: "enc", to: "out", packet: "segment", say: "Outputs have fixed names, so a repeated task overwrites the same file." },
+      { from: "enc", to: "meta", packet: "ready", tone: "ok", say: "When a playable set exists, write the manifest and publish. Better qualities can follow." }
+    ] },
+    { id: "watch", label: "Press play", steps: [
+      { from: "viewer", to: "api", packet: "video 42", say: "Get the title and manifest address." },
+      { from: "viewer", to: "cdn", packet: "segment 1", say: "The player reads the manifest and asks the nearest edge for segments." },
+      { from: "cdn", to: "out", packet: "miss", tone: "slow", say: "The first viewer in a region pulls it from storage." },
+      { from: "out", to: "cdn", packet: "segment 1", say: "The edge keeps a copy." },
+      { from: "cdn", to: "viewer", tone: "ok", say: "Later viewers are served from the edge." }
+    ] },
+    { id: "crash", label: "A transcoder dies", steps: [
+      { from: "jobs", to: "enc", packet: "seg 17, 720p", say: "A task is leased to a worker." },
+      { from: "enc", to: "out", tone: "fail", down: ["enc"], say: "The machine dies before finishing." },
+      { from: "jobs", to: "enc", packet: "seg 17 again", tone: "ok", say: "The lease expires and another worker redoes just that piece." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="play" title="Why the picture goes soft" eyebrow="04 · Playback">
+
+The player keeps a few seconds buffered. Before each segment it picks a quality it expects to arrive in time. This is **adaptive bitrate** streaming.
+
+<StepPlayer
+  title="The network dips and recovers"
+  caption="1080p needs 6 Mbps, 720p needs 3, 360p needs 1. Segments are 4 seconds."
+  frames={[
+    { title: "Fast link: fetch 1080p", note: "At 8 Mbps a segment takes 3 s to arrive and adds 4 s of video.", panels: [{ kind: "array", values: ["1080p", "?", "?", "?"], tones: { 0: "done" }, hideIndex: true }], vars: { link: "8 Mbps", buffer: "13 s" } },
+    { title: "Link drops to 2 Mbps", note: "The 1080p segment already chosen takes 12 s. The buffer shrinks but covers it.", panels: [{ kind: "array", values: ["1080p", "1080p", "?", "?"], tones: { 0: "done", 1: "bad" }, hideIndex: true }], vars: { link: "2 Mbps", buffer: "5 s" } },
+    { title: "Switch down to 360p", note: "It arrives in 2 s, so the buffer grows again. Soft picture, no freeze.", panels: [{ kind: "array", values: ["1080p", "1080p", "360p", "?"], tones: { 0: "done", 1: "done", 2: "active" }, hideIndex: true }], vars: { link: "2 Mbps", buffer: "7 s" } },
+    { title: "Link recovers: step up to 720p", note: "At 8 Mbps it arrives in 1.5 s. Climbing gradually avoids flapping.", panels: [{ kind: "array", values: ["1080p", "1080p", "360p", "720p"], tones: { 0: "done", 1: "done", 2: "done", 3: "active" }, hideIndex: true }], vars: { link: "8 Mbps", buffer: "9.5 s" } }
+  ]}
+/>
+
+<FlipCards
+  cards={[
+    { front: "A video suddenly goes viral. What protects the origin?", back: "The CDN, plus merging simultaneous misses so one request fetches a segment while the rest wait for it." },
+    { front: "Storage is growing fast. Where do you save?", back: "Most videos are rarely watched. Move them to colder storage and make costly renditions only for popular ones." },
+    { front: "How are private videos served from a cache?", back: "The edge checks a short-lived signed URL or cookie before serving, so caching still works." }
+  ]}
+/>
+
+</Section>

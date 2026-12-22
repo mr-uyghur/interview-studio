@@ -1,0 +1,102 @@
+---
+id: "code/depth-first-search/validate-binary-search-tree"
+subtitle: "Checking each node against its children is not enough; every ancestor sets a limit that must be carried down."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/validate-binary-search-tree"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "rule"
+    title: "The rule covers whole subtrees"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Root 20 has a left child 10, whose right child is 25. Each child looks right next to its parent. Is it a search tree?"
+      options:
+        - "Yes, 25 is larger than 10"
+        - "Only if there is no right subtree"
+        - "No, 25 sits left of 20 and must be smaller than 20"
+        - "Yes, only direct children are compared"
+      correctIndex: 2
+      explanation: "The whole left subtree of 20 must be below 20, however deep."
+  - id: "idea"
+    title: "Pass down a window"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A node has range (5, 12) and value 9. What range does its right child get?"
+      options:
+        - "(5, 9)"
+        - "(9, 12)"
+        - "(9, ∞)"
+        - "(5, 12)"
+      correctIndex: 1
+      explanation: "Going right raises the floor to 9 and keeps the ceiling inherited from above."
+  - id: "traps"
+    title: "Traps and another route"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Carries a lower and upper bound, both strict."
+    - "Can give the counterexample that breaks the parent-only check."
+  senior:
+    - "Offers the inorder version and compares the two."
+    - "Uses null or infinite bounds so extreme integer values do not fail."
+  staff:
+    - "Discusses how duplicates should be defined and how that changes the comparisons."
+---
+
+<Section id="rule" title="The rule covers whole subtrees" eyebrow="01 · Understand">
+
+A **binary search tree** (BST) keeps, at every node, **all** values in the left subtree smaller and **all** values in the right subtree larger. Here equal values are not allowed. Return whether a given tree obeys this.
+
+The natural first attempt compares each node with its two children. Run the first preset to see the tree that fools it.
+
+</Section>
+
+<Section id="idea" title="Pass down a window" eyebrow="02 · Idea">
+
+Each step down adds one constraint:
+
+- Going **left** from `v`: everything below must be less than `v`.
+- Going **right** from `v`: everything below must be greater than `v`.
+
+Earlier constraints still apply. Together they are always one open range, `(low, high)`, so two arguments are enough. A node is good if it lies strictly inside, and it then narrows one end for each child.
+
+Why this is complete: a BST breaks exactly when some node is on the wrong side of some ancestor, and the range is the tightest summary of all those ancestors.
+
+<StateFlow
+  start="root"
+  states={[
+    { id: "root", label: "20: (−∞, ∞)", at: [1, 0], note: "No ancestors, no limits." },
+    { id: "l", label: "10: (−∞, 20)", at: [0, 1], note: "Left of 20, so below 20." },
+    { id: "r", label: "30: (20, ∞)", at: [2, 1], note: "Right of 20, so above 20." },
+    { id: "lr", label: "25: (10, 20)", at: [1, 2], note: "Right of 10 and still left of 20. 25 is outside: not a search tree.", tone: "bad" }
+  ]}
+  moves={[
+    { from: "root", to: "l", label: "go left" },
+    { from: "root", to: "r", label: "go right" },
+    { from: "l", to: "lr", label: "go right" }
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Traps and another route" eyebrow="03 · Interview">
+
+- **Equal values** must fail here, so the comparisons include equality when rejecting.
+- **Sentinel bounds:** using the 32-bit minimum and maximum as "no limit" rejects valid trees that contain those values. Use infinity or null.
+
+The other accepted solution uses **inorder** order (left, node, right). A tree is a BST exactly when that walk yields strictly increasing values, so keep the previous value and compare.
+
+<TradeoffTable
+  headers={["Method", "Information moves", "Time and space"]}
+  rows={[
+    ["Range check", "down, as arguments", "O(n), O(h)"],
+    ["Inorder walk", "across, as the previous value", "O(n), O(h)"],
+    ["Rescan each subtree for min and max", "up, recomputed", "O(n²) worst, O(h)"]
+  ]}
+/>
+
+</Section>

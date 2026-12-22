@@ -1,161 +1,199 @@
 ---
 id: "system-design/core-concepts/data-modeling"
-subtitle: "Choosing between SQL, document, wide-column, and blob stores by access pattern—plus normalization, denormalization, and outbox safety."
-readingMinutes: 13
+subtitle: "List the questions your app asks, then choose tables, keys and copies that answer them cheaply."
+readingMinutes: 8
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The podcast app and its traffic figures are invented for this lesson."
 sections:
-  - id: "access-patterns-first"
-    title: "Access Patterns First, Engines Second"
-    eyebrow: "01 · Database Selection"
-  - id: "sql-vs-nosql"
-    title: "Relational vs. Document vs. Wide-Column vs. Time-Series"
-    eyebrow: "02 · The Storage Landscape"
+  - id: "questions"
+    title: "Start from the screens"
+    eyebrow: "01 · Access patterns"
+  - id: "tables"
+    title: "Entities and keys"
+    eyebrow: "02 · Schema"
     checkpoint:
-      prompt: "You are designing an e-commerce checkout and inventory ledger where a single order decrements 3 SKU quantities, inserts an order record, and appends a payment ledger entry—all of which must succeed or roll back together. Which storage model is the strongest default?"
+      prompt: "There is an index on (show_id, published_at). Which query can it serve well?"
       options:
-        - "MongoDB with unindexed multi-document client-side compensations"
-        - "Relational SQL (PostgreSQL) using single-database ACID transactions and foreign-key constraints"
-        - "Elasticsearch as the primary source of truth"
-        - "Amazon S3 JSON files with optimistic ETags"
+        - "All episodes published today, across every show"
+        - "The 20 newest episodes of one show"
+        - "Episodes whose title contains a word"
+        - "The longest episodes of one show"
       correctIndex: 1
-      explanation: "Multi-entity atomic invariants (order + inventory + ledger) are the textbook strength of ACID relational databases. PostgreSQL handles strong consistency, constraints, and multi-row transactions cleanly without distributed two-phase commit complexity."
-  - id: "normalization-denormalization"
-    title: "Normalization vs. Denormalization & Counter Tables"
-    eyebrow: "03 · Schema Evolution & Write Contention"
-  - id: "specialized-models"
-    title: "Graphs, Vectors, Blobs, and the Outbox Pattern"
-    eyebrow: "04 · Polyglot Persistence"
+      explanation: "The index is sorted by show first, then time. One show's newest episodes sit together. Without a show_id, the dates are scattered."
+  - id: "copies"
+    title: "When to copy data"
+    eyebrow: "03 · Normalization"
     checkpoint:
-      prompt: "When a user updates their display name in PostgreSQL, you also need to update their name inside an Elasticsearch search index and push an event to Kafka. Writing to Postgres and then calling Kafka directly in application code can leave them out of sync if the app crashes in between. What solves this cleanly?"
+      prompt: "An order line stores the price paid, although the products table also has a price. Is this a mistake?"
       options:
-        - "Use HTTP retries inside the client browser"
-        - "Write the domain change and an outbox event row in the same Postgres ACID transaction, then relay via CDC (Debezium) or a polling publisher to Kafka/Elasticsearch"
-        - "Store all data exclusively in Kafka and delete Postgres"
-        - "Run a full table sync cron job every 5 minutes"
-      correctIndex: 1
-      explanation: "The Transactional Outbox pattern avoids dual-write split-brain by committing both the entity update and the event record inside one local ACID transaction. A CDC reader (like Debezium reading Postgres WAL) or outbox worker publishes reliably with at-least-once guarantees."
-  - id: "schema-anti-patterns"
-    title: "Schema Anti-Patterns & Interview Tradeoffs"
-    eyebrow: "05 · Synthesis & Follow-Ups"
+        - "No: it records a fact from that moment, which later price changes must not alter"
+        - "Yes: it should always join to the current price"
+        - "Yes: it breaks referential integrity"
+        - "No: joins are impossible on order tables"
+      correctIndex: 0
+      explanation: "The price paid and the current price are different facts. Storing both is not duplication."
+  - id: "stores"
+    title: "Which store, and where it splits"
+    eyebrow: "04 · Choose"
+    checkpoint:
+      prompt: "Playback progress is sharded by user_id. Which request now has to ask every shard?"
+      options:
+        - "Resume my current episode"
+        - "Save my position"
+        - "List everything I started"
+        - "Count how many people finished episode 7"
+      correctIndex: 3
+      explanation: "Rows for one episode are spread across all users' shards. Keep such totals in a separate, precomputed place."
 levelExpectations:
   mid:
-    - "Identify core entities, primary keys, foreign keys, and many-to-many join tables cleanly."
-    - "Explain when to pick relational SQL (ACID, joins, ad-hoc queries) vs NoSQL key-value/wide-column (massive write throughput, fixed partition-key lookups)."
-    - "Keep large binaries (images, videos, PDFs) in S3/object storage and store only object URLs/keys in the database."
+    - "Names the entities, primary keys and relationships."
+    - "Adds indexes that match the main queries."
+    - "Defaults to a relational database and says why."
   senior:
-    - "Model DynamoDB/Cassandra partition keys and sort keys directly from known query patterns (preventing hot partitions and scatter-gather scans)."
-    - "Apply selective denormalization (precomputed counters, snapshot prices on order line items) while stating how staleness or drift is bounded."
-    - "Solve dual-write consistency across DB + Search/Kafka using the Transactional Outbox or CDC pattern."
+    - "Derives the schema from access patterns and write rates."
+    - "Denormalizes deliberately and says who updates the copy."
+    - "Picks a shard key and names the query it makes expensive."
   staff:
-    - "Mitigate hot-row update contention (e.g., viral tweet like counters or celebrity balance rows) via sharded counters, write-behind batching, or append-only ledgers."
-    - "Reason about online zero-downtime schema migrations (expand-and-contract) and multi-tenant data isolation (shared table vs schema vs shard)."
-    - "Evaluate specialized engines (ClickHouse/OLAP, pgvector/HNSW, Neo4j vs adjacency lists) without introducing gratuitous operational sprawl."
+    - "Separates the source of truth from derived views."
+    - "Plans schema changes and backfills without downtime."
+    - "Keeps the number of datastores as small as the problem allows."
 ---
 
-<Section id="access-patterns-first" title="Access Patterns First, Engines Second" eyebrow="01 · Database Selection">
+<Section id="questions" title="Start from the screens" eyebrow="01 · Access patterns">
 
-Junior candidates pick a database by buzzword ("NoSQL scales better"); Staff engineers reverse the order. They list **every read and write query** the system must serve, quantify the write QPS, read-to-write ratio, dataset size, and consistency invariant, and then pick the simplest engine whose data model matches those queries.
-
-PostgreSQL is the pragmatic default for most transactional systems unless a specific constraint forces you off it:
-- **Needs multi-row ACID transactions, constraints, or evolving relational queries?** Stay on Postgres.
-- **Sustains 50K–500K+ predictable key-value or time-ordered writes/sec with simple access paths?** Move to wide-column / partitioned NoSQL (DynamoDB, Cassandra).
-- **Requires full-text fuzzy matching, geo-radius, or faceted filtering?** Sync a read replica into Elasticsearch—never make it your source of truth.
-- **Stores megabyte-to-gigabyte media blobs?** Put the bytes in S3/GCS and store only the metadata and object key in your database.
-
-</Section>
-
-<Section id="sql-vs-nosql" title="Relational vs. Document vs. Wide-Column vs. Time-Series" eyebrow="02 · The Storage Landscape">
-
-Each database family optimizes a different physical storage layout on disk—and therefore forces a distinct modeling discipline.
+Take a podcast app. Before drawing any table, write down what it asks the database and how often. These **access patterns** decide almost everything else.
 
 <TradeoffTable
-  headers={["Engine Family", "Physical Strength", "Schema & Query Style", "Failure Mode if Misused"]}
+  headers={["Question", "How often", "Freshness"]}
   rows={[
-    ["Relational (Postgres, MySQL)", "B-tree clustered/secondary indexes, MVCC, multi-row ACID.", "Normalized tables (3NF), foreign keys, expressive joins & aggregations.", "Hot single-node write lock contention or multi-TB vacuum/failover pain without sharding."],
-    ["Document (MongoDB, Firestore)", "Self-contained JSON/BSON documents stored contiguously.", "Embed bounded 1-to-few sub-objects; avoid unbounded array growth (16 MB doc cap).", "Using documents for heavily linked many-to-many graphs forces slow application-side joins."],
-    ["Wide-Column (DynamoDB, Cassandra)", "LSM-tree append-only writes + hash-partitioned sorted range keys.", "Design table *per query*: `(PK, SK)` dictates every access path.", "Scanning without a Partition Key triggers full-cluster scatter-gather; uneven PK creates hot shards."],
-    ["Time-Series / OLAP (Timescale, ClickHouse)", "Columnar compression + time-bucketed partitions.", "Append-only metrics, logs, analytics rollups over time windows.", "High-frequency random row `UPDATE`/`DELETE` kills columnar compaction throughput."]
+    ["Episodes of this show, newest first", "Very often", "Minutes old is fine"],
+    ["New episodes from shows I follow", "Every app open", "Minutes old is fine"],
+    ["Where was I in this episode?", "On every play", "Must be my latest"],
+    ["Save my position", "Every 10 s while playing", "Must not go backwards"],
+    ["Publish an episode", "Rare", "Visible soon"]
   ]}
 />
 
-### Designing a Wide-Column Key Correctly
+One row hides a surprise. Check the write rate.
 
-When choosing Cassandra or DynamoDB for massive write scale (e.g., chat messages, IoT telemetry, or activity feeds), your **Partition Key (PK)** controls which physical shard owns the data, and your **Clustering / Sort Key (SK)** controls on-disk sort order within that partition.
-
-For a chat system, setting `PK = channel_id` and `SK = message_id DESC` (using a time-sortable Snowflake/ULID) stores a channel's messages contiguously on one partition in newest-first order—making "fetch last 50 messages" a single sequential disk read. Setting `PK = sender_id` instead would scatter a channel's history across thousands of shards. Conversely, if a single Discord mega-channel receives 50,000 messages/sec, `PK = channel_id` creates a hot partition, which you fix via **composite bucketing**: `PK = (channel_id, day_bucket)` or `(channel_id, hash % 10)`.
-
-### Modeling Many-to-Many Relationships & Polymorphic Links
-
-In relational schemas, model many-to-many edges (`users <-> channels`, `orders <-> products`) using an explicit **junction table** with a composite primary key `(left_id, right_id)` plus a reverse index `(right_id, left_id)` so queries traverse efficiently in both directions. When modeling polymorphic attachments (e.g., comments belonging to either a `post` or a `video`), prefer explicit nullable foreign keys with a `CHECK` constraint (`(post_id IS NOT NULL) <> (video_id IS NOT NULL)`) over untyped `(target_type, target_id)` pairs—preserving real database foreign-key integrity and cascade safety.
-
-</Section>
-
-<Section id="normalization-denormalization" title="Normalization vs. Denormalization & Counter Tables" eyebrow="03 · Schema Evolution & Write Contention">
-
-**Normalization** stores each fact once (`users`, `orders`, `products`), eliminating update anomalies and guaranteeing consistency. Three scenarios legitimately justify **denormalization**:
-
-1. **Historical Snapshots (Immutable Facts):** An `order_items` row *must* copy `unit_price_cents` and `product_title` at checkout time rather than joining `products.price_cents` later—otherwise updating a product's price alters historical receipts.
-2. **Read-Heavy Precomputation & Counter Caches:** Running `SELECT COUNT(*) FROM likes WHERE post_id = ?` on every timeline render melts Postgres under load. Storing `like_count` directly on `posts` (or in Redis) reduces reads to `O(1)`.
-3. **Avoid Cross-Service Joins:** In microservice architectures, the Orders service stores `customer_display_name` or `shipping_address_snapshot` locally rather than making a synchronous RPC to the Users service on every order list render—keeping checkout reads fast and resilient even if the Users service restarts.
-
-<Callout tone="warn" title="Beware single-row update contention on hot counters">
-Updating `UPDATE posts SET like_count = like_count + 1 WHERE id = 42` serializes every concurrent write on a single row lock in Postgres. For viral posts hitting thousands of likes/sec, shard the counter across `K` sub-rows `(post_id, bucket_0..K-1)` and sum the `K` buckets on read, or buffer increments in Redis/Kafka and flush batched `+= N` deltas every second.
-</Callout>
-
-<BackOfEnvelope
-  title="Document Embedding vs. Separate Table Sizing"
-  items={[
-    {
-      label: "Bounded Embedding (Order -> 5 Items)",
-      formula: "5 items * 120 B = 600 B inline JSONB/BSON",
-      result: "Embed safely",
-      note: "Always read together, bounded cardinality, zero join overhead."
-    },
-    {
-      label: "Unbounded Reference (Celebrity -> 50M Followers)",
-      formula: "50M * 8 B ID = 400 MB array",
-      result: "Separate join/edge table",
-      note: "Exceeds 16 MB document limits and rewrites hundreds of MB on every new follow."
-    }
+<Estimator
+  title="Position saves"
+  inputs={[
+    { id: "listeners", label: "People listening at once", min: 1000, max: 10000000, value: 1000000, log: true },
+    { id: "gap", label: "Seconds between saves", min: 1, max: 60, value: 10, step: 1 }
+  ]}
+  outputs={[
+    { label: "Writes per second", formula: "listeners / gap", unit: "/s", note: "Far more than publishing will ever produce.", warnAbove: 20000 }
   ]}
 />
 
 </Section>
 
-<Section id="specialized-models" title="Graphs, Vectors, Blobs, and the Outbox Pattern" eyebrow="04 · Polyglot Persistence">
+<Section id="tables" title="Entities and keys" eyebrow="02 · Schema">
 
-Real architectures often pair a transactional database with one or two specialized stores:
+The nouns in those questions become tables. A **primary key** names one row. Prefer a generated id over an email or title, which can change. A **foreign key** points at another table's row.
 
-- **Blob / Object Storage (S3, GCS):** Store images, audio, videos, and exports directly via **presigned upload URLs** so multi-megabyte streams never pass through your API servers. Keep only `object_key`, `content_type`, `byte_size`, and `checksum` in SQL.
-- **Graph Data (Social Follow / Fraud Rings):** Shallow 1-hop or 2-hop lookups ("friends of user X") scale cleanly in indexed SQL adjacency tables (`(follower_id, followee_id)` + reverse index `(followee_id, follower_id)`). Dedicated graph DBs (Neo4j) or in-memory adjacency partitions earn their keep only on deep 3–6 hop traversals and shortest-path queries.
-- **Vector Indexes (pgvector, Pinecone, Qdrant):** Use HNSW or IVF indexes for semantic embedding similarity (`cosine` / `L2`). Keep pgvector inside Postgres when corpus size is modest (`< 10M` vectors) and metadata filtering + transactional sync matter more than raw QPS; split to a dedicated vector store at hundreds of millions of vectors.
+<ClassMap
+  classes={[
+    { id: "user", name: "users", job: "One person", fields: ["id (PK)", "email (unique)"] },
+    { id: "sub", name: "subscriptions", job: "Who follows what", fields: ["user_id (FK)", "show_id (FK)", "PK: both"] },
+    { id: "show", name: "shows", job: "One podcast", fields: ["id (PK)", "title"] },
+    { id: "ep", name: "episodes", job: "One release", fields: ["id (PK)", "show_id (FK)", "published_at", "audio_url"] },
+    { id: "prog", name: "progress", job: "Where a person stopped", fields: ["user_id (FK)", "episode_id (FK)", "seconds", "PK: both"] }
+  ]}
+  links={[
+    { from: "sub", to: "user", kind: "uses" },
+    { from: "sub", to: "show", kind: "uses" },
+    { from: "ep", to: "show", kind: "uses", note: "many per show" },
+    { from: "prog", to: "user", kind: "uses" },
+    { from: "prog", to: "ep", kind: "uses" }
+  ]}
+/>
 
-Whenever a single business write must update **both** your source-of-truth DB and an external index/stream (Elasticsearch, Redis, Kafka), avoid dual writes in application code. Commit the business mutation and an `outbox` row inside **one ACID transaction**, and stream the `outbox` table asynchronously via **Debezium CDC** (reading the Postgres WAL) or a reliable relay worker.
+Following shows is **many-to-many**, so it needs its own table. Its two-column key also blocks following twice. The audio itself goes in object storage; the row holds only its address.
+
+An **index** is a sorted lookup structure that avoids scanning the whole table. Add one per important question: `episodes (show_id, published_at)` answers the first. Each index makes writes slower and takes space, so do not index everything.
+
+Let the database enforce what it can with `UNIQUE`, `NOT NULL` and `CHECK (seconds >= 0)`. Application checks miss races.
 
 </Section>
 
-<Section id="schema-anti-patterns" title="Schema Anti-Patterns & Interview Tradeoffs" eyebrow="05 · Synthesis & Follow-Ups">
+<Section id="copies" title="When to copy data" eyebrow="03 · Normalization">
 
-Avoid these recurring modeling mistakes during interviews:
+A **normalized** schema stores each fact once. A **denormalized** one repeats facts so reads need fewer joins. Start normalized. Copy only for a measured read problem, as with the home screen here.
 
-- **Entity-Attribute-Value (EAV) tables** (`entity_id, attr_name, attr_value`) for semi-structured fields where **JSONB + GIN index** in Postgres gives far cleaner queries and type safety.
-- **Using `AUTO_INCREMENT` integers carelessly across distributed shards** without step offsets or switching to **UUIDv7 / Snowflake 64-bit IDs** (which remain globally unique *and* monotonically time-sorted for healthy B-tree page append locality, unlike random UUIDv4!).
-- **Soft-Delete (`deleted_at`) Pollution on Unique Indexes:** Marking deleted rows with `deleted_at IS NOT NULL` breaks naive `UNIQUE (email)` constraints when a user deletes their account and re-registers. Fix this cleanly with a Postgres **partial unique index** (`CREATE UNIQUE INDEX uq_users_active_email ON users (email) WHERE deleted_at IS NULL`) or move deleted accounts to a separate archive table.
-- **Zero-downtime migrations ignored:** Running `ALTER TABLE ADD COLUMN ... NOT NULL DEFAULT ...` on legacy engines or renaming a live column breaks rolling deploys. Production teams use **Expand-and-Contract** (add nullable column -> dual-write -> backfill -> switch reads -> drop old column).
-
-<FollowUps
+<Approaches
+  title="Building 'new from shows you follow'"
   items={[
-    {
-      question: "Why does random UUIDv4 hurt B-tree insert performance compared to UUIDv7 or Snowflake IDs?",
-      signal: "Explains that random 128-bit UUIDv4 keys insert into arbitrary leaf pages across the entire B-tree index, causing frequent page splits, dirty cache eviction, and random SSD I/O, whereas time-ordered UUIDv7/Snowflake IDs append cleanly to the rightmost leaf pages.",
-      redFlag: "Claims UUIDv4 is just slower because strings are 36 characters long."
-    },
-    {
-      question: "How do you store 10-billion-row audit logs in Postgres without vacuum and query latency degrading over time?",
-      signal: "Partitions the table by time range (e.g., monthly or weekly partitions), keeps only recent hot partitions in fast NVMe/RAM, detaches/archives old partitions to S3 Parquet, and drops expired partitions instantaneously via DROP TABLE instead of costly DELETE.",
-      redFlag: "Suggests running a nightly DELETE FROM logs WHERE created_at < ... across a single monolithic table."
-    }
+    { name: "Copy the show title onto everything", verdict: "breaks", how: "Put title and artwork on every episode and subscription row so no join is needed.", bad: ["Renaming a show rewrites huge numbers of rows", "A half-finished update leaves two titles"] },
+    { name: "Join at read time", verdict: "works", how: "Join subscriptions to episodes on show_id, sort by published_at, take 20.", good: ["One copy of every fact", "Always current"], bad: ["Cost grows with the number of shows followed"], pick: "Most people follow a modest number of shows." },
+    { name: "Precompute a feed per user", verdict: "scales", how: "When an episode is published, add its id to each follower's list in a cache or table. Keep titles out of it.", good: ["Opening the app is one lookup"], bad: ["A show with millions of followers means millions of writes", "The list can lag and must be rebuildable"], pick: "Reading the join has become too slow." }
+  ]}
+/>
+
+Whenever you copy, say which copy is the truth, who refreshes the other and how stale it may be.
+
+</Section>
+
+<Section id="stores" title="Which store, and where it splits" eyebrow="04 · Choose">
+
+A relational database is the sensible default: joins, constraints and transactions come built in. Move a piece elsewhere only when a specific question forces it.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What does this data mostly need?", options: [
+      { label: "Relations, transactions", to: "sql" },
+      { label: "Lookup by one key, very fast", to: "kv" },
+      { label: "Huge append rate, read by range", to: "wide" },
+      { label: "Self-contained nested records", to: "doc" }
+    ] },
+    sql: { answer: "Relational (PostgreSQL, MySQL)", why: "Users, shows, episodes and subscriptions." },
+    kv: { answer: "Key-value (Redis, DynamoDB)", why: "Playback position by user and episode. You give up joins and ad hoc queries." },
+    wide: { answer: "Wide-column (Cassandra, HBase)", why: "Listening events, partitioned by user and ordered by time. Design one table per query." },
+    doc: { answer: "Document (MongoDB, Firestore)", why: "Records read and written whole, with fields that differ. Poor fit when the same fact is nested in many documents." }
+  }}
+/>
+
+Graph databases suit open-ended path queries, which a follow list is not.
+
+When one machine is not enough, you **shard**: split rows across machines by a **shard key**. Here `progress` splits by `user_id`, so every play and save touches one machine. Try each scheme below, then switch on the celebrity.
+
+<Concept3D scene="shards" set={{ by: "hash", n: 4 }} title="Which machine gets the row?" />
+
+Splitting by time would send every new write to the newest shard.
+
+<ArchFlow
+  title="One truth, two helpers"
+  stages={["One database", "Split by need"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Player app", at: [0, 1] },
+    { id: "api", kind: "service", label: "API", at: [1.4, 1], copies: 3 },
+    { id: "pg", kind: "db", label: "Postgres", sub: "catalog, follows", at: [3, 0], why: "The source of truth for relationships." },
+    { id: "kv", kind: "db", label: "Progress store", sub: "key: user, episode", at: [3, 2], since: 1, why: "Takes the heavy stream of position saves. Sharded by user." },
+    { id: "feed", kind: "cache", label: "Feed cache", sub: "episode ids", at: [4.4, 0], since: 1, why: "A derived copy. Losing it costs time, not data." }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "pg" },
+    { from: "api", to: "kv", since: 1 },
+    { from: "pg", to: "feed", label: "fills", since: 1 }
+  ]}
+  flows={[
+    { id: "save", label: "Save position", steps: [
+      { from: "app", to: "api", packet: "ep 9 at 312 s", say: "Sent every few seconds." },
+      { from: "api", to: "kv", say: "One write on one shard. A client sequence number stops a late request from rewinding." }
+    ] },
+    { id: "down", label: "Progress store down", steps: [
+      { from: "app", to: "api", packet: "save", say: "A listener is mid-episode." },
+      { from: "api", to: "kv", packet: "error", tone: "fail", down: ["kv"], say: "The save fails. Audio keeps playing and the app retries later." },
+      { from: "api", to: "pg", packet: "browse", down: ["kv"], say: "Browsing still works, because it never depended on that store." }
+    ] }
   ]}
 />
 

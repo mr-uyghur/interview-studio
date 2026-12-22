@@ -1,0 +1,93 @@
+---
+id: "code/matrices/rotate-image"
+subtitle: "Rotate a square grid in place with two flips that are each easy to write."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/matrices/rotate-image"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "turn"
+    title: "A quarter turn, no second grid"
+    eyebrow: "01 · Understand"
+  - id: "flips"
+    title: "Two flips make a turn"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You transpose first, then reverse the order of the rows instead of reversing each row. What do you get?"
+      options:
+        - "A clockwise turn"
+        - "A counterclockwise turn"
+        - "A half turn"
+        - "The original grid"
+      correctIndex: 1
+      explanation: "Cell (r, c) goes to (c, r) and then to (n − 1 − c, r), which is the counterclockwise mapping."
+  - id: "check"
+    title: "Getting the indices right"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "In the transpose, why does the inner loop start at `r + 1`?"
+      options:
+        - "To skip the last row"
+        - "Looping over every cell would swap each pair twice and undo it"
+        - "The first column never moves"
+        - "To keep the time O(n)"
+      correctIndex: 1
+      explanation: "Visit each pair once, from above the diagonal. Diagonal cells swap with themselves."
+levelExpectations:
+  mid:
+    - "Writes transpose and row reversal without index errors."
+  senior:
+    - "Derives the mapping (r, c) to (c, n − 1 − r) and shows the two flips compose to it."
+  staff:
+    - "Offers a rotated view that remaps indices instead of moving data, and says when that is better."
+---
+
+<Section id="turn" title="A quarter turn, no second grid" eyebrow="01 · Understand">
+
+Turn an `n × n` grid 90° clockwise by changing the grid itself.
+
+With a second grid this is one line: the value at `(r, c)` goes to `(c, n − 1 − r)`. In place, writing it there destroys a value you still need.
+
+</Section>
+
+<Section id="flips" title="Two flips make a turn" eyebrow="02 · Idea">
+
+A flip only ever swaps pairs, so nothing is lost. Follow one cell through both:
+
+<TradeoffTable
+  headers={["Step", "Cell at (r, c) goes to"]}
+  rows={[
+    ["Transpose (flip over the diagonal)", "(c, r)"],
+    ["Then reverse each row", "(c, n − 1 − r)"]
+  ]}
+/>
+
+The final position is exactly the clockwise target.
+
+<KeyIdeas
+  items={[
+    { icon: "refresh", title: "Clockwise", text: "Transpose, then reverse each row." },
+    { icon: "scale", title: "Counterclockwise", text: "Transpose, then reverse the order of the rows." },
+    { icon: "layers", title: "Half turn", text: "Reverse the row order, then reverse each row. No transpose." }
+  ]}
+/>
+
+</Section>
+
+<Section id="check" title="Getting the indices right" eyebrow="03 · Interview">
+
+Test on a 2 by 2 grid by hand: `[[1,2],[3,4]]` must become `[[3,1],[4,2]]`.
+
+<Callout tone="note" title="The other method">
+
+You can also move four cells at once, ring by ring, holding one in a temporary. It touches each cell once but has four index expressions that are easy to get wrong.
+
+</Callout>
+
+Both methods are `O(n²)` time, which is the minimum since every cell but a centre must move, and `O(1)` extra space. For a rectangular grid the shape changes to `n × m`, so you need a new one.
+
+</Section>

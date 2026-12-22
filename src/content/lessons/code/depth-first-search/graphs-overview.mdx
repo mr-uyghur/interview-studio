@@ -1,0 +1,131 @@
+---
+id: "code/depth-first-search/graphs-overview"
+subtitle: "Six words describe almost every graph question, and each one changes what your search has to do."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "words"
+    title: "Dots, lines and six words"
+    eyebrow: "01 · Vocabulary"
+    checkpoint:
+      prompt: "An undirected graph has 5 nodes and 4 edges. Is it a tree?"
+      options:
+        - "Yes, a tree always has one edge fewer than nodes"
+        - "No, a tree needs as many edges as nodes"
+        - "Only if it is also connected"
+        - "Only if some node has two children"
+      correctIndex: 2
+      explanation: "A triangle plus one separate edge has 5 nodes and 4 edges, with a cycle and two pieces. The edge count alone proves nothing."
+  - id: "storage"
+    title: "How a graph arrives"
+    eyebrow: "02 · Input"
+    checkpoint:
+      prompt: "A social graph has a million users with about 200 friends each. Why not an adjacency matrix?"
+      options:
+        - "It needs a trillion cells, nearly all of them empty"
+        - "A matrix cannot store undirected edges"
+        - "Looking up one pair is too slow in a matrix"
+        - "DFS does not work on a matrix"
+      correctIndex: 0
+      explanation: "A matrix costs V × V whatever the edge count. A list costs V + E, here about 200 million entries."
+  - id: "recognise"
+    title: "Hearing the graph in a question"
+    eyebrow: "03 · Recognise it"
+levelExpectations:
+  mid:
+    - "Turns an edge list into neighbours and keeps a visited set without being told."
+    - "States time as O(V + E)."
+  senior:
+    - "Names the nodes and edges of a word problem before writing code."
+    - "Asks whether edges have direction or weight, and whether the graph is connected."
+  staff:
+    - "Picks the representation from size and density, and estimates memory."
+---
+
+<Section id="words" title="Dots, lines and six words" eyebrow="01 · Vocabulary">
+
+A graph is a set of **nodes** (things) joined by **edges** (relations between two things). Cities and roads, people and friendships, courses and prerequisites.
+
+Step through one small graph and collect the words.
+
+<StepPlayer
+  title="The vocabulary on one picture"
+  frames={[
+    { title: "Neighbours", note: "B's neighbours are the nodes one edge away: A and C. A search only ever asks a node for this list.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.2 }, { id: "B", tone: "active", x: 0.35, y: 0.55 }, { id: "C", tone: "compare", x: 0.1, y: 0.85 }, { id: "D", x: 0.65, y: 0.25 }, { id: "E", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", tone: "active" }, { from: "B", to: "C", tone: "active" }, { from: "C", to: "A" }, { from: "D", to: "E" }] }
+    ] },
+    { title: "Cycle", note: "A, B, C, back to A. Without a visited set a search can walk this loop forever.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "bad", x: 0.1, y: 0.2 }, { id: "B", tone: "bad", x: 0.35, y: 0.55 }, { id: "C", tone: "bad", x: 0.1, y: 0.85 }, { id: "D", x: 0.65, y: 0.25 }, { id: "E", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", tone: "bad" }, { from: "B", to: "C", tone: "bad" }, { from: "C", to: "A", tone: "bad" }, { from: "D", to: "E" }] }
+    ] },
+    { title: "Connected components", note: "No path leads from the triangle to D. This graph has two pieces, so one search from A never sees D or E.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "done", x: 0.1, y: 0.2 }, { id: "B", tone: "done", x: 0.35, y: 0.55 }, { id: "C", tone: "done", x: 0.1, y: 0.85 }, { id: "D", tone: "alt", x: 0.65, y: 0.25 }, { id: "E", tone: "alt", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A", tone: "done" }, { from: "D", to: "E", tone: "alt" }] }
+    ] },
+    { title: "Directed", note: "An arrow goes one way. You can walk A to B to C, but not from C back. Prerequisites and web links look like this.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "active", x: 0.1, y: 0.2 }, { id: "B", x: 0.35, y: 0.55 }, { id: "C", x: 0.1, y: 0.85 }, { id: "D", x: 0.65, y: 0.25 }, { id: "E", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", directed: true }, { from: "B", to: "C", directed: true }, { from: "A", to: "C", directed: true }, { from: "D", to: "E", directed: true }] }
+    ] },
+    { title: "Weighted", note: "Each edge carries a cost. DFS can still say what is reachable, but cheapest routes need other tools such as Dijkstra.", panels: [
+      { kind: "graph", nodes: [{ id: "A", x: 0.1, y: 0.2 }, { id: "B", x: 0.35, y: 0.55 }, { id: "C", x: 0.1, y: 0.85 }, { id: "D", x: 0.65, y: 0.25 }, { id: "E", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", label: "4" }, { from: "B", to: "C", label: "1" }, { from: "C", to: "A", label: "9" }, { from: "D", to: "E", label: "2" }] }
+    ] },
+    { title: "Tree", note: "Drop C to A and add B to D. Now it is connected with no cycle: exactly one path between any two nodes, and one edge fewer than nodes.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "done", x: 0.1, y: 0.2 }, { id: "B", tone: "done", x: 0.35, y: 0.55 }, { id: "C", tone: "done", x: 0.1, y: 0.85 }, { id: "D", tone: "done", x: 0.65, y: 0.25 }, { id: "E", tone: "done", x: 0.9, y: 0.7 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "B", to: "D", tone: "active" }, { from: "D", to: "E", tone: "done" }] }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="storage" title="How a graph arrives" eyebrow="02 · Input">
+
+You will mostly meet three inputs:
+
+- **Edge list**, such as `[[0,1],[1,2]]`. Turn it into an adjacency list first.
+- **Adjacency list**: each node maps to its neighbours. Ready to search.
+- **Grid**: each cell is a node, and the cells above, below and beside it are its neighbours. Build nothing.
+
+The other form, a V × V matrix of yes or no, answers "are these two joined?" instantly and pays for every pair that is not.
+
+<BarCompare
+  title="Cells or entries stored: 1,000 nodes, 5,000 undirected edges"
+  items={[
+    { label: "Adjacency matrix", value: 1000000, note: "1,000 × 1,000", tone: "bad" },
+    { label: "Adjacency list", value: 11000, note: "1,000 lists + 10,000 entries", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="recognise" title="Hearing the graph in a question" eyebrow="03 · Recognise it">
+
+Many questions never say "graph". Look for things, and a rule that says which two are related. Then pick the tool.
+
+<DecisionPath
+  title="What is being asked?"
+  start="ask"
+  nodes={{
+    ask: { ask: "What does the question want to know?", options: [
+      { label: "What can I reach, or how many groups?", to: "dfs" },
+      { label: "Fewest moves", to: "bfs" },
+      { label: "A valid order of tasks", to: "topo" },
+      { label: "Cheapest route with costs", to: "weight" }
+    ] },
+    dfs: { answer: "DFS with a visited set", why: "Start a new search at every node not yet seen. The number of starts is the number of groups." },
+    bfs: { answer: "Breadth-first search", why: "It visits in order of distance, so the first arrival uses the fewest edges." },
+    topo: { answer: "Topological sort", why: "The graph is directed. An order exists only when there is no cycle." },
+    weight: { answer: "Dijkstra or a relative", why: "Edge counts no longer measure cost. Negative costs need Bellman-Ford instead." }
+  }}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Accounts that share an email belong to one person. What are the nodes and edges?", back: "Nodes: accounts. Edge: two accounts share an email. Count or merge connected components." },
+    { front: "Turn a word into another, one letter at a time. What is the graph?", back: "Nodes: words. Edge: two words differ by one letter. Fewest changes means BFS." },
+    { front: "A grid of rooms and walls. What is the graph?", back: "Nodes: open cells. Edges: the four neighbours, computed when needed." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,102 @@
+---
+id: "code/depth-first-search/flood-fill"
+subtitle: "The paint bucket tool: recolour everything connected to one pixel, and dodge the loop it can cause."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/flood-fill"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "bucket"
+    title: "Click, and a region changes"
+    eyebrow: "01 · Understand"
+  - id: "paint"
+    title: "The paint is the memory"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why does this search need no visited set?"
+      options:
+        - "A grid cannot contain cycles"
+        - "A painted pixel no longer matches the old colour, so it is rejected"
+        - "Each pixel has only one neighbour that leads to it"
+        - "The recursion order never returns to a pixel"
+      correctIndex: 1
+      explanation: "The repaint doubles as the mark. That works only while the new colour differs from the old one."
+  - id: "catch"
+    title: "The one-line trap"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The new colour equals the old and you removed the early return. What happens with two or more matching pixels?"
+      options:
+        - "The picture is painted twice, then returns"
+        - "Only the start pixel changes"
+        - "Neighbours keep calling each other until the stack overflows"
+        - "It returns at once"
+      correctIndex: 2
+      explanation: "Painting changes nothing, so every pixel still looks new."
+levelExpectations:
+  mid:
+    - "Writes the four-way recursion with bounds and colour checks."
+    - "Catches the equal-colour case."
+  senior:
+    - "Explains that the repaint replaces the visited set."
+    - "Offers an explicit stack for huge images."
+  staff:
+    - "Discusses scanline filling and tiling for very large images."
+---
+
+<Section id="bucket" title="Click, and a region changes" eyebrow="01 · Understand">
+
+`image` is a grid of colour numbers. You click the pixel at `(sr, sc)` with a new `color`. That pixel, and every pixel linked to it through side-by-side pixels of the **same original colour**, gets the new colour. Return the picture.
+
+Pixels of the right colour that only touch at a corner, or sit behind a different colour, stay as they are.
+
+</Section>
+
+<Section id="paint" title="The paint is the memory" eyebrow="02 · Idea">
+
+Save the old colour before anything changes. Then each call does three things:
+
+1. Leave if the cell is outside the picture or not the old colour.
+2. Paint it.
+3. Try the four sides.
+
+Painting before recursing is what stops two neighbours from calling each other.
+
+</Section>
+
+<Section id="catch" title="The one-line trap" eyebrow="03 · Interview">
+
+If `color == old`, painting leaves no mark. Watch two pixels:
+
+<SequencePlayer
+  title="Filling colour 2 with colour 2, no early return"
+  actors={[
+    { id: "a", label: "Pixel A" },
+    { id: "b", label: "Pixel B" }
+  ]}
+  steps={[
+    { from: "a", to: "b", text: "paint A = 2, visit B", state: { depth: 2 } },
+    { from: "b", to: "a", text: "paint B = 2, visit A", tone: "bad", state: { depth: 3 }, note: "A is still colour 2, so it matches again." },
+    { from: "a", to: "b", text: "paint A = 2, visit B", tone: "bad", state: { depth: 4 } },
+    { from: "b", to: "a", text: "and so on until overflow", tone: "bad", state: { depth: 1000 }, note: "Python gives up at around 1,000 frames." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "The image is 4,000 by 4,000 pixels.",
+      signal: "Recursion can go 16 million deep. Use your own stack, painting a pixel as you push it."
+    },
+    {
+      question: "Also fill across diagonals.",
+      signal: "Add the four diagonal offsets. Nothing else changes."
+    }
+  ]}
+/>
+
+</Section>

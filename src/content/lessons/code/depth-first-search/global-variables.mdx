@@ -1,0 +1,86 @@
+---
+id: "code/depth-first-search/global-variables"
+subtitle: "Send facts down as arguments, and collect the answer in one shared variable when returning it would be awkward."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/global-variables"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "task"
+    title: "Ancestors matter"
+    eyebrow: "01 · The task"
+  - id: "two-channels"
+    title: "Down and sideways"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why are low and high parameters, but best is not?"
+      options:
+        - "Parameters are faster than shared variables"
+        - "low and high belong to one path; best belongs to the whole tree"
+        - "best cannot be passed to a function"
+        - "low and high never change"
+      correctIndex: 1
+      explanation: "Each call gets its own copy of its arguments, so a sibling never sees another branch's extremes. best must survive every return."
+  - id: "choose"
+    title: "When to use which"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You collect matching nodes by returning a new list from every call and concatenating. What is the worst-case cost?"
+      options:
+        - "O(n)"
+        - "O(log n)"
+        - "O(n²), from copying the same items at every level"
+        - "O(2ⁿ)"
+      correctIndex: 2
+      explanation: "On a chain, an item found near the bottom is copied once per ancestor. Appending to one shared list copies it never."
+levelExpectations:
+  mid:
+    - "Adds a helper function when the recursion needs more arguments than the given signature."
+    - "Declares the shared variable inside the outer function, not at module level."
+  senior:
+    - "Explains why path state goes in arguments and tree-wide state goes outside."
+  staff:
+    - "Points out that a shared variable couples calls, and keeps a pure version ready for parallel or memoised use."
+---
+
+<Section id="task" title="Ancestors matter" eyebrow="01 · The task">
+
+Find the largest `|a − b|` where node `a` is an **ancestor** of node `b`: somewhere above it on the way to the root.
+
+A node's children know nothing about what is above them, so returning values upward is not enough on its own. Trying every ancestor and descendant pair costs `O(n²)` on a chain.
+
+</Section>
+
+<Section id="two-channels" title="Down and sideways" eyebrow="02 · Idea">
+
+Against any node, the worst gap is with either the **smallest** or the **largest** value above it. So two numbers summarise the whole path, however long.
+
+Pass them **down** as arguments. The given function takes only `root`, so write an inner helper that takes `node`, `low` and `high`.
+
+The answer could come from any branch. Instead of returning it up through every level, keep one `best` in the outer function and let calls raise it. In Python, the inner function needs `nonlocal best` to assign to it.
+
+Watch the badges: they differ between siblings, while `best` only grows.
+
+</Section>
+
+<Section id="choose" title="When to use which" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three ways to get the answer out"
+  items={[
+    { name: "Build and merge lists", verdict: "breaks", how: "Every call returns its own list of results and the parent concatenates them.", bad: ["The same items are copied at every level: O(n²) on a chain"], good: ["No shared state"] },
+    { name: "Return a value", verdict: "works", how: "Each call returns the best gap in its subtree and the parent takes the max of three numbers.", good: ["Pure and easy to test"], bad: ["More plumbing when there are several results"], pick: "The result is one number that combines cleanly." },
+    { name: "One shared variable", verdict: "scales", how: "Calls update a variable or append to a list that the outer function owns.", good: ["No merging", "Short code"], bad: ["Calls are no longer independent"], pick: "You collect many items, or what a parent needs differs from the answer." }
+  ]}
+/>
+
+<Callout tone="warn" title="Not truly global">
+
+A module-level variable keeps its value between test cases. Declare it inside the outer function so every run starts fresh.
+
+</Callout>
+
+</Section>

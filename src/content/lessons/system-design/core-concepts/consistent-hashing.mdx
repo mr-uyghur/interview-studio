@@ -1,237 +1,181 @@
 ---
 id: "system-design/core-concepts/consistent-hashing"
-subtitle: "Partitioning stateful caches, shards, and coordination rings without triggering cascading cache stampedes on topology changes."
-readingMinutes: 15
+subtitle: "Spread keys over servers so that adding or losing one server moves only a small share of them."
+readingMinutes: 7
 layout: "editorial"
 tier: 3
 stagePluginId: "consistent-hashing"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Load percentages come from our simulation with 1,500 sample keys and a simple hash; real hashes and key sets give different figures."
 sections:
-  - id: "problem-framing"
-    title: "Consistent Hashing via an Example"
-    eyebrow: "01 · Problem Framing"
-    simPresetId: "example"
-  - id: "naive-modulo"
-    title: "First Attempt: Simple Modulo Hashing"
-    eyebrow: "02 · Naive Baseline"
+  - id: "modulo"
+    title: "The formula that reshuffles everything"
+    eyebrow: "01 · The problem"
     simPresetId: "naive-modulo"
-  - id: "ring-vnodes"
-    title: "Consistent Hashing Ring & Virtual Nodes"
-    eyebrow: "03 · Ring Geometry & Skew"
+    checkpoint:
+      prompt: "You go from 9 servers to 10 using hash(key) % N. About what share of keys change server?"
+      options:
+        - "10%"
+        - "50%"
+        - "11%"
+        - "90%"
+      correctIndex: 3
+      explanation: "A key stays only if both remainders match, which happens for about 1 key in 10. The other 90% move."
+  - id: "ring"
+    title: "Put servers and keys on a circle"
+    eyebrow: "02 · The idea"
     simPresetId: "ring-vnodes"
     checkpoint:
-      prompt: "You deploy 4 cache servers on a consistent hash ring with vnodesPerNode = 1. Traffic is uniform across 10,000 keys. What breaks first?"
+      prompt: "A server dies on a ring where each server has one point. Where do its keys go?"
       options:
-        - "Every request misses because FNV-1a cannot hash strings consistently"
-        - "Random placement creates severe arc-length imbalance (2x–4x skew), saturating one node while others sit idle"
-        - "All keys always map to cache-1 regardless of hash value"
-        - "Consistent hashing requires ZooKeeper consensus on every read"
-      correctIndex: 1
-      explanation: "With only 1 token per physical server, four random positions around [0, 2^32) partition the circle unevenly. One server owns a disproportionately huge arc, crosses utilization rho > 1 first, and spikes p99 latency even when cluster-wide average CPU is below 50%."
-  - id: "node-failure"
-    title: "Data Movement on Node Failure & Scale-Out"
-    eyebrow: "04 · Minimal Disruption"
-    simPresetId: "node-failure"
-  - id: "hot-key"
-    title: "Addressing Hot Spots (Key Salting & L1 Caches)"
-    eyebrow: "05 · Celebrity Key Skew"
+        - "All to the next server clockwise"
+        - "Evenly to all survivors"
+        - "They are rehashed with a new formula"
+        - "To the server with the fewest keys"
+      correctIndex: 0
+      explanation: "With one point per server, one neighbour inherits the whole arc. Many virtual points spread the arc over many neighbours."
+  - id: "hot"
+    title: "Even keys, uneven traffic"
+    eyebrow: "03 · Hot spots"
     simPresetId: "hot-key"
     checkpoint:
-      prompt: "Your ring has 64 virtual nodes per server and healthy uniform key counts, yet cache-3 hits 99% CPU during a Taylor Swift ticket drop while cache-1, cache-2, and cache-4 sit at 15%. Why?"
+      prompt: "Each server has 100 virtual nodes, yet one is overloaded by a single viral key. What helps?"
       options:
-        - "64 vnodes is still too small for uniform key distribution"
-        - "Virtual nodes only balance key *count*, not per-key *request rate* — one hot key hashes to a single owner (cache-3)"
-        - "Consistent hashing only works for writes, not reads"
-        - "Modulo hashing is needed to split hot keys automatically"
+        - "Raising it to 500 virtual nodes"
+        - "Splitting that key into several copies on different servers"
+        - "Using a longer hash"
+        - "Removing the overloaded server"
       correctIndex: 1
-      explanation: "Every request for the exact same key (`celebrity:taylor_swift`) hashes via FNV-1a to the identical 32-bit token (3,719,613,567) and therefore lands clockwise on the exact same physical shard (cache-3). Key salting (`0#..K-1#`) spreads hot-key reads across multiple ring owners."
-  - id: "alternatives"
-    title: "Consistent Hashing vs. Rendezvous & Jump Consistent Hash"
-    eyebrow: "06 · Algorithm Tradeoffs"
-    simPresetId: "real-world"
-  - id: "production-and-interview"
-    title: "Production Rings & When to Use Consistent Hashing"
-    eyebrow: "07 · Decision Matrix & Follow-Ups"
-    simPresetId: "interview"
+      explanation: "Virtual nodes balance how many keys a server owns. They cannot split the traffic of one key."
+  - id: "real"
+    title: "What moving data really involves"
+    eyebrow: "04 · In practice"
+    simPresetId: "node-failure"
 levelExpectations:
   mid:
-    - "Explain why `hash(key) % N` triggers massive cache invalidation (~(N-1)/N keys moving) whenever N changes."
-    - "Draw the `[0, 2^32 - 1]` ring, place servers and keys, and trace clockwise binary-search lookup to the next server token."
-    - "Explain virtual nodes intuitively: splitting each physical server into multiple points around the ring to cut variance."
+    - "Explains why modulo remaps most keys."
+    - "Draws the ring and finds a key's owner."
+    - "Says what virtual nodes are for."
   senior:
-    - "Quantify key remapping (~1/N keys moved on add/remove) and connect mass cache misses directly to origin database stampede collapse."
-    - "Distinguish key-space balance (vnodes) from request-rate skew (hot-key salting / in-process L1 micro-caching) and state the write-fanout / stale-read tradeoff of salting."
-    - "Apply weighted virtual nodes for heterogeneous hardware and describe ring topology distribution (gossip, ZooKeeper/etcd, or Envoy xDS)."
+    - "Separates uneven key counts from uneven traffic."
+    - "Describes how data is copied during a membership change."
+    - "Places replicas on distinct machines and racks."
   staff:
-    - "Compare Ring Consistent Hashing against Rendezvous (HRW) Hashing and Jump Consistent Hash (`O(ln N)` time, zero ring memory, vs fixed contiguous `[0..N-1]` bucket IDs)."
-    - "Design bounded-load consistent hashing (Mirrokni et al.) and dual-read / cache-warming handoff windows so adding a cold node never spikes origin p99."
-    - "Identify where consistent hashing is the WRONG abstraction (range queries -> range partitioning; stateless HTTP workers -> Power-of-Two-Choices / Least-Connections)."
+    - "Compares the ring with fixed slots and rendezvous hashing."
+    - "Explains how every client learns the same membership."
+    - "Protects the database while a new cache node is cold."
 ---
 
-<Section id="problem-framing" title="Consistent Hashing via an Example" eyebrow="01 · Problem Framing">
+<Section id="modulo" title="The formula that reshuffles everything" eyebrow="01 · The problem">
 
-Suppose you operate a distributed in-memory cache (Redis or Memcached) sitting in front of PostgreSQL for 50 million user profiles. The active working set is 180 GB—too large for a single machine's RAM—so you partition keys across `N = 4` cache nodes (`cache-1` through `cache-4`). Every stateless API server must compute independently which cache server owns `user:49102` in microseconds, without consulting a central routing directory on every read.
+Four cache servers, millions of keys. Every app server must work out who holds `session:8812` without asking anyone. The obvious rule is `hash(key) % 4`.
 
-Any distributed routing function for stateful shards must satisfy two competing requirements at once:
-1. **Determinism:** Every API server computes the exact same owner for `user:49102` given the current membership list.
-2. **Minimal Disruption:** When `cache-3` crashes—or when you scale out from 4 nodes to 5 nodes during a traffic surge—nearly all unaffected keys must remain on their existing servers so the origin database does not get crushed by a simultaneous cache miss storm.
+It balances well until the 4 changes. A key with hash 22 lives on server 2 of 4 but server 1 of 3. For caches, a moved key is a miss. For databases, it is data you must copy.
 
-<Callout tone="interview" title="Why minimal disruption is an availability invariant, not a nice-to-have">
-If your cache runs at a 95% hit rate on 100,000 read QPS, Postgres only sees 5,000 QPS. Remapping 75% of keys during a single node restart instantaneously sends 75,000+ QPS straight into Postgres—a **15x origin spike** that triggers connection-pool exhaustion and cascading outage even though 75% of cache RAM is still healthy.
-</Callout>
-
-</Section>
-
-<Section id="naive-modulo" title="First Attempt: Simple Modulo Hashing" eyebrow="02 · Naive Baseline">
-
-The obvious first attempt is modular hashing:
-
-```text
-serverIndex = fnv1a32(key) % N
-```
-
-While `N` stays frozen at `4`, modulo hashing is `O(1)`, requires zero state, and distributes keys evenly. The moment `cache-3` fails and `N` drops from `4` to `3`, the modulus shifts for almost every integer in `[0, 2^32 - 1]`. Because `k % 4` and `k % 3` only agree when `k` happens to map to the same remainder (roughly `1 / lcm(4, 3)` patterns, or ~25% of keys), **~75% of the entire keyspace jumps to a different server**! Scaling up from `4` to `5` is even worse (~80% keys moved).
-
-<InlineStageSlot
-  presetId="naive-modulo"
-  title="Interactive 3D Hash Ring: Node Failure (Modulo vs. Consistent Ring)"
-  caption="When cache-3 goes offline, modulo hashing reshuffles ~75% of keys across surviving nodes while consistent hashing moves only ~25% (1/N)."
-/>
-
-Watch the telemetry in the 3D ring above with `cache-3` failed: naive modulo hashing invalidates roughly three-quarters of healthy cached entries, whereas the consistent ring preserves ~75% of warm keys untouched.
-
-<BackOfEnvelope
-  title="Origin DB Impact During Single-Node Cache Loss (100K QPS, 95% Hit Rate)"
+<BarCompare
+  title="Keys that move when a 5th server joins 4"
+  unit="%"
   items={[
-    {
-      label: "Steady-State Origin Read Load",
-      formula: "100,000 QPS * (1 - 0.95)",
-      result: "5,000 QPS",
-      note: "Comfortably inside a single Postgres primary + 1 replica."
-    },
-    {
-      label: "Modulo Hashing (N = 4 -> 3, ~75% Remapped)",
-      formula: "100,000 QPS * 0.75 cold misses + 5,000 steady",
-      result: "~76,000+ origin QPS",
-      note: "15x spike instantaneously saturates Postgres pools and triggers cascading 504s."
-    },
-    {
-      label: "Consistent Hashing (N = 4 -> 3, ~25% Remapped)",
-      formula: "100,000 QPS * 0.25 cold misses (cache-3's slice only)",
-      result: "~25,000 origin QPS (brief burst)",
-      note: "75% of warm cache stays intact; single-flight coalescing absorbs the remaining 25% smoothly."
-    }
+    { label: "hash % N", value: 80, tone: "bad", note: "Only remainders 0 to 3 out of every 20 hashes stay put." },
+    { label: "Consistent hashing", value: 20, tone: "done", note: "On average, just the new server's fair share." }
   ]}
 />
 
+Below, `cache-3` is already dead. The stage compares how many sample keys moved with the ring and with modulo. Revive it and kill it again.
+
+<InlineStageSlot presetId="naive-modulo" title="Lose one server of four" caption="The Remapped figure reads: ring versus modulo." />
+
 </Section>
 
-<Section id="ring-vnodes" title="Consistent Hashing Ring & Virtual Nodes" eyebrow="03 · Ring Geometry & Skew">
+<Section id="ring" title="Put servers and keys on a circle" eyebrow="02 · The idea">
 
-Consistent hashing solves the `N`-coupling problem by hashing both **servers** and **keys** onto the same fixed circular 32-bit integer ring `[0, 2^32 - 1]` (4,294,967,296 positions) that wraps around from `2^32 - 1` back to `0`.
+Picture the hash values, `0` to `2^32 - 1`, bent into a circle. Hash each server's name to get a point on it. Hash each key too. **A key belongs to the first server point clockwise from it**, wrapping past the top.
 
-To route a key:
-1. Compute `token = fnv1a32(key)`.
-2. Walk **clockwise** around the ring until you hit the first server token `>= token` (wrapping past `0` to the lowest token if `token` exceeds the largest server token).
-3. In code, store all sorted server tokens in an array and resolve the owner via binary search in `O(log(N * V))`.
+A new server takes only the stretch of circle just behind its point. A dead server gives only its own stretch to the next one. Everything else stays.
 
-### Why Bare Physical Tokens Fail: Arc-Length Skew
+One point per server cuts the circle very unevenly, though. So give each server many points, called **virtual nodes**. In the stage, start at 1 and raise the count. The busiest server's share falls from about 36% towards the ideal 25%.
 
-If each of your 4 physical servers only places **1 token** on the ring (`vnodesPerNode = 1`), random hash placement almost never quarters a circle cleanly into four 90-degree slices. One node routinely claims a 170-degree arc (~47% of keys) while another gets a tiny 25-degree sliver (~7%).
+<InlineStageSlot presetId="ring-vnodes" title="Virtual nodes per server" caption="Try 1, 16, 64 and 128. Watch Peak Node and the skew ratio." />
 
-<InlineStageSlot
-  presetId="ring-vnodes"
-  title="Interactive 3D Hash Ring: Virtual Nodes = 1 (Severe Skew)"
-  caption="With vnodesPerNode = 1, four random points partition the ring unevenly—raise Vnodes in Parameters to see max/min skew collapse."
+In code, the ring is a sorted list and the lookup is a binary search. Use a hash that gives the same answer in every process: Python's built-in `hash` for strings does not.
+
+<CodeTabs
+  title="Find a key's owner"
+  python={`def point(s):
+    return int.from_bytes(hashlib.md5(s.encode()).digest()[:4], "big")
+
+ring = sorted((point(f"{node}#{i}"), node) for node in nodes for i in range(100))
+points = [p for p, _ in ring]
+
+def owner(key):
+    i = bisect.bisect_left(points, point(key))
+    return ring[i % len(ring)][1]   # past the end wraps to the start`}
+  typescript={`const point = (s: string) => createHash('md5').update(s).digest().readUInt32BE(0);
+
+const ring = nodes
+  .flatMap((node) => Array.from({ length: 100 }, (_, i) => ({ p: point(node + '#' + i), node })))
+  .sort((a, b) => a.p - b.p);
+
+function owner(key: string): string {
+  const k = point(key);
+  let lo = 0, hi = ring.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ring[mid].p < k) lo = mid + 1;
+    else hi = mid;
+  }
+  return ring[lo % ring.length].node; // past the end wraps to the start
+}`}
 />
 
-The fix is **Virtual Nodes (Vnodes)**: instead of placing 1 point per physical server, hash `V` labels per server (`"cache-1#0"`, `"cache-1#1"`, ..., `"cache-1#63"`) so each physical machine owns `V` interleaved slices around the circle.
-
-- With `V = 1`, standard deviation across nodes hovers around `15%–25%`, creating `2x–4x` max/min load skew.
-- Raising `V` to **64–128 vnodes per server** collapses standard deviation under `~3%–5%` and brings max/min skew down near `1.1x–1.2x`.
-- **Bonus benefit — Heterogeneous Hardware:** If `cache-4` has twice the RAM and NIC bandwidth of `cache-1`, assign it `128` vnodes while smaller nodes take `64` vnodes.
+A stronger machine simply gets more points.
 
 </Section>
 
-<Section id="node-failure" title="Data Movement on Node Failure & Scale-Out" eyebrow="04 · Minimal Disruption">
+<Section id="hot" title="Even keys, uneven traffic" eyebrow="03 · Hot spots">
 
-With virtual nodes in place, adding or removing a server only perturbs the keys sitting immediately counterclockwise behind each of that server's vnodes:
+The ring shares out **keys**, not **requests**. Here one key draws 55% of all traffic, so its owner is swamped however the circle is cut.
 
-- **On Failure (`N -> N - 1`):** When `cache-4` crashes in a 5-node ring, every surviving server (`cache-1`, `cache-2`, `cache-3`, `cache-5`) absorbs roughly `1 / 4` of `cache-4`'s orphaned vnode segments—meaning the remaining `80%` of cached keys never move, and the surviving 20% miss load spreads evenly across *all* survivors instead of crushing one single clockwise neighbor!
-- **On Scale-Out (`N -> N + 1`):** Adding `cache-5` steals a tiny fraction of arcs evenly from `cache-1..4` (~`1 / 5` total keys). In stateful storage engines like Cassandra or Dynamo, the cluster streams only those exact token ranges in the background while continuing to serve reads from the previous owner until handoff completes.
+Raise the salts from 1 to 4. A salt is a suffix that turns one key into several, each hashing to its own point.
 
-<InlineStageSlot
-  presetId="node-failure"
-  title="Interactive 3D Hash Ring: Node Failure Rebalancing (5 Nodes, 64 Vnodes)"
-  caption="Click any server tower in the 3D stage to kill or revive it and observe the exact remapping percentage vs. modulo hashing."
-/>
+<InlineStageSlot presetId="hot-key" title="One viral key" caption="Salted copies can still land on the same server, so check the spread." />
 
-<Callout tone="warn" title="Warming cold caches on scale-out">
-Adding a brand-new empty cache node still causes `~1/(N+1)` of live reads to miss initially. To avoid spiking origin p99 during scale-out, run a brief **dual-read / shadow-populate window** (check new owner; on miss, read old owner and asynchronously backfill the new node) or warm the new node from a recent key access log before cutting routing over.
-</Callout>
+Reads pick one copy at random. Writes must update every copy, so salt only the keys you have measured to be hot. A few seconds of caching inside each app server is often simpler.
 
 </Section>
 
-<Section id="hot-key" title="Addressing Hot Spots (Key Salting & L1 Caches)" eyebrow="05 · Celebrity Key Skew">
+<Section id="real" title="What moving data really involves" eyebrow="04 · In practice">
 
-Virtual nodes guarantee balanced **key-space ownership**, *not* balanced **request-rate ownership**. Suppose your 4-node ring runs `64` vnodes per server with nearly identical key counts per machine—yet 55% of total cluster traffic queries a single viral key: `celebrity:taylor_swift`.
+The ring says who should own a key. It copies nothing. Stores therefore keep replicas, usually on the next few **distinct machines** clockwise, ideally in different racks or zones. When a node dies, a replica already has the data.
 
-Because `fnv1a32("celebrity:taylor_swift")` deterministically evaluates to `3,719,613,567` (~`311.8°` on the ring), every API server walks clockwise to the exact same vnode owner—**pinning all 55% of traffic onto `cache-3` alone**. While `cache-1`, `cache-2`, and `cache-4` loaf at ~15% utilization, `cache-3` hits saturation (`rho >= 1.0`), its queue explodes, and cluster p99 collapses.
-
-<InlineStageSlot
-  presetId="hot-key"
-  title="Interactive 3D Hash Ring: Celebrity Hot Key Skew on cache-3"
-  caption="55% of traffic targets celebrity:taylor_swift (FNV-1a token on cache-3). Increase Salts in Parameters to spread traffic across shards."
-/>
-
-Production systems break hot-key concentration using two complementary defenses:
-1. **Key Salting (`0#celebrity:taylor_swift .. (K-1)#celebrity:taylor_swift`):** Detect hot keys (via heavy-hitter Count-Min Sketch counters at the proxy) and append a bounded salt suffix `0..K-1`. Reads pick a random salt `[0, K)`—with `K = 6` salts under our FNV-1a ring, traffic spreads cleanly across `cache-3`, `cache-2`, and `cache-4`! Writes must either fan out to all `K` salted copies or accept a short `5–15 s` TTL on read copies.
-2. **In-Process L1 Micro-Cache:** Cache ultra-hot read keys inside each API server's own RAM for `1–3 seconds`. Even `500,000 QPS` collapses to at most `1` Redis fetch per API pod per second—zero cross-shard write fanout needed.
-
-</Section>
-
-<Section id="alternatives" title="Consistent Hashing vs. Rendezvous & Jump Consistent Hash" eyebrow="06 · Algorithm Tradeoffs">
-
-The classic token ring is not the only consistent partitioning algorithm. Senior and Staff candidates differentiate themselves by knowing when simpler or state-free alternatives beat a vnode ring:
-
-<TradeoffTable
-  headers={["Algorithm", "Memory / State", "Lookup Time", "Balance & Key Tradeoffs"]}
-  rows={[
-    ["Naive Modulo (`hash % N`)", "O(1) — just integer N.", "O(1)", "Perfect balance while static, catastrophic ~(N-1)/N remapping whenever N changes."],
-    ["Consistent Hash Ring + Vnodes", "O(N * V) sorted array (~few KB).", "O(log(N * V))", "Supports arbitrary string node IDs, heterogeneous weights, and node removal at any position; requires distributing ring state."],
-    ["Rendezvous (HRW) Hashing", "O(N) node list (no vnodes!).", "O(N) per lookup", "Computes `score(key, node_i)` for every alive node and picks max score. Perfect balance with zero vnode tuning; fast for small N (<50 nodes)."],
-    ["Jump Consistent Hash (Google)", "O(1) — literally zero memory!", "O(ln N)", "Uniform distribution with minimal 1/N movement and zero ring state, *but* only outputs integer buckets `[0..N-1]`—cannot remove an arbitrary middle node like `cache-2` without shifting IDs."]
+<SequencePlayer
+  title="A new node takes over a range"
+  actors={[
+    { id: "c", label: "Client" },
+    { id: "old", label: "Old owner" },
+    { id: "new", label: "New node" }
+  ]}
+  steps={[
+    { from: "new", to: "old", text: "send me range 40–55", note: "The new node joins and learns which stretch of the circle is now its own.", state: { serving: "old" } },
+    { from: "old", to: "new", text: "bulk copy", dashed: true, note: "Copying can take hours. The old owner keeps serving.", state: { serving: "old" } },
+    { from: "c", to: "old", text: "write k=47", note: "A write arrives mid-copy.", state: { serving: "old" } },
+    { from: "old", to: "new", text: "forward k=47", tone: "compare", note: "Changes made during the copy must follow, or the new node starts out stale.", state: { serving: "old" } },
+    { from: "c", to: "new", text: "read k=47", tone: "done", note: "Once caught up, ownership switches and the old copy can be deleted.", state: { serving: "new" } }
   ]}
 />
 
-### Choosing Between Them in Practice
-
-- Use **Jump Consistent Hash** when sharding into fixed numbered buckets (`shard-0 .. shard-63` where each logical shard is a replicated primary/replica pair that never disappears from the middle).
-- Use **Rendezvous (HRW) Hashing** when `N` is modest (`3–30` nodes or replica sets) and you want dead-simple code with zero vnode variance tuning.
-- Use **Ring Consistent Hashing (or Bounded-Load Ring / Maglev)** when `N` is large, servers have unequal weights, or you need `O(log(NV))` or `O(1)` lookup table speed (Envoy Ring Hash / Maglev).
-
-</Section>
-
-<Section id="production-and-interview" title="Production Rings & When to Use Consistent Hashing" eyebrow="07 · Decision Matrix & Follow-Ups">
-
-Real distributed systems add two crucial extensions on top of the textbook ring:
-- **Rack/AZ-Aware Replica Walking (Cassandra & Dynamo):** When storing `R = 3` replicas, simply taking the next 3 vnodes clockwise might land twice on two vnodes owned by the *same* physical server or rack! Production rings skip vnodes belonging to already-selected hosts or Availability Zones until `R` failure-independent physical nodes are chosen.
-- **Bounded-Load Consistent Hashing (Mirrokni et al.):** Caps every server's load at `(1 + epsilon) * average_load` (e.g., `1.25x`). If a server hits its cap, requests overflow clockwise to the next under-loaded node—preventing hot-key cascade without explicit manual key lists.
-
-Know equally well when **not** to use consistent hashing: avoid it for **range scans** (use range partitioning like Bigtable/Spanner) and avoid it for **stateless HTTP API pools** (Least-Connections or Power-of-Two-Choices balances uneven request costs better without artificial key affinity).
-
-<FollowUps
+<Approaches
+  title="Ways to assign keys to servers"
   items={[
-    {
-      question: "How do 500 stateless API servers agree on the same ring membership without split-brain routing during a partial network blip?",
-      signal: "Separates data-plane routing from control-plane membership: uses a strongly consistent registry (etcd/ZooKeeper/Consul) or Envoy xDS push with ring epochs, or SWIM gossip paired with read-repair / versioned fencing when two clients temporarily disagree.",
-      redFlag: "Has every API server health-check Redis independently with different timeouts and mutate its own local ring ad hoc."
-    },
-    {
-      question: "How does Maglev hashing improve on standard ring binary search for high-QPS L4 proxies?",
-      signal: "Explains that Maglev precomputes a fixed permutation-filled lookup table (e.g., M = 65,537 slots) at control-plane update time so data-plane packet routing runs in a single O(1) array index lookup while preserving minimal disruption on backend changes.",
-      redFlag: "Confuses Maglev with naive hash(key) % N."
-    }
+    { name: "Remainder of the hash", verdict: "breaks", how: "hash % N. Fine only if N never changes.", good: ["One line"], bad: ["Most keys move on any change"] },
+    { name: "Fixed slots", verdict: "works", how: "Hash keys into a fixed number of slots and keep a table of which server holds each. Redis Cluster uses 16,384 slots.", good: ["You choose exactly what moves"], bad: ["The table must be shared, and the slot count is fixed up front"] },
+    { name: "Ring with virtual nodes", verdict: "scales", how: "Ownership follows from the member list. Apache Cassandra places data on a token ring like this.", good: ["Small, automatic movement", "Weights by point count"], bad: ["All clients need the same member list"], pick: "Membership changes and you build the partitioning yourself." }
   ]}
 />
+
+In most interviews, saying your database partitions this way is enough. Go deep when asked to design the cache or store itself. It does not help with range queries, since hashing scatters neighbouring keys.
 
 </Section>

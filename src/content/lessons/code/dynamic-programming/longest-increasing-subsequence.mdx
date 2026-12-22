@@ -1,0 +1,112 @@
+---
+id: "code/dynamic-programming/longest-increasing-subsequence"
+subtitle: "Pick values left to right, each bigger than the last, and make the chain as long as possible."
+readingMinutes: 6
+layout: "coding"
+tier: 1
+codingSpecId: "code/dynamic-programming/longest-increasing-subsequence"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "chain"
+    title: "The longest climb"
+    eyebrow: "01 · Problem"
+  - id: "ending"
+    title: "Pin down the last value"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why define the state as the best run ENDING at position i, not the best run within the first i values?"
+      options:
+        - "It makes the table smaller"
+        - "To extend a run you must know its last value"
+        - "The answer is always the last cell"
+        - "It removes the need for a nested loop"
+      correctIndex: 1
+      explanation: "Whether a new value can be added depends only on the run's last value, so the state has to fix it."
+  - id: "faster"
+    title: "Faster: keep the best tails"
+    eyebrow: "03 · Follow-up"
+    checkpoint:
+      prompt: "In the faster method, what does the length of the tails list mean?"
+      options:
+        - "The number of distinct values seen"
+        - "The number of falling runs in the input"
+        - "The length of the longest rising subsequence so far"
+        - "Nothing, until it is sorted at the end"
+      correctIndex: 2
+      explanation: "tails[k] exists exactly when some rising subsequence of length k + 1 exists."
+levelExpectations:
+  mid:
+    - "Writes the O(n²) table and takes the maximum over all cells."
+  senior:
+    - "Gives the O(n log n) method and explains why the tails list stays sorted."
+  staff:
+    - "Reconstructs an actual subsequence and adapts the search for non-strict order."
+---
+
+<Section id="chain" title="The longest climb" eyebrow="01 · Problem">
+
+Daily readings: `4, 9, 2, 5, 3, 7, 8, 6`. Cross out any you like, keeping the order, so that what remains **strictly rises**. How long can it be?
+
+Here the answer is 4, for example `4, 5, 7, 8`. The chosen values need not be neighbours. Trying every subset means 2ⁿ candidates.
+
+</Section>
+
+<Section id="ending" title="Pin down the last value" eyebrow="02 · Idea">
+
+Let `len[i]` be the longest rising run that **ends exactly at** `nums[i]`.
+
+The value before `nums[i]` in that run is some earlier, smaller `nums[j]`. So try them all and take the best: `len[i] = 1 + max(len[j])`, or 1 if none qualifies.
+
+The answer is the **largest cell**, not the last one. In the preset, the final value 6 only reaches 3.
+
+That is `n` cells, each scanning up to `n` earlier ones: `O(n²)`.
+
+</Section>
+
+<Section id="faster" title="Faster: keep the best tails" eyebrow="03 · Follow-up">
+
+For each run length, remember only the **smallest value** that a run of that length can end on. A lower ending is never worse, because more things can follow it. These tails are always increasing, so binary search finds where each new value goes.
+
+<StepPlayer
+  title="Tails for 4, 9, 2, 5, 3, 7, 8, 6"
+  frames={[
+    { title: "4 then 9: both append", note: "Each is larger than every tail.", panels: [{ kind: "array", label: "tails", values: [4, 9], tones: { 1: "active" } }] },
+    { title: "2 replaces 4", note: "A run of length 1 can now end on 2.", panels: [{ kind: "array", label: "tails", values: [2, 9], tones: { 0: "active" } }] },
+    { title: "5 replaces 9, then 3 replaces 5", note: "Overwrite the first tail that is not smaller. The length stays 2.", panels: [{ kind: "array", label: "tails", values: [2, 3], tones: { 1: "active" } }] },
+    { title: "7 and 8 append", note: "The list grows to 4.", panels: [{ kind: "array", label: "tails", values: [2, 3, 7, 8], tones: { 2: "active", 3: "active" } }] },
+    { title: "6 replaces 7: final length 4", note: "The list is not a real subsequence: 6 comes after 8 in the input. Only its length is the answer.", panels: [{ kind: "array", label: "tails", values: [2, 3, 6, 8], tones: { 2: "active" } }] }
+  ]}
+/>
+
+<CodeTabs
+  title="O(n log n)"
+  python={`tails = []
+for x in nums:
+    k = bisect.bisect_left(tails, x)
+    if k == len(tails):
+        tails.append(x)
+    else:
+        tails[k] = x
+return len(tails)`}
+  typescript={`const tails: number[] = [];
+for (const x of nums) {
+  let lo = 0, hi = tails.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tails[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  tails[lo] = x;
+}
+return tails.length;`}
+/>
+
+<Callout tone="warn" title="Equal values">
+
+Strictly rising needs the first tail `≥ x` (`bisect_left`). If equal values may repeat, search for the first tail `> x` instead.
+
+</Callout>
+
+</Section>

@@ -1,291 +1,194 @@
 ---
 id: "system-design/problem-breakdowns/fb-news-feed"
-subtitle: "Designing a social feed for 2 billion people: decide what to compute ahead of time, what to leave until someone looks, and how to treat celebrities differently."
-readingMinutes: 18
+subtitle: "Show people recent posts from those they follow, fast, even when one author has millions of followers."
+readingMinutes: 8
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic figures and the celebrity threshold are our own example values."
 sections:
-  - id: "requirements"
-    title: "Understanding the Problem"
-    eyebrow: "01 · Requirements & Scale"
-  - id: "setup"
-    title: "Entities and API"
-    eyebrow: "02 · Set Up"
-  - id: "hld"
-    title: "High-Level Design"
-    eyebrow: "03 · Post, Follow, Read & Page"
+  - id: "work"
+    title: "When should the feed be built?"
+    eyebrow: "01 · The central choice"
     checkpoint:
-      prompt: "Someone reads page one of their feed. Five new posts arrive. They ask for page two using ?page=2. What do they see?"
+      prompt: "An author with 10 million followers posts. Your workers insert 100,000 feed entries per second. What happens with pure push?"
       options:
-        - "Exactly the next posts, because pages are fixed"
-        - "Some posts from page one again, because everything moved down"
-        - "Only the five new posts"
-        - "An error, because the feed changed"
-      correctIndex: 1
-      explanation: "Page numbers count from the top, and the top has moved. A cursor says 'posts older than this one', which means the same thing however many new posts arrive."
-  - id: "dd-following-many"
-    title: "Deep Dive: Following Thousands of People"
-    eyebrow: "04 · Precomputed Feeds"
-  - id: "dd-celebrities"
-    title: "Deep Dive: Authors With Millions of Followers"
-    eyebrow: "05 · Bad → Good → Great"
+        - "The post reaches everyone in under a second"
+        - "Followers' feed reads become slower"
+        - "About 100 seconds of work for one post, delaying others behind it"
+        - "The author's write request must fail"
+      correctIndex: 2
+      explanation: "10 million divided by 100,000 per second is 100 seconds. Large authors are cheaper to merge in at read time."
+  - id: "design"
+    title: "The hybrid, drawn"
+    eyebrow: "02 · Architecture"
+  - id: "paging"
+    title: "Scrolling without seeing things twice"
+    eyebrow: "03 · Pagination"
     checkpoint:
-      prompt: "An account with 100 million followers posts. Your workers can write 350,000 feed entries per second in total. What happens if this post is copied into every follower's feed?"
+      prompt: "Page one returned the 3 newest posts. One new post arrives. What does 'skip 3, take 3' return next?"
       options:
-        - "It finishes in under a second"
-        - "It takes nearly 5 minutes, and everyone else's posts wait behind it"
-        - "Only followers who are online receive it"
-        - "Nothing unusual, because the queue makes it faster"
+        - "The three posts after page one"
+        - "The last post of page one again, then two older ones"
+        - "Only the new post"
+        - "An error, because the list changed"
       correctIndex: 1
-      explanation: "100M / 350K is about 286 seconds, using every worker. That breaks the one-minute target for this post and for everyone else's. Skip the copying for such accounts, and add their posts when followers open their feeds."
-  - id: "dd-hot-posts"
-    title: "Deep Dive: Posts Everyone Reads"
-    eyebrow: "06 · Hot Keys"
-  - id: "final-design"
-    title: "Final Design"
-    eyebrow: "07 · Putting It Together"
+      explanation: "The new post pushes everything down one place, so the old third post is now fourth. A cursor that means 'older than this post' is unaffected."
+  - id: "hot"
+    title: "Stars, viral posts and other lopsidedness"
+    eyebrow: "04 · Skew"
 levelExpectations:
   mid:
-    - "Build a working feed from posts and follows, with paging."
-    - "Explain why building it on every read becomes slow."
-    - "Describe copying posts into followers' feeds, and why that is hard for celebrities."
+    - "Post, follow and read-feed endpoints with sensible tables."
+    - "Explains why building the feed from scratch on every read is slow."
+    - "Proposes precomputed feeds and cursor pagination."
   senior:
-    - "Combine both approaches and explain how to choose which applies to an account."
-    - "Do the arithmetic for fan-out and feed storage."
-    - "Page with cursors, and protect the cache from a single very popular post."
+    - "Compares push and pull with numbers and lands on a hybrid."
+    - "Makes fan-out asynchronous, retryable and idempotent."
+    - "Handles hot posts in the cache."
   staff:
-    - "Skip work for people who rarely visit, and rebuild their feeds when they return."
-    - "Handle deletes, unfollows, and an account that crosses the celebrity threshold."
-    - "Describe how ranking would change the design."
+    - "Chooses the threshold from cost, and can change it without a migration."
+    - "Skips work for inactive users and rebuilds on demand."
+    - "Separates candidate collection from ranking."
 ---
 
-<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+<Section id="work" title="When should the feed be built?" eyebrow="01 · The central choice">
 
-You open the app and see recent posts from people you follow. Doing this for one person is a simple query. Doing it for 2 billion people, some following thousands and some followed by 100 million, is a question about **when to do the work**.
+People post, follow each other, and scroll a list of recent posts from those they follow. Following is one-way here. A post may take up to a minute to appear for others, but the feed itself should load in under 500 ms. Likes, comments and ranking models are out of scope.
 
-### Functional Requirements
+There are two honest places to do the work. **Push** (fan-out on write): when someone posts, copy the post's id into every follower's ready-made feed. **Pull** (fan-out on read): when someone opens the app, gather recent posts from everyone they follow. Drag the follower count and switch modes.
 
-- Create posts.
-- Follow other people.
-- See a feed of posts from people you follow, newest first.
-- Scroll back through the feed.
+<Concept3D scene="fanout" set={{ followers: 2.5, mode: "push" }} title="One post, many readers" caption="Push all the way up to millions of followers, then switch to hybrid." />
 
-**Out of scope unless asked:** likes, comments, private posts, and ranking. Confirm "newest first", because a ranked feed is a much bigger problem.
+<Estimator
+  title="Why reads deserve the shortcut"
+  inputs={[
+    { id: "dau", label: "Daily readers", min: 1000000, max: 2000000000, value: 300000000, log: true },
+    { id: "opens", label: "Feed loads per reader per day", min: 1, max: 40, value: 10, step: 1 },
+    { id: "posts", label: "Posts per day", min: 1000000, max: 2000000000, value: 200000000, log: true },
+    { id: "followers", label: "Average followers", min: 10, max: 2000, value: 200, step: 10 },
+    { id: "follows", label: "Accounts a reader follows", min: 10, max: 2000, value: 200, step: 10 }
+  ]}
+  outputs={[
+    { id: "reads", label: "Feed loads", formula: "dau * opens / 86400", unit: "/s" },
+    { label: "Push: feed inserts", formula: "posts * followers / 86400", unit: "/s", note: "Cheap appends that can lag a little." },
+    { label: "Pull: author lists read", formula: "reads * follows", unit: "/s", warnAbove: 1000000, note: "Each load waits on the slowest of hundreds of lookups." }
+  ]}
+/>
 
-Facebook has friends rather than followers. A friendship is just two follows, one in each direction, so the design covers both.
+Reads dominate, so push wins for ordinary authors. It loses badly for the few with huge audiences, so merge those in at read time.
 
-### Non-Functional Requirements
+</Section>
 
-- **Available over consistent:** a new post may take **up to a minute** to appear.
-- **Fast:** posting and loading the feed take under 500 ms.
-- **2 billion users.**
-- **No limit** on how many people you follow, or how many follow you.
+<Section id="design" title="The hybrid, drawn" eyebrow="02 · Architecture">
 
-That minute is a gift. It lets you do work in the background.
+The endpoints are `POST /posts`, `PUT /follows/{userId}` and `GET /feed?limit=20&before=…`. A follow is a row keyed by follower and followed, with a second index the other way round, so both directions are one lookup.
 
-<BackOfEnvelope
-  title="Reading, writing, and copying"
-  items={[
-    {
-      label: "Feed loads",
-      formula: "500M daily users * 10 / 86,400 s",
-      result: "~58K/s"
-    },
-    {
-      label: "New posts",
-      formula: "100M per day / 86,400 s",
-      result: "~1,200/s",
-      note: "About 50 feed loads for every post, so making reads cheap is worth extra work on writes."
-    },
-    {
-      label: "Copies, if each post goes to every follower",
-      formula: "1,160 posts/s * 300 followers",
-      result: "~350K writes/s",
-      note: "Large but achievable. The average hides the problem: some accounts have 100 million followers."
-    },
-    {
-      label: "Storing a ready-made feed for everyone",
-      formula: "200 entries * 16 bytes * 2B users",
-      result: "~6.4 TB",
-      note: "Cheap, because a feed holds post IDs, not whole posts."
-    }
+<ArchFlow
+  title="News feed"
+  stages={["Pull everything", "Precomputed feeds", "Hybrid"]}
+  nodes={[
+    { id: "user", kind: "client", label: "App", at: [0, 1.6] },
+    { id: "gw", kind: "gateway", label: "Gateway", at: [1.2, 1.6] },
+    { id: "post", kind: "service", label: "Post service", sub: "writes posts", at: [2.6, 0.4], why: "Saves the post and answers the author at once." },
+    { id: "feed", kind: "service", label: "Feed service", sub: "reads feeds", at: [2.6, 2.8], copies: 3, why: "Assembles a page: ids first, then the posts themselves." },
+    { id: "posts", kind: "db", label: "Posts", sub: "index: author + time", at: [6, 0.4], why: "The only full copy of each post." },
+    { id: "graph", kind: "db", label: "Follows", sub: "both directions", at: [6, 1.8], why: "Who follows whom, and who is followed by whom." },
+    { id: "queue", kind: "queue", label: "New-post queue", at: [3.8, 0.4], since: 1, why: "Takes slow fan-out work off the posting request." },
+    { id: "fan", kind: "worker", label: "Fan-out workers", at: [4.8, 1.1], since: 1, copies: 3, why: "Read followers in batches and append the post id to each feed. Appending the same id twice has no effect, so retries are safe." },
+    { id: "feeds", kind: "cache", label: "Feed lists", sub: "newest 500 ids each", at: [4, 2.8], since: 1, why: "A sorted set per reader. It can be rebuilt from Posts and Follows, so it is a cache." },
+    { id: "hot", kind: "cache", label: "Post cache", sub: "replicated", at: [4.8, 3.9], since: 2, copies: 3, why: "Any copy can serve any post, so one viral post does not pin one node." }
+  ]}
+  edges={[
+    { from: "user", to: "gw" },
+    { from: "gw", to: "post" },
+    { from: "gw", to: "feed" },
+    { from: "post", to: "posts" },
+    { from: "feed", to: "posts" },
+    { from: "feed", to: "graph" },
+    { from: "post", to: "queue", since: 1 },
+    { from: "queue", to: "fan", since: 1 },
+    { from: "fan", to: "graph", since: 1 },
+    { from: "fan", to: "feeds", since: 1 },
+    { from: "feed", to: "feeds", since: 1 },
+    { from: "feed", to: "hot", since: 2 }
+  ]}
+  flows={[
+    { id: "publish", label: "An ordinary post", steps: [
+      { from: "user", to: "gw", packet: "POST /posts", say: "Someone with 300 followers posts." },
+      { from: "gw", to: "post", say: "Routed to the write side." },
+      { from: "post", to: "posts", packet: "save p81", say: "The post is now durable." },
+      { from: "post", to: "queue", packet: "p81 by u7", tone: "async", say: "The author is answered without waiting for followers." },
+      { from: "queue", to: "fan", say: "A worker picks it up." },
+      { from: "fan", to: "graph", packet: "followers of u7?", say: "Followers are read in pages." },
+      { from: "fan", to: "feeds", packet: "add p81 × 300", say: "Each follower's list gains one id, not a copy of the post." }
+    ] },
+    { id: "read", label: "Open the feed", steps: [
+      { from: "user", to: "gw", packet: "GET /feed", say: "A reader opens the app." },
+      { from: "gw", to: "feed", say: "Any feed server will do." },
+      { from: "feed", to: "feeds", packet: "newest ids", say: "Posts pushed by ordinary authors are already here." },
+      { from: "feed", to: "graph", packet: "big authors?", say: "Which followed accounts are too big to push? This answer is cached." },
+      { from: "feed", to: "posts", packet: "their recent posts", say: "Fetch their latest ids and merge both lists by time." },
+      { from: "feed", to: "hot", packet: "bodies for 20", say: "Turn ids into posts, dropping deleted or blocked ones." }
+    ] },
+    { id: "lag", label: "Workers fail", steps: [
+      { from: "post", to: "queue", packet: "p82", tone: "async", say: "Posting still works." },
+      { from: "queue", to: "fan", packet: "p82", tone: "fail", down: ["fan"], say: "A bad release takes the workers down. Messages pile up in the queue." },
+      { from: "feed", to: "feeds", packet: "stale list", tone: "slow", down: ["fan"], say: "Readers still get a feed, missing only the newest pushed posts." },
+      { from: "queue", to: "fan", packet: "replay p82", tone: "ok", say: "Workers return and drain the backlog. Repeated deliveries add nothing." }
+    ] }
   ]}
 />
 
 </Section>
 
-<Section id="setup" title="Entities and API" eyebrow="02 · Set Up">
+<Section id="paging" title="Scrolling without seeing things twice" eyebrow="03 · Pagination">
 
-```text
-users      id, name
-posts      id, author_id, body, media_ref, created_at
-follows    follower_id, followed_id, created_at
-```
+A feed grows at the top while you read down it. Post ids that sort by creation time make a good cursor.
 
-`follows` must answer two questions quickly: "who do I follow?" and "who follows me?". Index it in both directions. The first builds feeds when they are read; the second sends out new posts.
-
-```text
-POST   /posts                  { "body": "..." }  -> post ID
-PUT    /users/{id}/followers   follow; safe to repeat
-DELETE /users/{id}/followers   unfollow
-GET    /feed?cursor=...&limit=20
-       -> { "posts": [...], "next_cursor": "..." }
-```
-
-Following uses `PUT` because doing it twice should change nothing. Identity comes from the login token.
-
-</Section>
-
-<Section id="hld" title="High-Level Design" eyebrow="03 · Post, Follow, Read & Page">
-
-Start simple, and let its weaknesses lead you to the deep dives.
-
-**Create a post.** A post service saves it. The service keeps no state, so run as many copies as you need. DynamoDB or Cassandra suits posts: many writes and simple lookups. Sharded Postgres works too.
-
-**Follow someone.** One row in `follows`. This looks like a job for a graph database, but you only ever go one step: my follows, or my followers. A plain table does that well.
-
-**Read the feed.**
-
-1. Find everyone the user follows.
-2. Get recent posts from each, using an index on `(author_id, created_at)`.
-3. Merge them, sort by time, and return the first 20.
-
-This is called **fan-out on read**: all the work happens when someone looks.
-
-**Page through it.** Use a cursor, not a page number. The cursor holds the time and ID of the last post seen, and the next request asks for posts older than that. The ID settles ties between posts created at the same moment. New posts at the top do not disturb it.
-
-**What is wrong with this?** Three things, one for each deep dive:
-
-- Someone following 5,000 people triggers 5,000 lookups for each load.
-- If you copy posts in advance to avoid that, an author with 100 million followers creates 100 million writes.
-- Some posts are read far more than others, and overload whatever stores them.
-
-</Section>
-
-<Section id="dd-following-many" title="Deep Dive: Following Thousands of People" eyebrow="04 · Precomputed Feeds">
-
-If a feed is read many times and changes less often, **build it in advance**. This is **fan-out on write**: when someone posts, add the post's ID to a stored feed for each follower.
-
-```text
-feeds:  user_id -> [ post_991, post_987, post_985, ... ]  newest first
-```
-
-Loading the feed is now one lookup for the list, then one batch request for the 20 posts. It costs the same whether you follow 10 people or 10,000.
-
-**Keep it small:**
-
-- **Store IDs, not content.** Editing or deleting a post then changes one place.
-- **Keep the newest few hundred.** Very few people scroll further. For those who do, fall back to building the feed from `follows` and `posts`.
-- **Skip people who are not here.** Someone who has not visited for a month does not need their feed updated a thousand times. Stop, and rebuild it when they return.
-
-**Handle changes when reading,** rather than hunting through millions of feeds:
-
-- **Deleted post:** its ID is still in the feeds. When fetching posts, drop any that no longer exist.
-- **Unfollowed:** filter out the author while reading, and clean the stored feed in the background.
-- **New follow:** merge in that person's recent posts in the background.
-
-Because of this filtering, fetch a few more than 20, or some pages will come up short.
-
-</Section>
-
-<Section id="dd-celebrities" title="Deep Dive: Authors With Millions of Followers" eyebrow="05 · Bad → Good → Great">
-
-Copying to followers turns one post into as many writes as the author has followers.
-
-### Bad: Do It All During the Request
-
-The post service tries to update every feed before replying. The request times out. If the server crashes halfway, some followers have the post and others never will.
-
-### Good: Background Workers
-
-Save the post, put a message on a queue, and reply. Workers do the copying. Split big jobs into pieces, such as 1,000 followers each, so that several workers can share one and a failure repeats only a small part. Adding the same post twice must be harmless.
-
-This is right for almost every account. Not for the largest: 100 million copies at 350,000 per second takes nearly five minutes and holds up everyone else.
-
-### Great: Treat Celebrities Differently
-
-- **Ordinary authors:** copy to followers' feeds in the background.
-- **Very popular authors:** do not copy. Fetch their recent posts **when the feed is read**, and merge.
-
-```text
-load feed = stored feed (ordinary authors)
-          + recent posts from celebrities I follow
-          -> merge by time -> first 20
-```
-
-This works because each side covers the other's weakness. Few accounts are that popular, so most people follow only a handful. And the recent posts of a celebrity are the same for all followers, so they cache extremely well.
-
-**Where is the line?** Perhaps 100,000 followers, but it is a setting to tune: a lower limit means fewer copies and more work on each read. Base it on measurements.
-
-**When an account crosses it,** you need a clean switch. Record on the account whether its posts are copied, and from when. Reading both ways for a while is safe if you remove duplicates by post ID. The mistake to avoid is a period where neither applies and posts vanish.
-
-<TradeoffTable
-  headers={["", "On read", "On write", "Both"]}
-  rows={[
-    ["Work when posting", "Tiny", "One write per follower", "Bounded"],
-    ["Work when reading", "Grows with people followed", "One lookup", "One lookup and a few cached lists"],
-    ["Struggles with", "People who follow thousands", "Authors with millions of followers", "More code to maintain"],
-    ["Good for", "Small systems, or rare visits", "Ordinary users", "Feeds at this scale"]
+<StepPlayer
+  title="Offset against cursor"
+  frames={[
+    { title: "Page 1: the three newest", note: "Newest first. Both methods return 9, 8, 7.", panels: [
+      { kind: "array", label: "feed", values: ["p9", "p8", "p7", "p6", "p5", "p4"], tones: { "0": "done", "1": "done", "2": "done" }, hideIndex: true }
+    ] },
+    { title: "A new post lands on top", note: "Every older post shifts one place down.", panels: [
+      { kind: "array", label: "feed", values: ["p10", "p9", "p8", "p7", "p6", "p5", "p4"], tones: { "0": "active", "1": "done", "2": "done", "3": "done" }, hideIndex: true }
+    ] },
+    { title: "Offset: skip 3, take 3", note: "Positions 4 to 6 now start with p7, which the reader has already seen.", panels: [
+      { kind: "array", label: "feed", values: ["p10", "p9", "p8", "p7", "p6", "p5", "p4"], tones: { "3": "bad", "4": "compare", "5": "compare" }, hideIndex: true }
+    ] },
+    { title: "Cursor: take 3 older than p7", note: "The cursor names a post, not a position, so new arrivals do not move it.", panels: [
+      { kind: "array", label: "feed", values: ["p10", "p9", "p8", "p7", "p6", "p5", "p4"], tones: { "4": "done", "5": "done", "6": "done" }, hideIndex: true }
+    ] }
   ]}
 />
 
-</Section>
-
-<Section id="dd-hot-posts" title="Deep Dive: Posts Everyone Reads" eyebrow="06 · Hot Keys">
-
-Every feed load needs the content of 20 posts. That is over a million post lookups per second, most of them for a small number of recent, popular posts.
-
-A cache in front of the posts database takes most of it. Posts rarely change, so give them a long lifetime, and delete the cached copy when one is edited.
-
-But a cache cluster spreads **posts** across servers, not **popularity**. A viral post lives on one cache server, which receives every request for it. Adding servers does not help.
-
-- **Good: keep a second, small cache inside each application server.** With a lifetime of a few seconds, each server asks the main cache only once in that time. It costs a little memory and makes edits slightly slower to appear.
-- **Great: keep several complete copies of the cache,** and let each reader choose one at random. The busiest post is shared across all copies. No need to detect which posts are hot. It uses more memory, and an edit must clear every copy.
-
-These combine well. Also, when a popular entry is missing, let **one** request fetch it while the others wait, so that they do not all reach the database together.
+When a reader scrolls past the 500 stored ids, fall back to pulling. Few get that far.
 
 </Section>
 
-<Section id="final-design" title="Final Design" eyebrow="07 · Putting It Together">
+<Section id="hot" title="Stars, viral posts and other lopsidedness" eyebrow="04 · Skew">
 
-```text
-Posting
-  App --> Post service --> Posts DB
-                 |
-                 +--> Queue --> Feed workers --> Feeds DB
-                                    |
-                                Follows DB (who follows the author?)
-                                (celebrities are skipped here)
-
-Reading
-  App --> Feed service --> Feeds DB                 stored IDs
-                      --> Celebrity recent posts    cached
-                      --> Post cache --> Posts DB   content
-```
-
-**Your own post** should appear at once, not after a minute. Have the app show it immediately, or add the user's own recent posts when loading the feed.
-
-**If the queue falls behind,** feeds become stale but keep working. Watch how old the oldest waiting job is, since your promise is one minute.
-
-**Spend your time** on the choice between copying and merging. That is what this question is about. A clear explanation of the combined approach, with numbers, matters more than naming every database.
-
-<FollowUps
+<Approaches
+  title="Delivering a post to followers"
   items={[
-    {
-      question: "The product team wants a ranked feed instead of newest first. What changes?",
-      signal: "The stored feed becomes a list of candidates. A ranking service scores a few hundred when the feed is opened, using fresh signals. Paging gets harder because order can change, so the ranked list is saved for the session.",
-      redFlag: "Sorts by like count and keeps the time-based cursor."
-    },
-    {
-      question: "How would you support posts visible only to some friends?",
-      signal: "Checks permission when the feed is read, because friendships and settings change after the copy is made. May also limit the copying to allowed people to save work, but never relies on that alone.",
-      redFlag: "Relies on the copy made at posting time, so a removed friend can still see the post."
-    },
-    {
-      question: "The feeds database is lost completely. How bad is it?",
-      signal: "Not a disaster, because feeds can be rebuilt from posts and follows. Serves feeds built on read for now, with a limit to protect the database, and rebuilds active users first.",
-      redFlag: "Treats it as permanent data loss, or rebuilds all 2 billion feeds at once."
-    }
+    { name: "Write every feed inside the request", verdict: "breaks", how: "The posting server loops over all followers before answering. A popular author times out, and a crash halfway leaves no record of who was reached.", bad: ["Request time grows with audience"] },
+    { name: "Queue it, push to everyone", verdict: "works", how: "Workers fan out later, splitting large audiences into batches of a few thousand so they can run in parallel and retry separately.", good: ["Reads stay a single lookup"], bad: ["Celebrity posts create millions of writes and delay others"] },
+    { name: "Push for most, pull for the biggest", verdict: "scales", how: "Above a follower threshold, say 100,000, store the post once and merge it at read time. Readers follow few such accounts, so the merge stays small.", good: ["Bounded work per post and per read"], bad: ["Two code paths", "An account crossing the line needs care: merge and deduplicate by post id"], pick: "The usual answer. Treat the threshold as a tuning knob." }
+  ]}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Reader follows 50,000 accounts. Problem?", back: "Under pull, terribly slow. Precomputed lists solve it: the cost was paid as posts arrived." },
+    { front: "A user has not opened the app in months. Keep pushing?", back: "No. Drop the list, skip them in fan-out, and rebuild by pulling when they return." },
+    { front: "One post gets a million reads a minute.", back: "Sharding the cache by post id sends them all to one node. Replicate hot entries so any node answers, or keep a small in-process cache." },
+    { front: "A post is deleted. Remove it from every feed?", back: "Not needed at once. Filter when turning ids into posts, and let the dead id age out." },
+    { front: "Where would ranking go?", back: "After collecting a few hundred candidate ids and before cutting the page. The cursor then has to refer to a ranked snapshot, not to time." }
   ]}
 />
 

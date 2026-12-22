@@ -1,0 +1,108 @@
+---
+id: "code/depth-first-search/fundamentals"
+subtitle: "See what a recursive call really stores, so tree traversal stops feeling like magic."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/fundamentals"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "tree"
+    title: "A tree and a task"
+    eyebrow: "01 · Setup"
+  - id: "stack"
+    title: "What a call remembers"
+    eyebrow: "02 · Call stack"
+    checkpoint:
+      prompt: "The frame for node 3 is on top of the stack. Which other frames are below it?"
+      options:
+        - "Every node visited so far"
+        - "Only the nodes on the path from the root to 3"
+        - "The sibling of 3 and the root"
+        - "All nodes at the same depth as 3"
+      correctIndex: 1
+      explanation: "A frame is popped as soon as its subtree is done, so only unfinished ancestors remain."
+  - id: "cost"
+    title: "Cost and variations"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What is the extra space of a recursive walk on a tree of n nodes and height h?"
+      options:
+        - "O(1)"
+        - "O(n) for every tree"
+        - "O(h), which is O(n) for a chain"
+        - "O(log n) for every tree"
+      correctIndex: 2
+      explanation: "The stack holds one frame per level of the current path. Balance decides whether h is near log n or near n."
+levelExpectations:
+  mid:
+    - "Writes the base case first and explains what it protects against."
+    - "Names preorder, inorder and postorder and where the work goes in each."
+  senior:
+    - "Gives space as O(h) and says when that becomes O(n)."
+    - "Rewrites the walk with an explicit stack when asked."
+  staff:
+    - "Discusses recursion limits in the chosen runtime and picks the iterative form for untrusted depth."
+---
+
+<Section id="tree" title="A tree and a task" eyebrow="01 · Setup">
+
+A **binary tree** node holds a value and up to two children, `left` and `right`. The top node is the **root**, a node with no children is a **leaf**, and each child is itself the root of a smaller tree, its **subtree**. The **height** `h` here means the number of nodes on the longest path from the root down.
+
+Your task: return the values in the order a depth-first walk **first reaches** them, always trying left before right.
+
+Because a subtree is just another tree, one function can handle every node.
+
+</Section>
+
+<Section id="stack" title="What a call remembers" eyebrow="02 · Call stack">
+
+Every call gets a **frame**: its own `node` variable plus the line it will return to. Calling pushes a frame. Returning pops it, and the caller wakes up mid-function.
+
+So "going back up the tree" is never code you write. It is what returning does.
+
+<Steps
+  items={[
+    { title: "Base case", text: "`node` is missing, so return immediately. This is what stops the descent." },
+    { title: "Work", text: "Record the value." },
+    { title: "Left", text: "This frame pauses until the whole left subtree is finished." },
+    { title: "Right", text: "Then the same for the right. After that the function ends and the frame is popped." }
+  ]}
+/>
+
+Press play and compare the stack with the highlighted path.
+
+</Section>
+
+<Section id="cost" title="Cost and variations" eyebrow="03 · Interview">
+
+Each node is entered once and does constant work, so the walk is `O(n)`. Memory is the deepest the stack ever gets, `O(h)`.
+
+Moving the one "work" line changes the order:
+
+<TradeoffTable
+  headers={["Order", "Work happens", "Good for"]}
+  rows={[
+    ["Preorder", "before both calls", "copying or serialising a tree"],
+    ["Inorder", "between the calls", "sorted output from a search tree"],
+    ["Postorder", "after both calls", "anything built from child results"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Can you do it without recursion?",
+      signal: "Keep your own stack. Pop a node, record it, push right then left so that left comes out first.",
+      redFlag: "Pushing left first and getting a mirrored order."
+    },
+    {
+      question: "What breaks on a tree with a million nodes in one chain?",
+      signal: "The call stack. Python raises a recursion error around 1,000 frames by default; other runtimes overflow later but they still do."
+    }
+  ]}
+/>
+
+</Section>

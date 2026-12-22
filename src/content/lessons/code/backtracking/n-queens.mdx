@@ -1,0 +1,95 @@
+---
+id: "code/backtracking/n-queens"
+subtitle: "Place n queens with none attacking another, one row at a time, using three sets to test a square instantly."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/backtracking/n-queens"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled after the introduction; the sets, traps and follow-ups are our own."
+sections:
+  - id: "board"
+    title: "The puzzle"
+    eyebrow: "01 · Understand"
+  - id: "rows"
+    title: "Row by row, three sets"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Squares (1, 2) and (3, 0) share which line?"
+      options:
+        - "The same column"
+        - "A down-right diagonal, where r - c is equal"
+        - "No line at all"
+        - "A down-left diagonal, where r + c is equal"
+      correctIndex: 3
+      explanation: "Both sum to 3. Their differences are -1 and 3, and their columns differ."
+  - id: "traps"
+    title: "Traps and follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why is there no set for rows?"
+      options:
+        - "Queens cannot attack along a row"
+        - "Each call fills one new row, so rows never repeat"
+        - "The column set covers rows"
+        - "Rows are checked at the end"
+      correctIndex: 1
+      explanation: "The structure of the recursion already enforces one queen per row."
+levelExpectations:
+  mid:
+    - "Places one queen per row and checks column and diagonals."
+  senior:
+    - "Gets O(1) checks with r - c and r + c, and removes all three marks on undo."
+    - "Explains the n! style bound."
+  staff:
+    - "Uses bitmasks or mirror symmetry for counting, and knows when those are not worth it."
+---
+
+<Section id="board" title="The puzzle" eyebrow="01 · Understand">
+
+Put `n` queens on an `n × n` board so that no two share a row, column or diagonal. Return every solution, each as a list of strings with `Q` and `.`.
+
+For `n = 4` there are exactly 2. For `n = 2` and `3` there are none, and `n = 8` has 92.
+
+</Section>
+
+<Section id="rows" title="Row by row, three sets" eyebrow="02 · Idea">
+
+Choosing any `n` of 16 squares on a 4 by 4 board gives 1,820 boards. Use what you know: there is **one queen in every row**. So level = row and branch = column.
+
+To test a square without scanning the board, give each line a number:
+
+- column: `c`
+- down-right diagonal: `r - c` is the same on every square
+- down-left diagonal: `r + c` is the same on every square
+
+<StepPlayer
+  title="The two diagonals through (1, 1)"
+  frames={[
+    { title: "Same r - c = 0", note: "Moving down and right adds 1 to both, so the difference stays.", panels: [{ kind: "grid", cells: [["0", "", "", ""], ["", "Q", "", ""], ["", "", "0", ""], ["", "", "", "0"]], tones: { "0,0": "bad", "1,1": "active", "2,2": "bad", "3,3": "bad" } }] },
+    { title: "Same r + c = 2", note: "Moving down and left adds 1 to r and takes 1 from c, so the sum stays.", panels: [{ kind: "grid", cells: [["", "", "2", ""], ["", "Q", "", ""], ["2", "", "", ""], ["", "", "", ""]], tones: { "0,2": "bad", "1,1": "active", "2,0": "bad" } }] }
+  ]}
+/>
+
+A column in any of the three sets is pruned. A row with no free column is a dead end.
+
+</Section>
+
+<Section id="traps" title="Traps and follow-ups" eyebrow="03 · Interview">
+
+- **Undo all of it.** Pop the queen and remove it from all three sets. Forgetting one set silently loses solutions.
+- **Build strings only at a leaf.** Keeping column numbers during the search is cheaper than editing a board.
+- **Cost.** At most `n` choices, then `n - 1`, and so on, so about `O(n!)`. Diagonals cut much more in practice.
+
+<FollowUps
+  items={[
+    { question: "Only count the solutions.", signal: "Drops the boards, returns a sum from each call, and may use three bitmasks." },
+    { question: "Can symmetry help?", signal: "Searches the left half of row 0 and mirrors the results, handling the middle column of odd n once.", redFlag: "Mirrors every column and double counts." },
+    { question: "One solution for n = 1000?", signal: "Says plain backtracking is too slow and asks about a constructive pattern or a randomized local search." }
+  ]}
+/>
+
+</Section>

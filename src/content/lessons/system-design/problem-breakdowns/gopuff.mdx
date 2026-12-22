@@ -1,0 +1,200 @@
+---
+id: "system-design/problem-breakdowns/gopuff"
+subtitle: "Snacks in under an hour: show what nearby warehouses have, and never sell the same bag twice."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Site counts, order volume and lookup rates are our own assumptions."
+sections:
+  - id: "promise"
+    title: "Two questions with different manners"
+    eyebrow: "01 · Requirements"
+  - id: "near"
+    title: "Which shelves can reach this door?"
+    eyebrow: "02 · Location"
+  - id: "order"
+    title: "Taking the last bag"
+    eyebrow: "03 · Ordering"
+    checkpoint:
+      prompt: "An order needs crisps and ice. The crisps decrement succeeds, then the ice update changes zero rows. What should happen?"
+      options:
+        - "Ship the crisps and forget the ice"
+        - "Roll back the whole transaction and report the missing item"
+        - "Keep the transaction open and retry the ice update until new stock arrives"
+        - "Commit, then fix the count later"
+      correctIndex: 1
+      explanation: "The order is all or nothing here. Because both updates are in one transaction, rolling back returns the crisps without any cleanup code."
+  - id: "whole"
+    title: "The whole system"
+    eyebrow: "04 · Architecture"
+    checkpoint:
+      prompt: "The availability screen reads a cache that is a few seconds old. Why is that acceptable?"
+      options:
+        - "Caches are never stale in practice"
+        - "Stock changes only once a day"
+        - "Drivers can always bring a substitute product from another site"
+        - "Buying re-checks the real stock"
+      correctIndex: 3
+      explanation: "Browsing may be slightly wrong; buying may not. The strict check sits on the write path."
+levelExpectations:
+  mid:
+    - "Finds nearby sites, reads their stock and combines it."
+    - "Places a multi-item order in one transaction with no overselling."
+  senior:
+    - "Separates a fast, slightly stale read path from a strict write path."
+    - "Filters by straight-line distance before asking for travel times."
+    - "Argues for one database over a distributed lock across two."
+  staff:
+    - "Partitions by region so orders stay single-partition."
+    - "Handles the gap between the database count and the real shelf."
+    - "Keeps ordering sensible when the travel-time provider fails."
+---
+
+<Section id="promise" title="Two questions with different manners" eyebrow="01 · Requirements">
+
+A delivery app keeps stock in many small warehouses. A customer asks, "What can reach me within an hour?" and then orders several items at once. Payments, driver routing and catalogue search are out of scope.
+
+<KeyIdeas
+  items={[
+    { icon: "eye", title: "Browsing: fast", text: "Very frequent. Answer in about 100 ms. A few seconds out of date is fine." },
+    { icon: "lock", title: "Buying: exact", text: "Much rarer. Two customers must never get the same physical unit." },
+    { icon: "target", title: "Stock is pooled", text: "You can have anything held by any site that can reach you in time, added together." }
+  ]}
+/>
+
+Keep **item** (the product) apart from **stock** (how many of it sit at one site). One row per site and item, holding a quantity, is enough.
+
+<Estimator
+  title="How big is it?"
+  inputs={[
+    { id: "sites", label: "Warehouses", min: 100, max: 20000, value: 5000, step: 100 },
+    { id: "items", label: "Products stocked per warehouse", min: 500, max: 50000, value: 5000, step: 500 },
+    { id: "orders", label: "Orders per day", min: 100000, max: 20000000, value: 2000000, log: true },
+    { id: "looks", label: "Availability lookups per order", min: 5, max: 200, value: 50, step: 5 }
+  ]}
+  outputs={[
+    { label: "Stock table at 100 bytes per row", formula: "sites * items * 100", unit: "bytes", note: "Small. One database can hold it." },
+    { label: "Orders, average", formula: "orders / 86400", unit: "/s" },
+    { label: "Lookups, average", formula: "orders * looks / 86400", unit: "/s", note: "This side needs caching. Dinner time is several times higher." }
+  ]}
+/>
+
+</Section>
+
+<Section id="near" title="Which shelves can reach this door?" eyebrow="02 · Location">
+
+<TryFirst question="A warehouse is 2 km away, across a river with no nearby bridge. Is it close?">
+
+Not necessarily. What matters is **travel time**, which depends on roads and traffic. But asking a routing service about thousands of sites on every request is slow and expensive.
+
+</TryFirst>
+
+So filter twice.
+
+<Steps
+  items={[
+    { title: "Cheap cut by distance", text: "Keep site coordinates in memory. A few thousand straight-line checks take well under a millisecond, so no special index is needed. Use a radius no courier could exceed in an hour.", time: "under 1 ms" },
+    { title: "Exact cut by travel time", text: "Send only the handful that survive to the routing service. Cache answers for a small area and site for a few minutes.", time: "tens of ms" },
+    { title: "Read their stock", text: "Sum quantities per product over the surviving sites.", time: "a few ms" }
+  ]}
+/>
+
+If routing fails, fall back to a tighter radius and promise less, rather than showing nothing.
+
+</Section>
+
+<Section id="order" title="Taking the last bag" eyebrow="03 · Ordering">
+
+<SequencePlayer
+  title="Two carts, one bag of ice"
+  actors={[
+    { id: "a", label: "Ava's order" },
+    { id: "db", label: "Stock DB" },
+    { id: "b", label: "Raj's order" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "take 1 ice if qty ≥ 1", note: "Ava's transaction locks the row and takes the bag.", state: { qty: 0, ava: "holds lock", raj: "not started" } },
+    { from: "b", to: "db", text: "take 1 ice if qty ≥ 1", tone: "compare", note: "Raj's update waits for that row lock.", state: { qty: 0, ava: "holds lock", raj: "waiting" } },
+    { from: "a", to: "db", text: "commit order", tone: "done", state: { qty: 0, ava: "ordered", raj: "waiting" } },
+    { from: "db", to: "b", text: "0 rows changed", tone: "bad", note: "The database re-checks the condition on the new value. Raj's order rolls back.", state: { qty: 0, ava: "ordered", raj: "sold out" } }
+  ]}
+/>
+
+For each line run `UPDATE stock SET qty = qty - 1 WHERE site = ? AND item = ? AND qty >= 1`, then insert the order, all in one transaction. Update rows in a fixed order, so two large carts cannot deadlock each other. Give each order request an ID, so a retried tap does not buy twice.
+
+<Approaches
+  title="Where do stock and orders live?"
+  items={[
+    { name: "Two stores and a distributed lock", verdict: "works", how: "Lock each item in a lock service, update the stock store, write the order store, release.", good: ["Each store can be chosen freely"], bad: ["Lock expiry and crashes leave half-done orders", "You rebuild what a transaction gives you"] },
+    { name: "One relational database", verdict: "scales", how: "Stock and orders share a database, so one transaction covers both. Split by region when it grows.", good: ["All or nothing for free", "Little code"], bad: ["One database per region to operate"], pick: "Here. The data is small and correctness matters." }
+  ]}
+/>
+
+</Section>
+
+<Section id="whole" title="The whole system" eyebrow="04 · Architecture">
+
+<ArchFlow
+  title="Local delivery"
+  stages={["It works", "Real travel times", "Heavy browsing"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Customer", at: [0, 1] },
+    { id: "avail", kind: "service", label: "Availability service", at: [1.6, 0], copies: 3, why: "Read only and stateless." },
+    { id: "order", kind: "service", label: "Order service", at: [1.6, 2], why: "The only writer of stock." },
+    { id: "near", kind: "service", label: "Nearby sites", sub: "list in memory", at: [3.2, 1], why: "Both paths use it, so browsing and buying agree on which sites count." },
+    { id: "route", kind: "external", label: "Routing service", sub: "travel time", at: [4.8, 1], since: 1 },
+    { id: "cache", kind: "cache", label: "Stock cache", sub: "per site, short TTL", at: [3.2, 0], since: 2, why: "Keyed by site, so neighbours share entries. Cleared after an order." },
+    { id: "replica", kind: "db", label: "Read replicas", at: [4.8, 0], since: 2 },
+    { id: "db", kind: "db", label: "Stock and orders", sub: "split by region", at: [4.8, 2], why: "The truth. A region holds whole cities, so one order stays on one database." }
+  ]}
+  edges={[
+    { from: "app", to: "avail" },
+    { from: "app", to: "order" },
+    { from: "avail", to: "near" },
+    { from: "order", to: "near" },
+    { from: "near", to: "route", since: 1 },
+    { from: "avail", to: "db", until: 1 },
+    { from: "avail", to: "cache", since: 2 },
+    { from: "avail", to: "replica", since: 2 },
+    { from: "db", to: "replica", since: 2 },
+    { from: "order", to: "db" },
+    { from: "order", to: "cache", since: 2 }
+  ]}
+  flows={[
+    { id: "browse", label: "What can I get?", steps: [
+      { from: "app", to: "avail", packet: "my location", say: "The app sends coordinates." },
+      { from: "avail", to: "near", packet: "which sites?", say: "Distance first." },
+      { from: "near", to: "route", packet: "4 candidates", say: "Then travel time, for only those." },
+      { from: "avail", to: "cache", packet: "sites 7, 12", say: "Most stock lists are already cached." },
+      { from: "avail", to: "replica", packet: "site 31", tone: "slow", say: "Misses go to a replica." },
+      { from: "avail", to: "app", packet: "combined list", say: "Quantities are added across sites." }
+    ] },
+    { id: "buy", label: "Place an order", steps: [
+      { from: "app", to: "order", packet: "cart + request ID", say: "The customer taps buy." },
+      { from: "order", to: "near", say: "Confirm which sites can still deliver in time." },
+      { from: "order", to: "db", packet: "transaction", say: "Check and decrement every line, then write the order. Always on the primary." },
+      { from: "order", to: "cache", packet: "clear", tone: "async", say: "Drop cached stock for the sites used." },
+      { from: "order", to: "app", packet: "confirmed", say: "The order is real only now." }
+    ] },
+    { id: "down", label: "Region database fails", steps: [
+      { from: "app", to: "order", packet: "cart", say: "A customer tries to buy during a failover." },
+      { from: "order", to: "db", packet: "no primary", tone: "fail", down: ["db"], say: "Refuse the order. Selling from a cache would risk overselling." },
+      { from: "app", to: "avail", packet: "browse", say: "Browsing carries on." },
+      { from: "avail", to: "replica", packet: "read", tone: "slow", say: "Replicas and caches still answer. Other regions are unaffected." }
+    ] }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "The database says 3, the shelf has 2.", signal: "Damage and miscounts happen. Keep a small safety margin, let pickers report shortages, correct the count, and offer a refund or substitute." },
+    { question: "Payment takes a minute. When is stock taken?", signal: "Reserve it in the order transaction with an expiry, confirm on payment, release on failure or timeout.", redFlag: "Holds a database transaction open while the customer pays." },
+    { question: "A customer sits between two regions.", signal: "Draw regions along gaps between cities. If overlap is unavoidable, read both but fill each order from one region." }
+  ]}
+/>
+
+</Section>

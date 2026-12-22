@@ -1,0 +1,198 @@
+---
+id: "system-design/problem-breakdowns/google-news"
+subtitle: "Collect articles from thousands of publishers, then serve a fresh, endlessly scrolling feed to a huge audience."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Publisher counts, traffic and freshness targets are our own assumptions."
+sections:
+  - id: "two-halves"
+    title: "A slow trickle in, a torrent out"
+    eyebrow: "01 · Sizing"
+  - id: "collect"
+    title: "Getting the articles"
+    eyebrow: "02 · Ingestion"
+    checkpoint:
+      prompt: "A major publisher posts often and another posts twice a week. How should you poll them?"
+      options:
+        - "Both every second, to be safe"
+        - "Both once a day"
+        - "Each on an interval that follows how often it actually publishes"
+        - "Only when a reader opens the feed, so that nothing is ever fetched without being needed"
+      correctIndex: 2
+      explanation: "An adaptive interval spends requests where new articles are likely. Fetching during a user's request would make the feed as slow as the slowest publisher."
+  - id: "serve"
+    title: "Serving the feed"
+    eyebrow: "03 · Architecture"
+  - id: "scroll"
+    title: "Scrolling while the news moves"
+    eyebrow: "04 · Pagination"
+    checkpoint:
+      prompt: "A newest-first feed uses `offset=20` for page two. Three articles arrived since page one. What does the reader see?"
+      options:
+        - "Three articles from page one again"
+        - "Three articles are silently skipped for good"
+        - "An empty page"
+        - "Exactly the right page"
+      correctIndex: 0
+      explanation: "New items push everything down three places, so positions 21 to 23 now hold what was at 18 to 20."
+  - id: "spike"
+    title: "When a big story breaks"
+    eyebrow: "05 · Spikes"
+levelExpectations:
+  mid:
+    - "Separates background collection from the user-facing feed."
+    - "Stores article records, caches the feed and links out to publishers."
+  senior:
+    - "Precomputes feeds per region and topic instead of querying on each request."
+    - "Uses cursor pagination and explains what offsets break."
+    - "Polls adaptively and removes duplicate stories."
+  staff:
+    - "Keeps serving stale feeds when ingestion or the database fails."
+    - "Handles ranked feeds whose order changes between pages."
+    - "Adds personal ranking without giving up the shared cache."
+---
+
+<Section id="two-halves" title="A slow trickle in, a torrent out" eyebrow="01 · Sizing">
+
+Readers see a feed of headlines, scroll for more, and click through to the publisher's own site. Accounts and search are out of scope. A slightly old feed is fine; an error page is not. Aim for a feed in 200 ms and new articles within a few minutes.
+
+<Estimator
+  title="Writes are tiny, reads are not"
+  inputs={[
+    { id: "pubs", label: "Publishers", min: 1000, max: 200000, value: 20000, log: true },
+    { id: "poll", label: "Average seconds between polls", min: 30, max: 3600, value: 300, step: 30 },
+    { id: "users", label: "Daily readers", min: 1000000, max: 500000000, value: 100000000, log: true },
+    { id: "loads", label: "Feed pages per reader per day", min: 1, max: 50, value: 10, step: 1 }
+  ]}
+  outputs={[
+    { label: "Publisher polls", formula: "pubs / poll", unit: "/s" },
+    { label: "Feed requests, average", formula: "users * loads / 86400", unit: "/s", note: "Peaks during big news can be many times this." }
+  ]}
+/>
+
+</Section>
+
+<Section id="collect" title="Getting the articles" eyebrow="02 · Ingestion">
+
+Most publishers offer an RSS or sitemap file listing recent articles. You fetch it on a schedule, and some will push to you when they publish. Ask with `If-Modified-Since` or an ETag, so an unchanged file costs almost nothing.
+
+<DecisionPath
+  start="push"
+  nodes={{
+    push: { ask: "Can this publisher notify us?", options: [{ label: "Yes", to: "webhook" }, { label: "No", to: "feed" }] },
+    feed: { ask: "Do they list new articles in a feed or sitemap?", options: [{ label: "Yes", to: "poll" }, { label: "No", to: "crawl" }] },
+    webhook: { answer: "Accept pushes, and still poll now and then", why: "Pushes arrive in seconds. A rare poll catches any that were lost." },
+    poll: { answer: "Poll on an adaptive interval", why: "Shorten it when you keep finding new items, lengthen it when you do not. Add jitter so polls do not bunch up." },
+    crawl: { answer: "Crawl their section pages politely", why: "Respect robots.txt and rate limits. It costs more and breaks when the page layout changes, so keep it for publishers that matter." }
+  }}
+/>
+
+The same story arrives from many outlets. Drop exact repeats by **canonical URL**. Group near copies and rewrites by text fingerprint or embedding into one **story**, and show one lead article per story.
+
+</Section>
+
+<Section id="serve" title="Serving the feed" eyebrow="03 · Architecture">
+
+Querying the article table for every reader repeats the same work millions of times. Readers in one region and topic see nearly the same thing, so build those lists **when articles arrive**.
+
+<ArchFlow
+  title="News aggregator"
+  stages={["It works", "Precomputed feeds", "Images and clicks"]}
+  nodes={[
+    { id: "pub", kind: "external", label: "Publishers", at: [0, 0] },
+    { id: "fetch", kind: "worker", label: "Fetchers", sub: "scheduled", at: [1.4, 0], copies: 3, why: "Run in the background, so a slow publisher never slows a reader." },
+    { id: "q", kind: "stream", label: "New article stream", at: [2.8, 0], since: 1 },
+    { id: "build", kind: "worker", label: "Feed builder", sub: "dedupe, rank", at: [4.2, 0], since: 1, why: "Groups stories and updates each region and topic list." },
+    { id: "db", kind: "db", label: "Article DB", sub: "title, link, time", at: [2.8, 1], why: "The truth. Only metadata and a short summary, not the publisher's full page." },
+    { id: "feeds", kind: "cache", label: "Feed lists", sub: "Redis sorted sets", at: [4.2, 1.2], since: 1, copies: 3, why: "A few thousand IDs per region and topic. Small enough to copy to many replicas." },
+    { id: "user", kind: "client", label: "Reader", at: [0, 2] },
+    { id: "api", kind: "service", label: "Feed service", at: [2.8, 2], copies: 3 },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "thumbnails", at: [1.4, 3], since: 2, why: "Serves our resized copies of images, so publishers are not hit by our traffic." },
+    { id: "img", kind: "blob", label: "Image store", at: [4.2, 3], since: 2 },
+    { id: "clicks", kind: "queue", label: "Click events", at: [4.6, 2], since: 2, why: "Feeds ranking later, without delaying the reader." }
+  ]}
+  edges={[
+    { from: "fetch", to: "pub" },
+    { from: "fetch", to: "db" },
+    { from: "fetch", to: "q", since: 1 },
+    { from: "q", to: "build", since: 1 },
+    { from: "build", to: "feeds", since: 1 },
+    { from: "user", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "feeds", since: 1 },
+    { from: "fetch", to: "img", since: 2 },
+    { from: "user", to: "cdn", since: 2 },
+    { from: "cdn", to: "img", since: 2 },
+    { from: "api", to: "clicks", since: 2 },
+    { from: "user", to: "pub", since: 2, label: "read article" }
+  ]}
+  flows={[
+    { id: "new", label: "A new article", steps: [
+      { from: "fetch", to: "pub", packet: "changed?", say: "A fetcher asks a publisher for its latest list." },
+      { from: "fetch", to: "img", packet: "thumbnail", tone: "async", say: "A small copy of the lead image is stored." },
+      { from: "fetch", to: "db", packet: "insert", say: "A new canonical URL becomes a row. Repeats are ignored." },
+      { from: "fetch", to: "q", tone: "async", say: "The article is announced." },
+      { from: "q", to: "build", tone: "async", say: "The builder finds its story, region and topics." },
+      { from: "build", to: "feeds", packet: "add ID", say: "The article appears in the matching lists, and the oldest entries fall off." }
+    ] },
+    { id: "read", label: "Open the feed", steps: [
+      { from: "user", to: "api", packet: "GET /feed", say: "The request names a region and maybe a topic and cursor." },
+      { from: "api", to: "feeds", packet: "next 20 IDs", say: "One range read in memory." },
+      { from: "api", to: "db", packet: "details", say: "Fetch titles and links for those IDs. Popular ones are cached too." },
+      { from: "user", to: "cdn", packet: "images", say: "Images load from the nearest edge." },
+      { from: "user", to: "api", packet: "clicked", say: "Tapping a headline is reported." },
+      { from: "api", to: "clicks", tone: "async", say: "Logged in the background." },
+      { from: "user", to: "pub", packet: "open page", say: "The reader goes to the publisher's site." }
+    ] },
+    { id: "dbdown", label: "Database is down", steps: [
+      { from: "user", to: "api", packet: "GET /feed", say: "A reader opens the app during a database outage." },
+      { from: "api", to: "db", packet: "details?", tone: "fail", down: ["db"], say: "The database does not answer." },
+      { from: "api", to: "feeds", packet: "cached cards", tone: "slow", say: "Serve from cached headline cards. The feed stops updating for a while but still loads." },
+      { from: "api", to: "user", packet: "older feed", say: "Stale beats broken for news." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="scroll" title="Scrolling while the news moves" eyebrow="04 · Pagination">
+
+<StepPlayer
+  title="Offset against cursor"
+  frames={[
+    { title: "Page one, newest first", note: "Page size is 3 for this picture. The reader sees G, F and E.", panels: [{ kind: "array", label: "feed", values: ["G", "F", "E", "D", "C", "B"], hideIndex: true, ids: ["G", "F", "E", "D", "C", "B"], windows: [{ from: 0, to: 2, label: "page 1" }] }] },
+    { title: "Two articles arrive", note: "I and H go on top. Every older item moves two places down.", panels: [{ kind: "array", label: "feed", values: ["I", "H", "G", "F", "E", "D", "C", "B"], hideIndex: true, ids: ["I", "H", "G", "F", "E", "D", "C", "B"], tones: { "0": "alt", "1": "alt" } }] },
+    { title: "Offset 3 repeats F and E", note: "\"Skip 3\" now skips I, H and G, so the reader sees two articles twice.", panels: [{ kind: "array", label: "feed", values: ["I", "H", "G", "F", "E", "D", "C", "B"], hideIndex: true, ids: ["I", "H", "G", "F", "E", "D", "C", "B"], tones: { "3": "bad", "4": "bad" }, windows: [{ from: 3, to: 5, label: "offset 3" }] }] },
+    { title: "Cursor \"after E\" is right", note: "Ask for items older than the last one seen. New arrivals cannot disturb that.", panels: [{ kind: "array", label: "feed", values: ["I", "H", "G", "F", "E", "D", "C", "B"], hideIndex: true, ids: ["I", "H", "G", "F", "E", "D", "C", "B"], tones: { "5": "done", "6": "done", "7": "done" }, windows: [{ from: 5, to: 7, label: "page 2" }] }] }
+  ]}
+/>
+
+Make the cursor an ID that sorts by the time **we** stored the article. Publisher timestamps can be backdated or wrong. If the feed is ordered by score instead, scores move, so keep a short-lived numbered copy of the list and put its version and position in the cursor.
+
+</Section>
+
+<Section id="spike" title="When a big story breaks" eyebrow="05 · Spikes">
+
+<KeyIdeas
+  items={[
+    { icon: "server", title: "Add copies, not queries", text: "Feed services hold no state and lists are small, so add both service copies and list replicas. Scale ahead of known events." },
+    { icon: "shield", title: "Cache the first page", text: "Most readers never scroll far. A CDN can hold page one per region and topic for a few seconds." },
+    { icon: "clock", title: "Degrade in order", text: "Drop personal ranking first, then lengthen cache times. Keep headlines loading." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "How would you personalise the feed?", signal: "Take a few hundred candidates from the shared lists for the reader's region and topics, then re-rank them at request time using their history. Fall back to the shared order when that is slow.", redFlag: "Stores a full private feed for every reader." },
+    { question: "A publisher edits or withdraws an article.", signal: "Re-fetch updates by the same canonical URL. A removal deletes the ID from lists and purges cached pages." },
+    { question: "How do you know ingestion is healthy?", signal: "Track the delay from publish to visible, and alert when a normally busy publisher goes quiet." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,95 @@
+---
+id: "code/depth-first-search/calculate-tilt"
+subtitle: "Return one number to your parent while adding a different one to a running total."
+readingMinutes: 4
+layout: "coding"
+tier: 3
+codingSpecId: "code/depth-first-search/calculate-tilt"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "How lopsided, added up"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Return sums, collect tilts"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "What goes wrong if each call returns the tilt instead of the subtree sum?"
+      options:
+        - "Nothing, the tilts add up the same"
+        - "Parents cannot work out their own tilt, because it needs the child sums"
+        - "Leaves would have a tilt of 1"
+        - "The recursion would not stop"
+      correctIndex: 1
+      explanation: "A tilt of 0 could come from sums of 0 and 0 or 50 and 50. The parent needs the sums themselves."
+  - id: "why-once"
+    title: "One visit per node"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A solution calls sumOf(node.left) and sumOf(node.right) afresh at every node. What is its worst-case time?"
+      options:
+        - "O(n)"
+        - "O(n log n)"
+        - "O(n²)"
+        - "O(2ⁿ)"
+      correctIndex: 2
+      explanation: "On a chain, the subtree below each node is walked again: about n²/2 visits."
+levelExpectations:
+  mid:
+    - "Returns the sum and accumulates the tilt in an outer variable."
+  senior:
+    - "Explains why recomputing sums is quadratic and removes the repeat work."
+  staff:
+    - "Returns a pair instead of mutating shared state, and says when that matters."
+---
+
+<Section id="problem" title="How lopsided, added up" eyebrow="01 · Understand">
+
+The **tilt** of a node is the difference, ignoring sign, between the total of the values on its left and the total on its right. A missing side totals 0.
+
+Return the tilts of **all** nodes added together.
+
+Take a root 1 with children -6 and 6. The root's tilt is `|-6 - 6| = 12` and the leaves have 0, so the answer is 12.
+
+</Section>
+
+<Section id="idea" title="Return sums, collect tilts" eyebrow="02 · Idea">
+
+Ask what a parent needs from a child. To compute its own tilt, it needs the child's **subtree sum**. So that is what the function returns.
+
+The number the question asks for is different. Every node computes its tilt once, adds it to `total`, and forgets it.
+
+<KeyIdeas
+  items={[
+    { icon: "trend", title: "Up the tree", text: "left sum + right sum + own value. This is the return value." },
+    { icon: "target", title: "To the side", text: "|left sum − right sum|, added to total. No parent ever reads it." }
+  ]}
+/>
+
+In the trace, each badge shows both, so you can see them differ.
+
+</Section>
+
+<Section id="why-once" title="One visit per node" eyebrow="03 · Interview">
+
+Because a child hands its sum up, nobody sums the same nodes twice.
+
+<Estimator
+  title="Node visits on a chain"
+  inputs={[{ id: "n", label: "Nodes in the chain", min: 10, max: 100000, value: 1000, log: true }]}
+  outputs={[
+    { id: "once", label: "Sum returned upward", formula: "n" },
+    { id: "again", label: "Sum recomputed at each node", formula: "n * (n + 1) / 2" }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Write it without the outer variable.", signal: "Return (sum, tilt total) from each call and combine both. Pure, slightly longer." },
+    { question: "Can negative values break it?", signal: "No. The sum may go negative; the absolute value still measures the gap. Large trees may need a wider integer type in some languages." }
+  ]}
+/>
+
+</Section>

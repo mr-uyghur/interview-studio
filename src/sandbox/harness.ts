@@ -35,6 +35,8 @@ const __toTree = (a) => { if (!a || !a.length || a[0] === null) return null; con
 const __fromTree = (r) => { const out = []; const q = [r]; while (q.length) { const c = q.shift(); if (!c) { out.push(null); continue; } out.push(c.val); q.push(c.left, c.right); } while (out.length && out[out.length - 1] === null) out.pop(); return out; };
 const __toGraph = (adj) => { const n = adj.map((_, i) => new GraphNode(i + 1)); adj.forEach((ns, i) => { n[i].neighbors = ns.map((v) => n[v - 1]); }); return n[0] || null; };
 const __fromGraph = (s) => { if (!s) return []; const seen = new Map([[s.val, s]]); const q = [s]; while (q.length) { for (const m of q.shift().neighbors) if (!seen.has(m.val)) { seen.set(m.val, m); q.push(m); } } return [...seen.keys()].sort((a, b) => a - b).map((k) => seen.get(k).neighbors.map((m) => m.val)); };
+const __reach = (s) => { const seen = new Set(s ? [s] : []); for (const n of seen) for (const m of n.neighbors) seen.add(m); return seen; };
+const __mustCopy = (from, to) => { const old = __reach(from); for (const n of __reach(to)) if (old.has(n)) throw new Error('The result still contains original node ' + n.val + '. Every node must be a copy.'); };
 const __IN = { json: (x) => x, list: __toList, lists: (a) => a.map(__toList), cycleList: __toCycle, tree: __toTree, graph: __toGraph };
 const __OUT = { json: (x) => (x === undefined ? null : x), list: __fromList, lists: (a) => a.map(__fromList), cycleList: (h) => (h ? h.val : null), tree: __fromTree, graph: __fromGraph };
 `;
@@ -112,6 +114,22 @@ def __from_graph(s):
                 q.append(m)
     return [[m.val for m in seen[k].neighbors] for k in sorted(seen)]
 
+def __reach(s):
+    seen = {id(s): s} if s else {}
+    q = list(seen.values())
+    while q:
+        for m in q.pop().neighbors:
+            if id(m) not in seen:
+                seen[id(m)] = m
+                q.append(m)
+    return seen
+
+def __must_copy(old, new):
+    kept = __reach(old)
+    for key, node in __reach(new).items():
+        if key in kept:
+            raise ValueError("The result still contains original node " + str(node.val) + ". Every node must be a copy.")
+
 __IN = {"json": lambda x: x, "list": __to_list, "lists": lambda a: [__to_list(x) for x in a], "cycleList": __to_cycle, "tree": __to_tree, "graph": __to_graph}
 __OUT = {"json": lambda x: x, "list": __from_list, "lists": lambda a: [__from_list(x) for x in a], "cycleList": lambda h: h.val if h else None, "tree": __from_tree, "graph": __from_graph}
 `;
@@ -152,6 +170,7 @@ export function withHarness(
   const kinds = ${args};
   const args = raw.map((a, i) => __IN[kinds[i] || 'json'](a));
   const out = ${entryFnName}(...args);
+  if (kinds[0] === 'graph' && ${ret} === 'graph') __mustCopy(args[0], out);
   return __OUT[${ret}](${io.resultFromArg === undefined ? 'out' : `args[${io.resultFromArg}]`});
 }`;
     return {
@@ -185,6 +204,8 @@ def ${HARNESS_ENTRY}(*raw):
     args = [__IN[kinds[i] if i < len(kinds) else "json"](a) for i, a in enumerate(raw)]
     fn = globals().get("${snake}") or globals()["${entryFnName}"]
     out = fn(*args)
+    if kinds and kinds[0] == "graph" and ${ret} == "graph":
+        __must_copy(args[0], out)
     return __OUT[${ret}](${io.resultFromArg === undefined ? 'out' : `args[${io.resultFromArg}]`})
 `;
   return {

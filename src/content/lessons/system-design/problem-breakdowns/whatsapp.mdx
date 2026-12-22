@@ -1,316 +1,199 @@
 ---
 id: "system-design/problem-breakdowns/whatsapp"
-subtitle: "Designing a messaging app: deliver in under half a second, never lose a message, and find the right server among hundreds holding millions of connections."
-readingMinutes: 19
+subtitle: "Deliver chat messages in a fraction of a second, and never lose one while a phone is off."
+readingMinutes: 9
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Connection counts per server and timing values are our own planning figures."
+    - "This is an interview design, not a description of how WhatsApp is built."
 sections:
-  - id: "requirements"
-    title: "Understanding the Problem"
-    eyebrow: "01 · Requirements & Scale"
-  - id: "setup"
-    title: "Entities and API"
-    eyebrow: "02 · Set Up"
-  - id: "hld"
-    title: "High-Level Design"
-    eyebrow: "03 · Send, Store & Deliver"
+  - id: "connections"
+    title: "The server has to speak first"
+    eyebrow: "01 · Scope and connections"
+  - id: "promise"
+    title: "Save first, then hurry"
+    eyebrow: "02 · Delivery"
     checkpoint:
-      prompt: "When should the server tell the sender that a message has been sent?"
+      prompt: "The recipient's phone receives a message, but the network drops before its acknowledgement reaches you. What should happen?"
       options:
-        - "As soon as it arrives in the server's memory"
-        - "Once it is saved to durable storage"
-        - "Only after every recipient's phone confirms it"
-        - "After it is published to Redis Pub/Sub"
+        - "Delete the message, it was probably received"
+        - "Send it again later, and let the phone ignore an id it already has"
+        - "Ask the sender to type it again"
+        - "Mark it as read"
       correctIndex: 1
-      explanation: "The confirmation is a promise that the message will not be lost. Memory and Pub/Sub can both lose it. Waiting for every recipient would leave the sender hanging whenever someone's phone is off. Delivery is reported separately, as a second tick."
-  - id: "dd-routing"
-    title: "Deep Dive: Finding the Recipient's Server"
-    eyebrow: "04 · Bad → Good → Great"
-  - id: "dd-reliability"
-    title: "Deep Dive: Never Losing a Message"
-    eyebrow: "05 · Dead Connections & Gaps"
+      explanation: "The server cannot tell a lost message from a lost acknowledgement. Resending and discarding duplicates gives the effect of exactly once."
+  - id: "design"
+    title: "Finding the right server"
+    eyebrow: "03 · Architecture"
     checkpoint:
-      prompt: "A phone has received messages 1 to 41 in a chat. Message 42 is lost in Pub/Sub, and nobody writes again for an hour. How does the phone find out promptly?"
+      prompt: "Why is it safe to use a publish/subscribe layer that can drop messages between chat servers?"
       options:
-        - "It cannot, until another message arrives"
-        - "TCP will retransmit the message"
-        - "The regular heartbeat reply includes the latest number, 42, so the phone sees that it is behind"
-        - "Redis Pub/Sub keeps the message and retries"
+        - "Drops never happen inside one data centre"
+        - "The sender's phone retries until the recipient reads it"
+        - "Each message is already stored per recipient, so it is picked up on sync"
+        - "WebSockets repeat any lost data"
       correctIndex: 2
-      explanation: "A gap normally shows up when message 43 arrives, but a quiet chat has no 43. Adding the latest position to a heartbeat that is already being sent closes this hole for almost no cost. TCP cannot help, because the message never reached the connection."
-  - id: "dd-order-devices"
-    title: "Deep Dive: Order, Devices, and Last Seen"
-    eyebrow: "06 · Details That Matter"
-  - id: "final-design"
-    title: "Final Design"
-    eyebrow: "07 · Putting It Together"
+      explanation: "The publish is only the fast path. The durable inbox written beforehand is what guarantees delivery."
+  - id: "rot"
+    title: "Dead sockets, second devices, odd order"
+    eyebrow: "04 · Real-world mess"
 levelExpectations:
   mid:
-    - "Use WebSockets for live messages, and store messages for people who are offline."
-    - "Explain that sender and recipient are usually on different servers, and propose a way to connect them."
-    - "Send media through object storage rather than the chat servers."
+    - "Persistent connections, and tables for chats, members and messages."
+    - "Stores messages for offline users and removes them once acknowledged."
+    - "Sends media to object storage, not through the chat server."
   senior:
-    - "Save before confirming, and delete only after the device confirms delivery."
-    - "Compare consistent hashing with Pub/Sub, and topics per user with topics per chat."
-    - "Detect dead connections and missing messages without relying on TCP."
+    - "Routes between chat servers and explains what happens when that layer drops."
+    - "Treats delivery as at-least-once with deduplication."
+    - "Detects dead connections and syncs on reconnect."
   staff:
-    - "Follow one message through every failure and show that it still arrives."
-    - "Plan deploys and region failures without a reconnect storm."
-    - "Explain how end-to-end encryption limits what the server can do."
+    - "Handles reconnect storms when a chat server dies."
+    - "Picks an ordering guarantee and states its cost."
+    - "Adapts routing for large groups."
 ---
 
-<Section id="requirements" title="Understanding the Problem" eyebrow="01 · Requirements & Scale">
+<Section id="connections" title="The server has to speak first" eyebrow="01 · Scope and connections">
 
-WhatsApp delivers messages between people, one-to-one or in groups. What makes it interesting is that recipients are often **not there**: phones are off, underground, or out of battery. The message must still arrive.
+Users chat one to one or in groups of up to 100, send photos, and expect messages sent while they were offline to arrive later (we keep them 30 days). Calls and encryption design are out of scope.
 
-### Functional Requirements
+A normal web request starts with the client. Here the server must push, so each device keeps a WebSocket open: one long-lived connection that carries data both ways. Holding millions of mostly idle connections is what shapes the design.
 
-- Start group chats of up to 100 people.
-- Send and receive messages.
-- Receive messages sent while you were offline, for up to 30 days.
-- Send and receive photos, videos, and files.
+<Estimator
+  title="How many chat servers?"
+  inputs={[
+    { id: "online", label: "Devices connected at once", min: 1000000, max: 500000000, value: 200000000, log: true },
+    { id: "per", label: "Connections per server", min: 50000, max: 2000000, value: 500000, log: true },
+    { id: "msgs", label: "Messages per day", min: 100000000, max: 200000000000, value: 50000000000, log: true },
+    { id: "fan", label: "Average recipients per message", min: 1, max: 20, value: 2, step: 0.5 }
+  ]}
+  outputs={[
+    { label: "Chat servers", formula: "ceil(online / per)", note: "Add headroom: when one dies its users all reconnect elsewhere." },
+    { id: "send", label: "Messages sent", formula: "msgs / 86400", unit: "/s" },
+    { label: "Deliveries", formula: "send * fan", unit: "/s", note: "Group size multiplies the work." }
+  ]}
+/>
 
-**Out of scope unless asked:** calls, business accounts, and registration.
+</Section>
 
-### Non-Functional Requirements
+<Section id="promise" title="Save first, then hurry" eyebrow="02 · Delivery">
 
-- **Fast:** under 500 ms when the recipient is online.
-- **Reliable:** once the sender sees a tick, the message is never lost.
-- **Huge:** billions of users.
-- **Private:** keep messages on the server no longer than needed.
+The one rule: once the sender sees a tick, the message survives any crash. So write it durably before trying to deliver it. Each recipient gets an **inbox** entry, removed only when their device confirms receipt.
 
-<BackOfEnvelope
-  title="The size of the job"
+<SequencePlayer
+  title="Sending to someone whose phone is off"
+  actors={[
+    { id: "a", label: "Asha" },
+    { id: "s", label: "Chat service" },
+    { id: "db", label: "Message store" },
+    { id: "b", label: "Bruno" }
+  ]}
+  steps={[
+    { from: "a", to: "s", text: "send, client id 7f3", state: { inbox: 0, asha_sees: "clock" }, note: "The phone invents the id, so a retry is recognised." },
+    { from: "s", to: "db", text: "save message + inbox row", state: { inbox: 1, asha_sees: "clock" } },
+    { from: "s", to: "a", text: "stored", tone: "done", state: { inbox: 1, asha_sees: "one tick" } },
+    { from: "s", to: "b", text: "push (no connection)", tone: "bad", dashed: true, state: { inbox: 1, asha_sees: "one tick" }, note: "Nothing is lost. A phone notification may prompt Bruno to open the app." },
+    { from: "b", to: "s", text: "connect and sync", state: { inbox: 1, asha_sees: "one tick" }, note: "Hours later." },
+    { from: "s", to: "b", text: "message 7f3", state: { inbox: 1, asha_sees: "one tick" } },
+    { from: "b", to: "s", text: "received 7f3", state: { inbox: 0, asha_sees: "one tick" } },
+    { from: "s", to: "a", text: "delivered", tone: "done", state: { inbox: 0, asha_sees: "two ticks" }, note: "The receipt travels back like any other small message." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Finding the right server" eyebrow="03 · Architecture">
+
+Asha is connected to one server and Bruno to another. Something must carry the message across.
+
+<Approaches
+  title="Crossing between chat servers"
   items={[
-    {
-      label: "Messages",
-      formula: "100B per day / 86,400 s",
-      result: "~1.2M/s",
-      note: "This calls for a write-friendly, horizontally scaled store."
-    },
-    {
-      label: "Connection servers",
-      formula: "200M online at once / 500K per server",
-      result: "400 servers",
-      note: "The chance that two people are on the same server is tiny. Routing between servers is the core problem."
-    },
-    {
-      label: "Message volume",
-      formula: "100B * 1 KB",
-      result: "~100 TB/day",
-      note: "Deleting messages once delivered keeps the stored amount far smaller than 30 days of this."
-    }
+    { name: "Tell every server", verdict: "breaks", how: "Broadcast each message to the whole fleet and let the one holding the recipient deliver it. Every server processes all traffic.", bad: ["Adding servers adds no capacity"] },
+    { name: "Place users by consistent hashing", verdict: "works", how: "A user's id decides which server holds their connection, so senders forward directly. Server membership changes move users and force reconnects.", good: ["No extra hop"], bad: ["Every server talks to every other", "Scaling needs a careful handover"] },
+    { name: "A channel per user", verdict: "scales", how: "A server subscribes to the channel of each user connected to it. Senders publish to the recipient's channel in a Redis cluster, which forwards it. Nothing is stored there.", good: ["Users may connect anywhere", "Channels are cheap"], bad: ["At most once: a publish can be lost", "A group of 100 means about 99 publishes"], pick: "A good default. For very large groups, add one channel per group." }
+  ]}
+/>
+
+<ArchFlow
+  title="Chat"
+  stages={["One server", "Many servers"]}
+  nodes={[
+    { id: "a", kind: "mobile", label: "Asha", at: [0, 1] },
+    { id: "b", kind: "mobile", label: "Bruno", at: [0, 3] },
+    { id: "lb", kind: "lb", label: "Load balancer", sub: "long connections", at: [1.3, 2], since: 1, why: "Spreads new connections. After that, a connection stays on its server." },
+    { id: "s1", kind: "service", label: "Chat server 1", at: [2.7, 1], why: "Holds sockets, checks membership, saves messages, pushes them out." },
+    { id: "s2", kind: "service", label: "Chat server 2", at: [2.7, 3], since: 1, why: "Identical. Holds different users." },
+    { id: "bus", kind: "stream", label: "Pub/Sub", sub: "channel per user", at: [4.1, 2], since: 1, why: "Routes to whichever server subscribed. It keeps no copy." },
+    { id: "db", kind: "db", label: "Message store", sub: "messages, inbox, members", at: [5.5, 1], why: "Write-heavy and keyed by chat and by recipient. A partitioned key-value store fits. Rows expire after 30 days." },
+    { id: "blob", kind: "blob", label: "Media storage", at: [1.3, 0], why: "Photos and video go here with a signed URL. The message carries only a reference." },
+    { id: "push", kind: "notify", label: "Push gateway", at: [4.1, 3.8], since: 1, why: "Wakes apps that have no open connection." }
+  ]}
+  edges={[
+    { from: "a", to: "s1", until: 0 },
+    { from: "b", to: "s1", until: 0 },
+    { from: "a", to: "lb", since: 1 },
+    { from: "b", to: "lb", since: 1 },
+    { from: "lb", to: "s1", since: 1 },
+    { from: "lb", to: "s2", since: 1 },
+    { from: "a", to: "blob", label: "media" },
+    { from: "s1", to: "db" },
+    { from: "s2", to: "db", since: 1 },
+    { from: "s1", to: "bus", since: 1 },
+    { from: "bus", to: "s2", since: 1 },
+    { from: "s2", to: "push", since: 1, dashed: true }
+  ]}
+  flows={[
+    { id: "live", label: "Both online", steps: [
+      { from: "a", to: "lb", packet: "\"lunch?\"", say: "Sent over Asha's open socket." },
+      { from: "lb", to: "s1", say: "It arrives at the server holding that socket." },
+      { from: "s1", to: "db", packet: "save", say: "Message and Bruno's inbox entry are stored." },
+      { from: "s1", to: "bus", packet: "publish to Bruno", say: "Server 1 does not need to know where Bruno is." },
+      { from: "bus", to: "s2", say: "Server 2 subscribed when Bruno connected." },
+      { from: "s2", to: "lb", packet: "\"lunch?\"", say: "Pushed down Bruno's socket." },
+      { from: "lb", to: "b", say: "Bruno's phone receives it." },
+      { from: "b", to: "lb", packet: "ack", say: "The acknowledgement goes back and the inbox entry is cleared." }
+    ] },
+    { id: "drop", label: "Publish is lost", steps: [
+      { from: "s1", to: "db", packet: "save", say: "Stored as usual." },
+      { from: "s1", to: "bus", packet: "publish", tone: "fail", down: ["bus"], say: "The Pub/Sub node fails and the message never crosses." },
+      { from: "b", to: "lb", packet: "sync", tone: "slow", say: "Bruno's app notices it is behind, or its periodic sync fires." },
+      { from: "lb", to: "s2", say: "Server 2 reads Bruno's inbox." },
+      { from: "s2", to: "db", packet: "undelivered?", say: "The message was there all along and is delivered late." }
+    ] },
+    { id: "crash", label: "A chat server dies", steps: [
+      { from: "lb", to: "s2", packet: "socket lost", tone: "fail", down: ["s2"], say: "Every user on server 2 is disconnected at once." },
+      { from: "b", to: "lb", packet: "reconnect", tone: "slow", say: "Apps wait a random, growing delay first, so they do not all arrive in the same second." },
+      { from: "lb", to: "s1", say: "A surviving server accepts Bruno and subscribes to his channel." },
+      { from: "s1", to: "db", packet: "sync inbox", say: "Anything sent during the gap is delivered." }
+    ] }
   ]}
 />
 
 </Section>
 
-<Section id="setup" title="Entities and API" eyebrow="02 · Set Up">
+<Section id="rot" title="Dead sockets, second devices, odd order" eyebrow="04 · Real-world mess">
 
-```text
-chats         id, name, created_at
-participants  chat_id, user_id        look up in both directions
-devices       id, user_id, last_seen_at
-messages      id, chat_id, sender_id, sequence, body, media_ref
-inbox         device_id, message_id   waiting to be delivered
-```
+A phone in a lift can leave a connection that looks open and carries nothing. Ping every 10 seconds or so and close the socket if no reply comes back. The ping can also carry the latest inbox sequence number, so a device that is behind asks for a sync.
 
-The **inbox** is the key idea. It holds one row for every message a device has not yet confirmed. Deliver, get confirmation, delete the row. An empty inbox means the device is up to date.
-
-It is per **device**, not per user, because your phone and laptop receive messages at different times.
-
-The client keeps a **WebSocket** open, since messages flow both ways and often. Commands sent over it:
-
-```text
-Client -> server                    Server -> client
-createChat(name, user_ids)          newMessage(id, chat_id, seq, body)
-sendMessage(client_id, chat_id,     chatUpdated(chat_id, ...)
-            body, media_ref)
-ack(message_id)                     ack(client_id, message_id, seq)
-```
-
-`client_id` is a unique ID that the sender's app creates for each message. If the app does not hear back and sends again, the server recognizes the repeat and does not store it twice.
-
-</Section>
-
-<Section id="hld" title="High-Level Design" eyebrow="03 · Send, Store & Deliver">
-
-Begin with **one** chat server and one database, and make the logic right. Then scale.
-
-### Creating a Chat
-
-Save the chat and its participants in one transaction. You need to look participants up both ways: everyone in a chat, and every chat for a user.
-
-### Sending a Message
-
-1. Alice's app sends the message over her WebSocket.
-2. The server checks that she belongs to the chat.
-3. It **saves** the message and an inbox row for each recipient device.
-4. It confirms to Alice: one tick.
-5. It pushes to any recipient who is online.
-6. Bob's app stores the message and sends `ack`. The server deletes that inbox row and tells Alice: two ticks.
-
-**The order of steps 3 and 4 is the whole guarantee.** Confirm before saving, and a crash loses a message Alice believes was sent.
-
-If your database cannot save the message and up to 200 inbox rows together (100 people with two devices each), save the message first, then have a durable queue create the inbox rows, retrying until all exist.
-
-### Receiving After Being Offline
-
-When Bob's phone reconnects, it asks for everything in its inbox, stores it, and confirms. A daily job deletes anything older than 30 days.
-
-A phone that is offline can also be woken with a push notification from Apple or Google. Treat that as a hint to connect. Do not rely on it to carry the message.
-
-### Media
-
-- **Bad: store files in the database.** Bloats it and slows everything else.
-- **Good: send files through the chat server.** Works, but large uploads compete with small, urgent messages.
-- **Great: upload directly to object storage** with a presigned URL, and put only a reference in the message. Recipients download it separately. Delete it on the same 30-day rule.
-
-</Section>
-
-<Section id="dd-routing" title="Deep Dive: Finding the Recipient's Server" eyebrow="04 · Bad → Good → Great">
-
-Now use 400 servers. Alice is on server 3 and Bob is on server 41. Server 3 has a message for Bob. How does it get there?
-
-### Bad: Just Add Servers
-
-Put a load balancer in front and hope. Unless both happen to be on the same server, Bob gets the message only when he next reconnects and reads his inbox. It is not lost, but it is not chat.
-
-### Bad: A Kafka Topic per User
-
-Kafka is built for a moderate number of busy topics. Billions of mostly idle ones would overwhelm it with bookkeeping. It also stores what you have already stored.
-
-### Good: Consistent Hashing
-
-Assign each user to a server by hashing their ID. Server 3 computes that Bob belongs to 41 and sends it there directly.
-
-It works, and needs no extra system. The difficulty is change: when you add servers, some users must move. During the move, old and new servers must both be told about new messages, and all servers must agree on the current list. Every server also ends up talking to every other.
-
-### Great: Publish and Subscribe
-
-When Bob connects to any server, that server **subscribes** to the topic `user:bob` in Redis Pub/Sub. To reach Bob, publish to `user:bob`. Nobody needs to know where he is.
-
-Redis Pub/Sub topics are light: they exist only while someone is subscribed. It does **not store messages**, so if Bob is not connected, the message is dropped. That is fine here, because his inbox already has it. Pub/Sub provides speed; the inbox provides the guarantee.
-
-One Redis server cannot handle everyone, so spread topics across a cluster by user ID.
-
-### A Topic per User or per Chat?
-
-<TradeoffTable
-  headers={["Situation", "Topic per user", "Topic per chat"]}
-  rows={[
-    ["User with 250 one-to-one chats", "1 subscription when connecting", "250 subscriptions when connecting"],
-    ["Message to a 100-person group", "100 publishes", "1 publish"],
-    ["Best when", "Most chats are small", "Groups are large and busy"]
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "An inbox per device", text: "A laptop that was closed must not lose messages just because the phone received them. Cap devices per account." },
+    { icon: "clock", title: "Order within a chat", text: "Phone clocks disagree. Sort by a server-assigned time, or by a per-chat counter if gaps and ties matter." },
+    { icon: "eye", title: "Last seen", text: "Do not write on every heartbeat. Save a timestamp on disconnect; while a socket is open, the user is online." }
   ]}
 />
-
-WhatsApp is mostly small chats with a limit of 100, so **a topic per user** is the simpler choice. If groups had 10,000 members, use a chat topic for the large ones and user topics for everything else.
-
-</Section>
-
-<Section id="dd-reliability" title="Deep Dive: Never Losing a Message" eyebrow="05 · Dead Connections & Gaps">
-
-### The Connection Is Dead, but Nobody Knows
-
-Bob walks into a lift. His phone vanishes without closing the connection. The server still thinks he is connected.
-
-- **Bad: wait for TCP to notice.** That can take many minutes.
-- **Good: expect an `ack` for each message.** If none arrives within a few seconds, retry, then close the connection. This finds the problem only when there is something to send.
-- **Great: heartbeats.** Both sides exchange a small message every 20 to 30 seconds. After two or three missed, close and reconnect. Phones notice as well, so they reconnect as soon as they have signal. Frequent heartbeats use battery, so do not make them more often than you need.
-
-Use both `ack`s and heartbeats: they catch different problems.
-
-### Pub/Sub Drops a Message
-
-The connection is healthy, but Redis failed at the wrong moment. The message is in Bob's inbox, and his phone does not know.
-
-- **Good: check the inbox occasionally,** say every minute. Reliable, but slow, and 200 million devices checking each minute is over 3 million requests per second.
-- **Good: number the messages in each chat.** If the phone has 41 and then receives 43, it asks for 42. But if the chat goes quiet after 42, no gap ever appears.
-- **Great: add the latest position to the heartbeat.** The heartbeat is being sent anyway. If the server says the newest is 42 and the phone has 41, it asks for the rest.
-
-For the last one, a phone in 250 chats should not compare 250 numbers. Keep **one running number per user**, or simply include whether the inbox is empty.
-
-### Tracing Every Failure
-
-Practice this table. Interviewers love asking "what if it crashes here?".
-
-<TradeoffTable
-  headers={["Failure", "What happens"]}
-  rows={[
-    ["Before the message is saved", "Alice gets no tick, so her app sends again with the same client_id"],
-    ["After saving, before the tick", "Her app sends again; the server recognizes it and returns the original result"],
-    ["After saving, before publishing", "It waits in the inbox; the next heartbeat reveals it"],
-    ["Bob receives it, but his ack is lost", "It is delivered again; his app sees the ID and ignores it"]
-  ]}
-/>
-
-Messages can therefore arrive twice, but never zero times. The app removes repeats, so Bob sees each one once.
-
-</Section>
-
-<Section id="dd-order-devices" title="Deep Dive: Order, Devices, and Last Seen" eyebrow="06 · Details That Matter">
-
-### Order
-
-Alice and Bob both send at almost the same moment, through different servers. Which comes first?
-
-There is no true answer, but **everyone should see the same one**. Do not use the phones' clocks: they disagree, and users can change them. Give each chat a counter on the server, and have every message take the next number. Apps sort by it.
-
-A message can arrive after a later one and slip in above it. That is better than holding messages back to wait for a missing one, which would delay every chat.
-
-### Several Devices
-
-Each device has its own inbox rows. When a message arrives for Bob, create one for each of his devices, and for **Alice's other devices** too, so that her laptop shows what she sent from her phone. Limit devices per account, since each adds work to every message.
-
-### Last Seen
-
-- **Bad: save the time on every heartbeat.** 200 million people every 30 seconds is over 6 million writes per second for something nobody is looking at.
-- **Great: use the connection itself.** Someone connected is online. Save the time only when they **disconnect**. To check, ask on Bob's topic; if a server is subscribed, he is online. Otherwise, read the saved time.
-
-If a server crashes, it cannot save disconnect times, so also save occasionally, every few minutes. Being slightly wrong is acceptable. Respect people who hide this setting.
-
-</Section>
-
-<Section id="final-design" title="Final Design" eyebrow="07 · Putting It Together">
-
-```text
-Alice ==WebSocket==> Chat server 3 --1. save--> Messages + inboxes
-                          |
-                      2. publish "user:bob"
-                          v
-                    Redis Pub/Sub cluster
-                          |
-                          v
-Bob <==WebSocket== Chat server 41
- \--3. ack--> server 41 --4. delete inbox row--> Database
-
-Media:  app ==presigned URL==> object storage
-```
-
-- **Connections:** an L4 load balancer spreads WebSockets across chat servers.
-- **Storage:** Cassandra or DynamoDB, with messages keyed by chat and inbox rows keyed by device. Both suit heavy writes and simple lookups.
-- **Deploys:** move people off servers gradually, and have apps wait a random time before reconnecting.
-
-**End-to-end encryption** means the server only ever holds unreadable text. The design above still works, since it never looks inside a message. But the server cannot search messages, scan for abuse, or make thumbnails, so the app must do those. Mention it, and go deeper only if asked.
 
 <FollowUps
   items={[
-    {
-      question: "How would you support groups of 100,000 people?",
-      signal: "Stops creating an inbox row per member. Stores each message once per group and keeps a read position per member, so people fetch what they missed. Uses one topic per group for live delivery, and drops per-person read receipts.",
-      redFlag: "Keeps the same design, with 100,000 inbox writes for each message."
-    },
-    {
-      question: "A whole data center goes offline. What do users experience?",
-      signal: "Apps reconnect to another region after a random delay. Saved messages are available there if they were replicated before the tick was shown; otherwise the last few may be delayed until the region returns. Explains the cost of waiting for a second region.",
-      redFlag: "Promises no loss while replicating asynchronously."
-    },
-    {
-      question: "How do you delete a message for everyone?",
-      signal: "Sends a delete instruction through the same path as a message, so offline devices also receive it. Admits it depends on the app cooperating, and that someone may already have read it.",
-      redFlag: "Deletes the server's copy only, though devices already have the message."
-    }
+    { question: "Can you guarantee exactly-once delivery?", signal: "Not over an unreliable network. Deliver at least once and deduplicate by message id on the device.", redFlag: "Claims a queue setting solves it end to end." },
+    { question: "A group has 100 members and one is very active.", signal: "Store the message once and write 100 small inbox rows. Publish on a group channel if per-user publishes dominate." },
+    { question: "When is stored media deleted?", signal: "After every recipient device has fetched it, or when the retention period ends, whichever comes first." },
+    { question: "What changes with end-to-end encryption?", signal: "Servers route ciphertext. Each device has its own key, so a sender encrypts per device or uses a shared group key, and server-side search disappears." },
+    { question: "Why not Kafka, with a topic per user?", signal: "Billions of topics is far beyond what it is built for. Its durability is also unnecessary here, because the inbox already provides it." }
   ]}
 />
 

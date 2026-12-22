@@ -121,6 +121,7 @@ Hard limits below are enforced by the check, with a message that names the field
   node it visits must be on screen there.
 - Limits: 18 nodes, 6 stages, 6 flows, 12 steps; label 26 characters, sub 34, packet 22, flow label 32, edge label 28,
   why 260, say 220. Step `tone`: ok slow fail async. `down: ["db"]` tips nodes over during a step: show a failure.
+- Every hop in a flow needs an edge between the two nodes that is visible at that stage.
 - Give most nodes a `why`. Two to four flows are ideal: the write, the read, and a failure.
 
 `<Concept3D scene="…" set={{…}} title="…" caption="…" />` is a ready-made 3D experiment. `set` changes its starting
@@ -166,10 +167,12 @@ values. Tell the reader what to try.
 | `ClassMap` | classes and their relationships | `classes: {id, name ≤28, kind?: class interface enum abstract, job ≤110, fields?[], methods?[]}`, `links: {from, to, kind: owns uses implements extends, note?}` |
 | `CodeTabs` | a short snippet in both languages | `python, typescript, title?` as template strings |
 | `Callout` | one warning or tip | `tone: note insight warn danger`, `title` |
-| `StepPlayer` | a small hand-written animation | `title?, caption?, frames` (2–30 frames, see below) |
+| `StepPlayer` | a small hand-written animation | `title?, caption?, frames`: 2–30 of `{title, note, panels, vars?}`, same format as traces below |
 | `AlgoTrace` | another spec's animation | `spec: "code/…"`, `preset?`, `title?` |
 
-Tones everywhere: `idle active compare done bad alt mute`. active = current, compare = candidate, done = settled,
+Backticks in any text prop or checkpoint render as inline code. `DecisionPath` questions take 2 to 4 options.
+
+Tones (every component except `ArchFlow` steps, which use ok slow fail async): `idle active compare done bad alt mute`. active = current, compare = candidate, done = settled,
 bad = rejected, alt = a second group, mute = out of play.
 
 **Required.** Editorial lessons: at least 3 different components and 4 in total. System design lessons: at least one of
@@ -185,7 +188,7 @@ real solution, and looks up every highlighted code line.
 - Entry function: camelCase `entryFnName`; Python defines the snake_case version. Same algorithm in both languages, so
   one trace can point at both. Use the optimal approach an interviewer expects. Readable names, few comments.
 - 5 to 8 tests: normal, smallest input, duplicates or ties, and the edge case people miss. `inPlaceArgIndex` for
-  functions that mutate an argument, `unorderedArray: true` on a test when order does not matter.
+  functions that mutate an argument, `unorderedArray: true` on a test when order does not matter at any depth, or `'outer'` when only the top level may be reordered (pairs, rows, paths).
 - `complexity: { bruteForce, optimal }`, each like `"O(n log n) time, O(1) space"`.
 - Already in scope in both languages: `ListNode(val, next)`, `TreeNode(val, left, right)`, `GraphNode(val, neighbors)`.
   Python also has `collections`, `heapq`, `bisect`, `math` and `typing` names; TypeScript has `MinHeap`, `MaxHeap`,

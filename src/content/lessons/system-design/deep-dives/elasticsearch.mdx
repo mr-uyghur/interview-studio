@@ -1,0 +1,193 @@
+---
+id: "system-design/deep-dives/elasticsearch"
+subtitle: "Search engines flip documents into a word-to-document index. That buys fast text search and costs you freshness."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Defaults such as the refresh interval and result window can differ by version and by hosted service."
+sections:
+  - id: "index"
+    title: "Turn the documents inside out"
+    eyebrow: "01 · Inverted index"
+    checkpoint:
+      prompt: "A field holds product codes like `AB-1200`. Users filter on the exact code. How do you map it?"
+      options:
+        - "`text`, so the code is split into parts"
+        - "`keyword`, so the whole value is one term"
+        - "Leave it unindexed and scan"
+        - "`text` with stemming turned on"
+      correctIndex: 1
+      explanation: "`keyword` keeps the value as a single term, which suits exact filters, sorting and grouping. `text` is analyzed into words."
+  - id: "cluster"
+    title: "Shards answer together"
+    eyebrow: "02 · Cluster"
+    checkpoint:
+      prompt: "An index has 20 primary shards. One search with a free-text query and no routing key touches how many shards?"
+      options:
+        - "One, chosen by hash"
+        - "One copy of each of the 20 shards"
+        - "Every primary and every replica"
+        - "Only the shard on the node that got the request"
+      correctIndex: 1
+      explanation: "Matches can be anywhere, so the query fans out to one copy, primary or replica, of each shard."
+  - id: "fresh"
+    title: "Saved is not yet searchable"
+    eyebrow: "03 · Writes"
+  - id: "pages"
+    title: "Page 1,000 is expensive"
+    eyebrow: "04 · Pagination"
+  - id: "room"
+    title: "Should you add it at all?"
+    eyebrow: "05 · Interview"
+levelExpectations:
+  mid:
+    - "Explains an inverted index and why a `LIKE '%word%'` scan does not scale."
+    - "Keeps a primary database and treats the search index as a copy."
+  senior:
+    - "Describes query fan-out across shards and the role of replicas."
+    - "Designs the sync path and says how stale results can be."
+    - "Chooses `text` or `keyword` per field, and denormalizes."
+  staff:
+    - "Plans shard count, reindexing and zero-downtime swaps with aliases."
+    - "Weighs Elasticsearch against the database's own search and argues the operating cost."
+---
+
+<Section id="index" title="Turn the documents inside out" eyebrow="01 · Inverted index">
+
+A normal table goes from row to words. To find "shoes" you read every row. A search engine builds the reverse map once, from each word to the documents that contain it.
+
+<StepPlayer
+  title="Indexing three products"
+  frames={[
+    { title: "Three documents arrive", note: "Each is a JSON object with a title field.", panels: [{ kind: "map", label: "documents", entries: [{ key: "1", value: "Red running shoes" }, { key: "2", value: "Shoes for trail running" }, { key: "3", value: "Red rain jacket" }] }] },
+    { title: "The analyzer cleans the text", note: "An English analyzer lowercases, drops filler words like `for`, and cuts words to a stem: `running` becomes `run`.", panels: [{ kind: "map", label: "documents", entries: [{ key: "1", value: "red, run, shoe", tone: "active" }, { key: "2", value: "shoe, trail, run", tone: "active" }, { key: "3", value: "red, rain, jacket", tone: "active" }] }] },
+    { title: "Build the reverse map", note: "Every term now lists its documents, in order. This list is called the postings.", panels: [{ kind: "map", label: "term → documents", entries: [{ key: "jacket", value: "3" }, { key: "rain", value: "3" }, { key: "red", value: "1, 3" }, { key: "run", value: "1, 2" }, { key: "shoe", value: "1, 2" }, { key: "trail", value: "2" }] }] },
+    { title: "Search for red shoes", note: "The query is analyzed the same way, into `red` and `shoe`. Only two lists are read.", panels: [{ kind: "map", label: "term → documents", entries: [{ key: "jacket", value: "3", tone: "mute" }, { key: "rain", value: "3", tone: "mute" }, { key: "red", value: "1, 3", tone: "compare" }, { key: "run", value: "1, 2", tone: "mute" }, { key: "shoe", value: "1, 2", tone: "compare" }, { key: "trail", value: "2", tone: "mute" }] }] },
+    { title: "Rank the matches", note: "Document 1 has both terms, so it wins. The default score, BM25, also favours rarer terms and shorter fields.", panels: [{ kind: "map", label: "results", entries: [{ key: "1", value: "red + shoe", tone: "done" }, { key: "2", value: "shoe", tone: "compare" }, { key: "3", value: "red", tone: "compare" }] }] }
+  ]}
+/>
+
+The **mapping** is the schema. A `text` field is analyzed into words. A `keyword` field stays whole, for filters and sorting. Sorting and aggregations use **doc values**, a column-by-column copy of the field.
+
+</Section>
+
+<Section id="cluster" title="Shards answer together" eyebrow="02 · Cluster">
+
+An **index** (roughly a table) is split into **primary shards**, each a self-contained Lucene search index, and each can have **replicas**. A document goes to a shard by hashing its id.
+
+<ArchFlow
+  title="Product search"
+  stages={["Database only", "Add search", "Sharded and replicated"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Shop API", at: [0, 1] },
+    { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [1.5, 0], why: "Orders and prices live here. The search index can always be rebuilt from it." },
+    { id: "cdc", kind: "worker", label: "Sync worker", sub: "reads changes", at: [3, 0], since: 1, why: "Follows the database change stream and writes documents to the index, in order for each product." },
+    { id: "coord", kind: "coordinator", label: "Coordinating node", at: [1.5, 1.6], since: 1, why: "Sends the query out, then merges the answers." },
+    { id: "s1", kind: "search", label: "Shard 1", sub: "primary", at: [3.2, 1.3], since: 1, why: "Holds part of the documents and their inverted index." },
+    { id: "s2", kind: "search", label: "Shard 2", sub: "primary", at: [3.2, 2.5], since: 2, why: "Adds capacity for more documents." },
+    { id: "r1", kind: "search", label: "Shard 1 copy", sub: "replica", at: [4.7, 1.3], since: 2, why: "Lives on another node. Serves searches and takes over if the primary is lost." }
+  ]}
+  edges={[
+    { from: "app", to: "db" },
+    { from: "db", to: "cdc", label: "changes", since: 1 },
+    { from: "cdc", to: "s1", since: 1 },
+    { from: "cdc", to: "s2", since: 2 },
+    { from: "app", to: "coord", since: 1 },
+    { from: "coord", to: "s1", since: 1 },
+    { from: "coord", to: "s2", since: 2 },
+    { from: "coord", to: "r1", since: 2 },
+    { from: "s1", to: "r1", since: 2 }
+  ]}
+  flows={[
+    { id: "sync", label: "A price changes", steps: [
+      { from: "app", to: "db", packet: "UPDATE price", say: "The write goes to the database only." },
+      { from: "db", to: "cdc", packet: "change event", tone: "async", say: "The change is captured from the log, so it cannot be forgotten by the app." },
+      { from: "cdc", to: "s1", packet: "index product 9", tone: "async", say: "The product's id picks its shard. The old version is marked deleted and a new one added." },
+      { from: "s1", to: "r1", packet: "copy", say: "The primary forwards the write to its replica before confirming." }
+    ] },
+    { id: "search", label: "A search", steps: [
+      { from: "app", to: "coord", packet: "red shoes", say: "Any node can coordinate a request." },
+      { from: "coord", to: "s1", packet: "top 10?", say: "Query phase: each shard returns only ids and scores." },
+      { from: "coord", to: "s2", packet: "top 10?", say: "The shards work in parallel." },
+      { from: "coord", to: "s1", packet: "fetch winners", say: "Fetch phase: after merging, the full documents are pulled only for the final ten." },
+      { from: "coord", to: "app", packet: "results", say: "The slowest shard sets the response time." }
+    ] },
+    { id: "fail", label: "A node dies", steps: [
+      { from: "app", to: "coord", packet: "red shoes", down: ["s1"], tone: "fail", say: "The node holding shard 1's primary is gone." },
+      { from: "coord", to: "r1", packet: "top 10?", down: ["s1"], say: "The replica answers instead and is promoted to primary." },
+      { from: "coord", to: "s2", packet: "top 10?", down: ["s1"], say: "Search carries on while a new replica is built elsewhere." }
+    ] }
+  ]}
+/>
+
+The number of primary shards is fixed when the index is created. Changing it means building a new index, so queries should go through an **alias** you can repoint.
+
+</Section>
+
+<Section id="fresh" title="Saved is not yet searchable" eyebrow="03 · Writes">
+
+Lucene writes immutable **segments**. A new document becomes searchable only when a **refresh** turns the in-memory buffer into a segment, about once a second on an index that is being searched.
+
+<SequencePlayer
+  title="Why a new product is missing for a moment"
+  actors={[
+    { id: "w", label: "Writer" },
+    { id: "s", label: "Shard" },
+    { id: "u", label: "Searcher" }
+  ]}
+  steps={[
+    { from: "w", to: "s", text: "index product 42", note: "It goes to a memory buffer and to the translog, a log used to recover after a crash.", state: { buffer: "42", searchable: "no" } },
+    { from: "s", to: "w", text: "ok", tone: "done", note: "Acknowledged: by default the translog is on disk first.", state: { buffer: "42", searchable: "no" } },
+    { from: "u", to: "s", text: "find product 42", tone: "bad", note: "Nothing. It is safe but not searchable.", state: { buffer: "42", searchable: "no" } },
+    { from: "s", to: "s", text: "refresh", note: "The buffer becomes a new segment.", state: { buffer: "empty", searchable: "yes" } },
+    { from: "u", to: "s", text: "find product 42", tone: "done", state: { buffer: "empty", searchable: "yes" } }
+  ]}
+/>
+
+Segments never change. An update marks the old copy deleted and writes a new one; background **merges** reclaim the space. Counters that change every second, such as view counts, make this churn badly.
+
+</Section>
+
+<Section id="pages" title="Page 1,000 is expensive" eyebrow="04 · Pagination">
+
+For `from` plus `size`, every shard must return that many hits, and the coordinator sorts all of them. Slide the page number.
+
+<Estimator
+  title="Cost of a deep page, 10 results per page"
+  inputs={[
+    { id: "shards", label: "Shards", min: 1, max: 50, value: 10, step: 1 },
+    { id: "page", label: "Page number", min: 1, max: 5000, value: 1000, step: 1 }
+  ]}
+  outputs={[
+    { label: "Hits each shard collects", formula: "page * 10", note: "By default, requests past 10,000 are refused.", warnAbove: 10000 },
+    { label: "Hits the coordinator sorts", formula: "shards * page * 10" },
+    { label: "Hits the user sees", formula: "10" }
+  ]}
+/>
+
+Use `search_after` instead: send the last result's sort values and ask for what comes next. Add a **point in time** if results must not shift while the user scrolls. You give up jumping to an arbitrary page.
+
+</Section>
+
+<Section id="room" title="Should you add it at all?" eyebrow="05 · Interview">
+
+<DecisionPath
+  start="what"
+  nodes={{
+    what: { ask: "What are users doing?", options: [{ label: "Looking up by id or exact value", to: "db" }, { label: "Typing words, expecting ranked results", to: "size" }] },
+    size: { ask: "How demanding is the search?", options: [{ label: "Modest data, simple matching", to: "pg" }, { label: "Large data, typos, facets, custom ranking", to: "es" }] },
+    db: { answer: "Use your database and an index", why: "A second system adds sync lag and operating work for no gain." },
+    pg: { answer: "Start with the database's full-text search", why: "Postgres full-text search covers many products and stays consistent with your data." },
+    es: { answer: "Add a search index beside the database", why: "Feed it by change data capture, accept stale results, and keep a way to rebuild it from scratch." }
+  }}
+/>
+
+<Callout tone="warn" title="Not the system of record">
+Keep the truth elsewhere. If a mapping changes or the index is damaged, you want to rebuild it, not restore your business from it.
+</Callout>
+
+</Section>

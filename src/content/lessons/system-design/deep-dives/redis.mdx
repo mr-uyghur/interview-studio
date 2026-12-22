@@ -1,0 +1,194 @@
+---
+id: "system-design/deep-dives/redis"
+subtitle: "A very fast server full of data structures, kept in memory, that can forget a write you thought was safe."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Throughput figures are rough planning numbers. Measure your own commands, value sizes and hardware."
+sections:
+  - id: "shapes"
+    title: "Pick the shape, get the feature"
+    eyebrow: "01 · Structures"
+    checkpoint:
+      prompt: "A game needs the top 10 of a million players, and each score changes often. What do you keep in Redis?"
+      options:
+        - "One string per player, then sort in the app"
+        - "A sorted set, updated with `ZADD`"
+        - "A list, appending every new score"
+        - "One JSON blob holding the whole table"
+      correctIndex: 1
+      explanation: "A sorted set stays ordered as scores change. An update costs O(log n), and reading the top 10 costs O(log n + 10)."
+  - id: "cluster"
+    title: "One thread, then many nodes"
+    eyebrow: "02 · Scaling"
+  - id: "locks"
+    title: "Locks that expire under you"
+    eyebrow: "03 · Coordination"
+    checkpoint:
+      prompt: "A worker holds a 30 second lock, stalls for 40 seconds, then writes. What stops the damage?"
+      options:
+        - "Releasing the lock only if the token still matches"
+        - "Adding a second Redis replica"
+        - "Storage that rejects a fencing number older than one it has seen"
+        - "Giving every client the same token"
+      correctIndex: 2
+      explanation: "The token check protects the release, not the write. Only the system being written to can refuse a late writer."
+  - id: "hot"
+    title: "The key everyone wants"
+    eyebrow: "04 · Hot keys"
+  - id: "room"
+    title: "Say it, and know the limits"
+    eyebrow: "05 · Interview"
+levelExpectations:
+  mid:
+    - "Uses Redis as a cache with a TTL and an eviction policy."
+    - "Picks a sensible structure for a counter, a session or a leaderboard."
+  senior:
+    - "States what a crash or failover can lose, and whether the design can live with it."
+    - "Chooses key names with cluster slots in mind."
+    - "Handles a hot key with a concrete plan."
+  staff:
+    - "Says when a Redis lock is not enough and moves the invariant into the database."
+    - "Weighs Redis against Kafka, a database or a CDN with reasons."
+    - "Plans for the day the cache is empty and every request hits the database."
+---
+
+<Section id="shapes" title="Pick the shape, get the feature" eyebrow="01 · Structures">
+
+Redis is a key-value server that holds everything in memory. The value is not a plain blob. It can be a structure, and Redis changes it in place. In an interview, choosing the structure is most of the answer.
+
+<TradeoffTable
+  headers={["You need", "Use", "Typical commands"]}
+  rows={[
+    ["A cached page or a counter", "String", "`SET k v EX 60`, `INCR`"],
+    ["One user's session fields", "Hash", "`HSET`, `HGETALL`"],
+    ["A ranking by score", "Sorted set", "`ZADD`, `ZRANGE ... REV`"],
+    ["Have I seen this id?", "Set", "`SADD`, `SISMEMBER`"],
+    ["A small work queue with acks", "Stream", "`XADD`, `XREADGROUP`, `XACK`"],
+    ["Live messages, fine to miss", "Pub/Sub", "`PUBLISH`, `SUBSCRIBE`"],
+    ["Who is near this point?", "Geo index", "`GEOADD`, `GEOSEARCH`"]
+  ]}
+/>
+
+Streams keep entries, so a worker that crashed can have its job claimed by another, which means a job can run twice. Pub/Sub keeps nothing: an offline subscriber never sees the message.
+
+Rate limiting is a counter or a sorted set plus a small Lua script, so the check and the update happen as one step.
+
+<Concept3D scene="limiter" set={{ algo: "fixed" }} title="Why the window type matters" caption="A burst arrives right at the window edge. Switch from fixed to sliding and compare what gets through." />
+
+</Section>
+
+<Section id="cluster" title="One thread, then many nodes" eyebrow="02 · Scaling">
+
+A single thread executes your commands in turn. So each command is atomic, and one slow command (`KEYS *`, a huge range) delays everyone. A node does on the order of 100,000 simple operations per second.
+
+A cluster divides the key space into 16,384 **slots** and gives each node a share of them. The key name decides the slot. A command that touches several keys works only if they share a slot. Put a **hash tag** in the name to force that: `{user:7}:cart` and `{user:7}:orders` hash only `user:7`.
+
+<ArchFlow
+  title="From one Redis to a cluster"
+  stages={["One node", "With a standby", "Cluster"]}
+  nodes={[
+    { id: "app", kind: "service", label: "App servers", at: [0, 1], copies: 3, why: "The client library computes each key's slot and remembers which node owns it." },
+    { id: "a", kind: "cache", label: "Node A", sub: "primary", at: [2, 1], why: "Holds its data in RAM and runs commands one by one." },
+    { id: "a2", kind: "cache", label: "Replica A", at: [3.6, 1], since: 1, why: "Copies the primary after the fact. It can be promoted if the primary dies." },
+    { id: "b", kind: "cache", label: "Node B", sub: "primary", at: [2, 2.2], since: 2, why: "Owns different slots, so it adds memory and write capacity." },
+    { id: "db", kind: "db", label: "Database", sub: "source of truth", at: [0, 2.2], why: "What you can rebuild Redis from." }
+  ]}
+  edges={[
+    { from: "app", to: "a" },
+    { from: "app", to: "a2", since: 1 },
+    { from: "a", to: "a2", label: "async copy", since: 1 },
+    { from: "app", to: "b", since: 2 },
+    { from: "app", to: "db" }
+  ]}
+  flows={[
+    { id: "aside", label: "Cache miss", steps: [
+      { from: "app", to: "a", packet: "GET product:9", say: "Look in Redis first." },
+      { from: "a", to: "app", packet: "nil", tone: "slow", say: "Not there." },
+      { from: "app", to: "db", packet: "SELECT 9", tone: "slow", say: "Read the real row." },
+      { from: "app", to: "a", packet: "SET ... EX 300", say: "Keep it for five minutes. The next reader gets it from memory." }
+    ] },
+    { id: "moved", label: "Asking the wrong node", steps: [
+      { from: "app", to: "a", packet: "GET cart:7", say: "The client's slot map is out of date after slots moved." },
+      { from: "a", to: "app", packet: "MOVED → B", tone: "slow", say: "A node never forwards. It answers with the right address." },
+      { from: "app", to: "b", packet: "GET cart:7", say: "The client updates its map and asks again." }
+    ] },
+    { id: "lost", label: "Failover loses a write", steps: [
+      { from: "app", to: "a", packet: "SET order:5 paid", say: "The primary accepts the write." },
+      { from: "a", to: "app", packet: "OK", say: "It replies before the replica has the change." },
+      { from: "a", to: "a2", packet: "copy (never sent)", tone: "fail", down: ["a"], say: "The primary dies first." },
+      { from: "app", to: "a2", packet: "GET order:5", down: ["a"], tone: "fail", say: "The promoted replica has never heard of it. An acknowledged write is gone." }
+    ] }
+  ]}
+/>
+
+Disk does not fully close that gap. Snapshots (RDB) lose everything since the last one. The append-only file (AOF) is off by default; when on, its usual setting syncs once a second.
+
+</Section>
+
+<Section id="locks" title="Locks that expire under you" eyebrow="03 · Coordination">
+
+A lock is one command: `SET lock:seat:12 <random token> NX PX 30000`. `NX` means "only if absent", and the expiry frees the lock if the owner crashes. Release with a script that deletes the key only if it still holds your token.
+
+The expiry is also the weakness.
+
+<SequencePlayer
+  title="Two owners of one seat"
+  actors={[
+    { id: "a", label: "Worker A" },
+    { id: "r", label: "Redis" },
+    { id: "b", label: "Worker B" },
+    { id: "db", label: "Database" }
+  ]}
+  steps={[
+    { from: "a", to: "r", text: "SET lock NX PX 30000", tone: "done", note: "A gets the lock, with fencing number 33.", state: { holder: "A", seat: "free" } },
+    { from: "a", to: "a", text: "stalls 40 s", tone: "bad", note: "A long garbage collection pause. A does not know time has passed.", state: { holder: "A", seat: "free" } },
+    { from: "b", to: "r", text: "SET lock NX PX 30000", note: "The key expired, so B gets it, with number 34.", state: { holder: "B", seat: "free" } },
+    { from: "b", to: "db", text: "book seat, fence 34", tone: "done", state: { holder: "B", seat: "B" } },
+    { from: "a", to: "db", text: "book seat, fence 33", tone: "bad", note: "A wakes up and writes. The database has seen 34, so it rejects 33.", state: { holder: "B", seat: "B" } }
+  ]}
+/>
+
+Redis does not hand out fencing numbers by itself; you would build them, for example with `INCR`, and the database must check them. Failover can also lose the lock key. Redlock, which takes the lock on a majority of independent nodes, helps with that but not with a paused worker.
+
+<Callout tone="insight" title="The simpler answer">
+If double booking is unacceptable, use a conditional update or a unique constraint in the database. Keep the Redis lock only to avoid wasted work.
+</Callout>
+
+</Section>
+
+<Section id="hot" title="The key everyone wants" eyebrow="04 · Hot keys">
+
+Adding nodes spreads keys, not the traffic for one key. Turn on the celebrity and watch.
+
+<Concept3D scene="shards" set={{ by: "hash", n: 4, celebrity: true }} title="One popular key, one busy node" />
+
+<Approaches
+  title="Cooling a hot key"
+  items={[
+    { name: "Add more shards", verdict: "breaks", how: "The key still hashes to exactly one slot.", bad: ["The busy node stays busy"] },
+    { name: "Replica reads", verdict: "works", how: "Let clients read the key from replicas of its primary.", good: ["Simple for read-heavy keys"], bad: ["Reads can be stale", "Writes still hit one node"] },
+    { name: "Copies or local cache", verdict: "scales", how: "Store `price:9#1` to `price:9#10` and pick one at random, or keep it in each app server's memory for a second or two.", good: ["Read load spreads widely"], bad: ["Writes must reach every copy", "Staleness up to the local TTL"], pick: "A known, read-heavy hot key." }
+  ]}
+/>
+
+A write-hot counter is different: split it into several counters and add them up when reading.
+
+</Section>
+
+<Section id="room" title="Say it, and know the limits" eyebrow="05 · Interview">
+
+<FollowUps
+  items={[
+    { question: "Redis is full. What happens?", signal: "By default it rejects writes that need memory (`noeviction`). A cache should set `maxmemory` and a policy such as `allkeys-lru`, which is approximate.", redFlag: "Assuming old keys disappear on their own." },
+    { question: "Can Redis be the main database?", signal: "Only if losing recent writes is acceptable and the data fits in RAM. Otherwise keep the truth elsewhere.", redFlag: "Money or orders that exist only in Redis." },
+    { question: "Stream or Kafka?", signal: "A Redis stream suits a modest queue where Redis already exists. Kafka suits long retention, replay by many readers and stronger durability." },
+    { question: "The cache restarts empty. Now what?", signal: "Protect the database: let one request per key refill it, add jitter to TTLs, warm the hottest keys first." }
+  ]}
+/>
+
+</Section>

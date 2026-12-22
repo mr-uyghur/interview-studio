@@ -1,0 +1,93 @@
+---
+id: "code/heap/find-median-from-data-stream"
+subtitle: "Split the numbers into a lower and an upper half, each in a heap, so the middle is always on top."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/heap/find-median-from-data-stream"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way. The code walkthrough, analysis and follow-ups here are our own."
+sections:
+  - id: "goal"
+    title: "A moving middle"
+    eyebrow: "01 · Understand"
+  - id: "halves"
+    title: "Two heaps back to back"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "`low` holds [5, 3] and `high` holds [8, 11]. After adding 4, what does `low` hold?"
+      options:
+        - "4 and 3"
+        - "5, 4 and 3"
+        - "5 and 3"
+        - "8, 5 and 3"
+      correctIndex: 1
+      explanation: "4 enters low and low's largest, 5, moves up. high now has three against two, so its smallest, 5, comes back. low ends with 5, 4 and 3."
+  - id: "followups"
+    title: "Where it goes next"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You now need the median of only the last 1,000 numbers. What is the new difficulty?"
+      options:
+        - "Heaps cannot hold 1,000 items"
+        - "The expiring number can be anywhere inside a heap"
+        - "Averaging stops working"
+        - "The median becomes O(n log n)"
+      correctIndex: 1
+      explanation: "A heap only removes its top cheaply. You delete lazily, or use an ordered structure that supports removal."
+levelExpectations:
+  mid:
+    - "Explains the two halves and keeps the sizes within one of each other."
+    - "Handles both the odd and even count."
+  senior:
+    - "States the two invariants and shows each add restores them."
+  staff:
+    - "Handles sliding windows, bounded value ranges and approximate quantiles at scale."
+---
+
+<Section id="goal" title="A moving middle" eyebrow="01 · Understand">
+
+Build a class with `addNum(x)` and `findMedian()`. The median is the middle value in sorted order, or the average of the two middle values.
+
+After `8, 3, 11` the median is 8. Add `5` and it becomes 6.5.
+
+</Section>
+
+<Section id="halves" title="Two heaps back to back" eyebrow="02 · Idea">
+
+You never need the full sorted order, only the boundary in the middle.
+
+- `low`: the smaller half, in a max-heap.
+- `high`: the larger half, in a min-heap.
+
+Keep two promises: everything in `low` is at most everything in `high`, and `low` has the same count or one more.
+
+To add, push into `low`, move its top to `high`, and move one back if `high` is now larger. That routing keeps both promises without any `if` on the value.
+
+<BarCompare
+  title="Worst-case work to add one value when a million are stored"
+  unit="steps"
+  log
+  items={[
+    { label: "Re-sort the list", value: 20000000, tone: "bad" },
+    { label: "Insert into a sorted array", value: 1000000, tone: "compare", note: "shifting elements" },
+    { label: "Two heaps", value: 100, tone: "done", note: "up to five pushes and pops, about 20 levels each" }
+  ]}
+/>
+
+</Section>
+
+<Section id="followups" title="Where it goes next" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    { question: "All values are integers from 0 to 100.", signal: "Keep 101 counts and walk them to the middle. Adding is O(1), the median takes at most 101 steps, memory does not grow.", redFlag: "Keeps two heaps of a billion items." },
+    { question: "Median of a sliding window?", signal: "Record expired values and discard them when they reach a top, tracking the live size of each side. Or use a balanced tree with removal." },
+    { question: "The stream is spread over many servers and an estimate is fine.", signal: "Each builds a mergeable quantile summary such as a t-digest; combine them.", redFlag: "Averages the per-server medians." }
+  ]}
+/>
+
+</Section>

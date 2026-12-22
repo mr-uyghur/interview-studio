@@ -1,0 +1,221 @@
+---
+id: "system-design/deep-dives/dynamodb"
+subtitle: "A managed key-value database that stays fast at any size, as long as your keys match your questions."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The traffic numbers in the sizing tool are invented examples, and service limits can change."
+sections:
+  - id: "keys"
+    title: "Keys decide everything"
+    eyebrow: "01 · Model"
+    checkpoint:
+      prompt: "A chat table has partition key `chat_id` and sort key `message_id`. A new screen lists every message one user has sent. What do you do?"
+      options:
+        - "Scan the table and filter on the sender"
+        - "Add a local secondary index on the sender"
+        - "Add a global secondary index keyed by sender"
+        - "Make the sender the sort key instead"
+      correctIndex: 2
+      explanation: "The question crosses chats, so it needs a different partition key. Only a global secondary index can give you that without rebuilding the table."
+  - id: "inside"
+    title: "What happens to a request"
+    eyebrow: "02 · Inside"
+    checkpoint:
+      prompt: "You save a profile and immediately read it back with default settings. The old name appears. Why?"
+      options:
+        - "The read may have hit a replica that has not applied the write yet"
+        - "The write was not durable when it was acknowledged"
+        - "The partition map was out of date"
+        - "Default reads come from a backup"
+      correctIndex: 0
+      explanation: "Default reads are eventually consistent and any of the three replicas can answer. Ask for a consistent read to go to the leader."
+  - id: "heat"
+    title: "One key can be too hot"
+    eyebrow: "03 · Limits"
+  - id: "guard"
+    title: "Guarding writes and reacting to them"
+    eyebrow: "04 · Tools"
+    checkpoint:
+      prompt: "Two buyers try to take the last seat at the same moment. What stops a double sale most simply?"
+      options:
+        - "Read the seat with a consistent read, then write"
+        - "A conditional write that only succeeds if the seat is free"
+        - "A global secondary index on seat status"
+        - "A cache in front of the table"
+      correctIndex: 1
+      explanation: "Reading first leaves a gap in which both see a free seat. The condition is checked and applied as one step on the item."
+  - id: "room"
+    title: "Say it in the interview"
+    eyebrow: "05 · Judgement"
+levelExpectations:
+  mid:
+    - "Names a partition key and sort key for the main query."
+    - "Knows Query is targeted and Scan reads everything."
+  senior:
+    - "Chooses indexes from access patterns and knows a global index lags."
+    - "Picks consistent reads, conditions or transactions only where they matter."
+    - "Spots a hot key and splits it."
+  staff:
+    - "Estimates capacity units and says when cost argues for something else."
+    - "Explains what multi-region writes cost in consistency."
+---
+
+<Section id="keys" title="Keys decide everything" eyebrow="01 · Model">
+
+A table holds **items** (rows), up to 400 KB each. Only the key attributes are fixed; other fields can differ from item to item.
+
+The **partition key** is hashed to choose where an item lives. The optional **sort key** orders items that share a partition key, so you can ask for a range of them.
+
+List the questions your app asks, then shape keys to answer them. There are no joins to save a bad choice.
+
+<TradeoffTable
+  headers={["Question the app asks", "Partition key", "Sort key", "Served by"]}
+  rows={[
+    ["Latest 50 messages in a chat", "chat_id", "message_id", "the table"],
+    ["Everything one user sent", "sender_id", "message_id", "global index"],
+    ["Pinned messages in a chat", "chat_id", "pinned_at", "local index"],
+    ["Every message with the word refund", "none fits", "none fits", "a search engine"]
+  ]}
+/>
+
+Use a time-ordered unique id as `message_id`. A bare timestamp can collide.
+
+| | Global index | Local index |
+| --- | --- | --- |
+| Partition key | any attribute | same as the table |
+| Add later | yes | no, only at table creation |
+| Consistent reads | no | yes |
+| Limit to remember | has its own capacity | 10 GB per partition key value |
+
+</Section>
+
+<Section id="inside" title="What happens to a request" eyebrow="02 · Inside">
+
+Each partition is kept on three machines in three availability zones (separate data centres in one region). One is the leader. A write is acknowledged once two of the three have logged it.
+
+<ArchFlow
+  title="One table, one partition shown"
+  stages={["Find the partition", "Three copies", "Index and stream"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Your service", at: [0, 1] },
+    { id: "router", kind: "gateway", label: "Request router", at: [1.3, 1], why: "Checks who you are, hashes the partition key and forwards the request." },
+    { id: "map", kind: "coordinator", label: "Partition map", at: [1.3, 0], why: "Records which machines hold which slice of the hash space. Partitions split as data or traffic grows." },
+    { id: "lead", kind: "db", label: "Leader replica", sub: "zone A", at: [2.8, 1], why: "Takes every write for this partition and answers consistent reads." },
+    { id: "f1", kind: "db", label: "Replica", sub: "zone B", at: [2.8, 0], since: 1, why: "Logs writes and can take over as leader." },
+    { id: "f2", kind: "db", label: "Replica", sub: "zone C", at: [2.8, 2], since: 1, why: "The third copy. Losing one zone still leaves a majority." },
+    { id: "gsi", kind: "db", label: "Global index", sub: "own partitions", at: [4.4, 0], since: 2, why: "A second copy of chosen attributes, keyed differently and updated after the write." },
+    { id: "stream", kind: "stream", label: "Change stream", at: [4.4, 2], since: 2, why: "An ordered record of each item's changes, kept for 24 hours." },
+    { id: "fn", kind: "worker", label: "Consumer", sub: "e.g. Lambda", at: [5.7, 2], since: 2 }
+  ]}
+  edges={[
+    { from: "app", to: "router" },
+    { from: "router", to: "map" },
+    { from: "router", to: "lead" },
+    { from: "router", to: "f1", since: 1 },
+    { from: "router", to: "f2", since: 1 },
+    { from: "lead", to: "f1", since: 1 },
+    { from: "lead", to: "f2", since: 1 },
+    { from: "lead", to: "gsi", since: 2 },
+    { from: "lead", to: "stream", since: 2 },
+    { from: "stream", to: "fn", since: 2 },
+    { from: "router", to: "gsi", since: 2 }
+  ]}
+  flows={[
+    { id: "write", label: "Write a message", steps: [
+      { from: "app", to: "router", packet: "PutItem", say: "The service sends one item." },
+      { from: "router", to: "map", packet: "hash(chat_id)?", say: "Which partition owns this key? The answer is normally cached." },
+      { from: "router", to: "lead", packet: "item", say: "Writes always go to the leader." },
+      { from: "lead", to: "f1", packet: "log record", say: "The leader and one follower make two of three. Now the write can be acknowledged." },
+      { from: "lead", to: "router", packet: "ok", say: "The caller hears success." },
+      { from: "lead", to: "gsi", packet: "copy", tone: "async", say: "The global index catches up afterwards." },
+      { from: "lead", to: "stream", packet: "change", tone: "async", say: "The change is also recorded for consumers." },
+      { from: "stream", to: "fn", packet: "new message", tone: "async", say: "A consumer can push a notification or update a search index." }
+    ] },
+    { id: "stale", label: "Default read, stale", steps: [
+      { from: "app", to: "router", packet: "GetItem", say: "A read right after a write, with default settings." },
+      { from: "router", to: "f2", packet: "read", tone: "slow", say: "Any replica may answer. This one is a little behind." },
+      { from: "f2", to: "router", packet: "old value", tone: "fail", say: "The caller sees the previous version. Asking again soon fixes it." }
+    ] },
+    { id: "strong", label: "Consistent read", steps: [
+      { from: "app", to: "router", packet: "ConsistentRead", say: "The same read with one flag set." },
+      { from: "router", to: "lead", packet: "read", say: "Only the leader serves it, at twice the read cost." },
+      { from: "lead", to: "router", packet: "new value", say: "All acknowledged writes are visible." }
+    ] },
+    { id: "fail", label: "Leader dies", steps: [
+      { from: "app", to: "router", packet: "PutItem", down: ["lead"], say: "The leader's machine fails." },
+      { from: "router", to: "lead", packet: "no answer", tone: "fail", down: ["lead"], say: "Writes for this partition pause briefly while the two survivors elect a leader." },
+      { from: "router", to: "f1", packet: "retry", down: ["lead"], say: "The new leader has every acknowledged write. The client library retries for you." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="heat" title="One key can be too hot" eyebrow="03 · Limits">
+
+A single partition serves at most about **3,000 read units** and **1,000 write units** a second. One read unit is a consistent read of up to 4 KB (two default reads). One write unit is a write of up to 1 KB.
+
+Adding partitions spreads different keys. It cannot spread one key, so a viral post gets throttled while the table sits idle.
+
+<Estimator
+  title="Is this counter too hot?"
+  inputs={[
+    { id: "writes", label: "Writes per second to one key", min: 10, max: 100000, value: 8000, log: true },
+    { id: "kb", label: "Item size in KB", min: 0.2, max: 20, value: 0.5, step: 0.1 }
+  ]}
+  outputs={[
+    { id: "wcu", label: "Write units needed", formula: "writes * ceil(kb)", unit: "/s", warnAbove: 1000 },
+    { label: "Ways to split the key", formula: "ceil(wcu / 1000)", note: "Add headroom on top of this minimum." }
+  ]}
+/>
+
+The fix is **write sharding**: write to `post42#0` … `post42#9`, choosing a suffix at random, and add the ten up when reading. Reads get dearer, so split only the keys that need it.
+
+For hot **reads**, cache instead. DAX is the built-in cache. It does not cache consistent reads, and writes that bypass it can leave stale entries until they expire.
+
+</Section>
+
+<Section id="guard" title="Guarding writes and reacting to them" eyebrow="04 · Tools">
+
+<Approaches
+  title="Selling the last seat"
+  items={[
+    { name: "Read, then write", verdict: "breaks", how: "Check that the seat is free, then save the buyer. Two requests can both pass the check before either writes.", bad: ["A consistent read does not close the gap"] },
+    { name: "Conditional write", verdict: "scales", how: "Update the seat only if `status = free`. The loser gets a condition failure and picks another seat.", good: ["One request", "No lock to release"], pick: "The rule involves one item." },
+    { name: "Transaction", verdict: "works", how: "`TransactWriteItems` applies up to 100 writes all or nothing, across tables: mark the seat and create the order together.", good: ["Keeps several items in step"], bad: ["Costs double the write units", "A conflicting transaction is cancelled and must be retried"], pick: "Two or more items must change together." }
+  ]}
+/>
+
+**Streams** pass each change to other code, which keeps search indexes, caches or counters updated without writing to two places from your service. Make consumers safe to run twice.
+
+**Global tables** copy a table to other regions. In the common eventual mode, two regions can edit one item and the last write wins. A strongly consistent mode also exists, at higher write latency.
+
+</Section>
+
+<Section id="room" title="Say it in the interview" eyebrow="05 · Judgement">
+
+<DecisionPath
+  start="access"
+  nodes={{
+    access: { ask: "Do you know the main queries in advance?", options: [{ label: "Yes, look up by key", to: "scale" }, { label: "No, ad hoc and joins", to: "sql" }] },
+    scale: { ask: "What matters most?", options: [{ label: "Growth without running servers", to: "dynamo" }, { label: "Portability off AWS", to: "other" }] },
+    sql: { answer: "A relational database", why: "Flexible queries are its strength. Add read replicas or a warehouse as you grow." },
+    dynamo: { answer: "DynamoDB", why: "Then state the partition key, sort key and indexes, or the choice says nothing." },
+    other: { answer: "Cassandra or a similar wide-column store", why: "A related key design that you can run anywhere, at the price of operating it." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    { question: "Why not just Scan and filter?", signal: "Knows the filter runs after items are read, so you pay for everything scanned.", redFlag: "Thinks a filter makes a Scan cheap." },
+    { question: "Your index shows an order as unpaid just after payment. Bug?", signal: "Says global indexes are eventually consistent and reads the base item when it matters." },
+    { question: "When is it too expensive?", signal: "Computes units from rate and item size, and notes that steady heavy writes favour provisioned capacity or another store." }
+  ]}
+/>
+
+</Section>

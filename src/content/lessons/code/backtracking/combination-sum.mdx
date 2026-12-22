@@ -1,0 +1,90 @@
+---
+id: "code/backtracking/combination-sum"
+subtitle: "Find every combination that adds up to a target, reusing numbers freely and never listing the same one twice."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/backtracking/combination-sum"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Exact change"
+    eyebrow: "01 · Understand"
+  - id: "order"
+    title: "Never go back down"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The call after taking `nums[i]` passes `i`, not `i + 1`. Why?"
+      options:
+        - "So the same number can be picked again"
+        - "So the loop visits smaller numbers first"
+        - "So the target is checked twice"
+        - "So duplicates are removed at the end"
+      correctIndex: 0
+      explanation: "Starting at `i` keeps the current number available while still ruling out everything before it."
+  - id: "traps"
+    title: "Break, and variations"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Without sorting, which change keeps the code correct?"
+      options:
+        - "Keep `break` and pass `i + 1`"
+        - "Stop when the combination has two items"
+        - "Replace `break` with `continue`"
+        - "Remove the check for zero"
+      correctIndex: 2
+      explanation: "In an unsorted list a later candidate may be small enough, so only the current one can be skipped."
+levelExpectations:
+  mid:
+    - "Uses a start index so each combination appears once."
+    - "Stops a branch when the amount left is too small."
+  senior:
+    - "Sorts and breaks, and explains why that is safe."
+    - "Contrasts this with counting coin change, which is dynamic programming."
+  staff:
+    - "Bounds the search by target over smallest candidate and asks about input limits."
+---
+
+<Section id="problem" title="Exact change" eyebrow="01 · Understand">
+
+You have coin values with unlimited coins of each. List every **combination** that pays the target exactly. `[3, 4, 3]` and `[3, 3, 4]` are the same combination and count once.
+
+With values `[5, 3, 4]` and target `10`, the answers are `[3, 3, 4]` and `[5, 5]`.
+
+</Section>
+
+<Section id="order" title="Never go back down" eyebrow="02 · Idea">
+
+If every branch may pick any value, you find `3+3+4`, `3+4+3` and `4+3+3`. Removing the copies afterwards wastes the whole search.
+
+Give the picks a fixed order instead: **each pick is at least as large as the one before it**. Every combination has exactly one such arrangement, so it is built exactly once. In code, the recursive call receives `start`, and the loop begins there.
+
+Carry the amount left. Zero means success.
+
+<BarCompare
+  title="Sequences that pay 10 using 3, 4 and 5"
+  items={[
+    { label: "Any order", value: 4, note: "334, 343, 433, 55", tone: "bad" },
+    { label: "Non-decreasing only", value: 2, note: "334, 55", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Break, and variations" eyebrow="03 · Interview">
+
+**Why `break` is safe.** The list is sorted. If `nums[i]` is larger than the amount left, so is every value after it. One comparison ends the loop.
+
+The worst case is still exponential: with smallest value `m`, the tree can be `target / m` levels deep.
+
+<FollowUps
+  items={[
+    { question: "Each value may be used once, and the list has duplicates.", signal: "Pass `i + 1`, and skip `nums[i]` when it equals `nums[i-1]` and `i > start`.", redFlag: "Puts finished lists in a set as the only fix." },
+    { question: "Only the number of combinations is needed.", signal: "Switches to a one-dimensional DP over amounts, with the coin loop outside.", redFlag: "Still builds every list." },
+    { question: "What if 0 or a negative value is allowed?", signal: "The amount left no longer shrinks, so recursion may never end and the break is wrong." }
+  ]}
+/>
+
+</Section>

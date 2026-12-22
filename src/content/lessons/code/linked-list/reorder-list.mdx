@@ -1,0 +1,94 @@
+---
+id: "code/linked-list/reorder-list"
+subtitle: "Interleave a list from both ends by chaining three list moves: find the middle, reverse, weave."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/linked-list/reorder-list"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Deal from both ends"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Three moves you already know"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why cut the list with `slow.next = None` before reversing the back half?"
+      options:
+        - "Otherwise the front half still leads into the reversed nodes, and weaving can create a cycle"
+        - "To make fast stop earlier"
+        - "Reversal only works on lists of even length"
+        - "To free the memory of the back half"
+      correctIndex: 0
+      explanation: "slow would keep a stale link into the other list. Cutting gives two clean lists that each end in null."
+  - id: "traps"
+    title: "Practise the joints"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The list has 7 nodes. After the split, how long are the front and back lists?"
+      options:
+        - "3 and 4"
+        - "4 and 3"
+        - "5 and 2"
+        - "6 and 1"
+      correctIndex: 1
+      explanation: "slow ends on the 4th node, which stays in front. The front is never shorter than the back, so weaving while back exists is enough."
+levelExpectations:
+  mid:
+    - "Breaks the task into find middle, reverse and merge, and codes each without losing nodes."
+  senior:
+    - "Says why the front half is never shorter, so one loop condition covers both parities."
+    - "Traces two, three and four nodes before calling it done."
+  staff:
+    - "Writes the three steps as small named helpers and tests them separately."
+---
+
+<Section id="problem" title="Deal from both ends" eyebrow="01 · Understand">
+
+Rearrange a list so it reads: first, last, second, second from last, and so on. `a b c d e` becomes `a e b d c`.
+
+Change the links in place and return nothing. Values stay inside their nodes.
+
+The awkward part is "last, then second from last": that is walking **backwards**, which a singly linked list cannot do.
+
+</Section>
+
+<Section id="idea" title="Three moves you already know" eyebrow="02 · Idea">
+
+The output alternates between the front half read forwards and the back half read backwards. So build exactly those two lists.
+
+<Steps
+  items={[
+    { title: "Split at the middle", text: "slow and fast pointers. Cut the list after slow.", time: "n/2 turns" },
+    { title: "Reverse the back list", text: "Its old tail becomes its head.", time: "about n/2 turns" },
+    { title: "Weave", text: "Save both next nodes, link front to back, link back to the saved front, advance.", time: "about n/2 turns" }
+  ]}
+/>
+
+Each step is linear and uses a few pointers: `O(n)` time, `O(1)` space.
+
+</Section>
+
+<Section id="traps" title="Practise the joints" eyebrow="03 · Interview">
+
+Most bugs sit where one step hands over to the next.
+
+<FlipCards
+  cards={[
+    { front: "What do you return?", back: "Nothing. The head node is still the head, and the caller sees the new order through it." },
+    { front: "Why save two next pointers before weaving?", back: "Both writes overwrite a link that is the only way to reach the rest of that list." },
+    { front: "Could an array of nodes work?", back: "Yes: collect the nodes, then link from both ends with two indexes. Simpler to write, but O(n) extra space." },
+    { front: "What about two nodes?", back: "The order a b is already correct. slow ends on b, the back list is empty, and the weave loop never runs." }
+  ]}
+/>
+
+<Callout tone="insight" title="Say the plan first">
+
+Name the three steps before writing code. The interviewer can then follow each block, and you have a checklist if something breaks.
+
+</Callout>
+
+</Section>

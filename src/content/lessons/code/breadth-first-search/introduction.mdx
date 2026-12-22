@@ -1,0 +1,123 @@
+---
+id: "code/breadth-first-search/introduction"
+subtitle: "Breadth-first search explores in rings, which makes it the tool for levels and fewest-step questions."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "rings"
+    title: "Rings, not tunnels"
+    eyebrow: "01 · See it"
+    checkpoint:
+      prompt: "The queue holds two nodes of level 1 and one node of level 2. Which is popped next?"
+      options:
+        - "The level 2 node, it arrived last"
+        - "Whichever has the smaller value"
+        - "A level 1 node"
+        - "Either, the order is arbitrary"
+      correctIndex: 2
+      explanation: "First in, first out. All of level 1 entered before any level 2 node."
+  - id: "choose"
+    title: "Is this a BFS problem?"
+    eyebrow: "02 · Recognise"
+    checkpoint:
+      prompt: "Which task is the most natural fit for BFS?"
+      options:
+        - "List every subset of a set"
+        - "Fewest moves to solve a sliding puzzle"
+        - "Check that a tree is a valid search tree"
+        - "Total size of every folder"
+      correctIndex: 1
+      explanation: "Each board is a node, each move an edge of cost 1, and you want the shortest path."
+  - id: "path"
+    title: "The route through this module"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Writes the queue loop from memory for trees and grids."
+  senior:
+    - "Chooses between BFS and DFS from what the question asks and from the memory cost."
+  staff:
+    - "Turns an unfamiliar problem into states and moves before writing code."
+---
+
+<Section id="rings" title="Rings, not tunnels" eyebrow="01 · See it">
+
+Breadth-first search (BFS) visits everything one step away, then everything two steps away, and so on. A first-in, first-out **queue** produces that order by itself.
+
+<StepPlayer
+  title="The queue on a small tree"
+  frames={[
+    { title: "Level 0", note: "Only the root waits.", vars: { level: 0 }, panels: [
+      { kind: "tree", root: "a", nodes: [{ id: "a", value: "A", left: "b", right: "c", tone: "alt" }, { id: "b", value: "B", left: "d" }, { id: "c", value: "C", right: "e" }, { id: "d", value: "D" }, { id: "e", value: "E" }] },
+      { kind: "queue", label: "Queue · level 0", items: [{ id: "a", value: "A", tone: "alt" }] }
+    ] },
+    { title: "Pop A, push B and C", note: "Level 0 is finished. The queue is exactly level 1.", vars: { level: 1 }, panels: [
+      { kind: "tree", root: "a", nodes: [{ id: "a", value: "A", left: "b", right: "c", tone: "done" }, { id: "b", value: "B", left: "d", tone: "alt" }, { id: "c", value: "C", right: "e", tone: "alt" }, { id: "d", value: "D" }, { id: "e", value: "E" }] },
+      { kind: "queue", label: "Queue · level 1", items: [{ id: "b", value: "B", tone: "alt" }, { id: "c", value: "C", tone: "alt" }] }
+    ] },
+    { title: "Pop B, push D", note: "D is deeper, so it waits behind C.", vars: { level: 1 }, panels: [
+      { kind: "tree", root: "a", nodes: [{ id: "a", value: "A", left: "b", right: "c", tone: "done" }, { id: "b", value: "B", left: "d", tone: "done" }, { id: "c", value: "C", right: "e", tone: "alt" }, { id: "d", value: "D", tone: "compare" }, { id: "e", value: "E" }] },
+      { kind: "queue", label: "Queue · level 1: 1 left, 1 for level 2", items: [{ id: "c", value: "C", tone: "alt" }, { id: "d", value: "D", tone: "compare" }] }
+    ] },
+    { title: "Pop C, push E", note: "Level 1 is done. Everything waiting is level 2.", vars: { level: 2 }, panels: [
+      { kind: "tree", root: "a", nodes: [{ id: "a", value: "A", left: "b", right: "c", tone: "done" }, { id: "b", value: "B", left: "d", tone: "done" }, { id: "c", value: "C", right: "e", tone: "done" }, { id: "d", value: "D", tone: "alt" }, { id: "e", value: "E", tone: "alt" }] },
+      { kind: "queue", label: "Queue · level 2", items: [{ id: "d", value: "D", tone: "alt" }, { id: "e", value: "E", tone: "alt" }] }
+    ] },
+    { title: "Pop D and E", note: "They have no children. The queue empties and the search ends.", vars: { level: 2 }, panels: [
+      { kind: "tree", root: "a", nodes: [{ id: "a", value: "A", left: "b", right: "c", tone: "done" }, { id: "b", value: "B", left: "d", tone: "done" }, { id: "c", value: "C", right: "e", tone: "done" }, { id: "d", value: "D", tone: "done" }, { id: "e", value: "E", tone: "done" }] },
+      { kind: "queue", label: "Queue · level 2: 0 left", items: [] }
+    ] }
+  ]}
+/>
+
+Depth-first search on the same tree would go A, B, D before ever looking at C.
+
+</Section>
+
+<Section id="choose" title="Is this a BFS problem?" eyebrow="02 · Recognise">
+
+<DecisionPath
+  start="cost"
+  nodes={{
+    cost: { ask: "Do you need the fewest steps, or anything row by row?", options: [{ label: "Fewest steps", to: "weights" }, { label: "Row by row", to: "bfs" }, { label: "Neither", to: "dfs" }] },
+    weights: { ask: "Does every step cost the same?", options: [{ label: "Yes", to: "bfs" }, { label: "No", to: "other" }] },
+    bfs: { answer: "Use BFS", why: "Levels are distances, so the first arrival is the shortest." },
+    other: { answer: "Use a weighted shortest path", why: "Dijkstra handles non-negative costs. If costs are only 0 and 1, a double-ended queue is enough." },
+    dfs: { answer: "DFS is usually simpler", why: "Paths, subtree answers and backtracking fit recursion well." }
+  }}
+/>
+
+<TradeoffTable
+  headers={["", "BFS", "DFS"]}
+  rows={[
+    ["Structure", "Queue", "Stack or recursion"],
+    ["Extra memory on a tree", "Widest level", "Height"],
+    ["Shortest path, equal costs", "Yes", "Not without extra work"]
+  ]}
+/>
+
+</Section>
+
+<Section id="path" title="The route through this module" eyebrow="03 · Plan">
+
+<Steps
+  items={[
+    { title: "Trees: the level loop", text: "Fundamentals, then level sums, the right-side view, zigzag order and maximum width." },
+    { title: "Graphs: remember what you saw", text: "Adjacency lists, grids, and why the first arrival is shortest." },
+    { title: "Many starting points", text: "01 Matrix and Rotting Oranges." },
+    { title: "Invent the graph", text: "Knight moves and bus routes, where choosing what a node and a step mean is the real work." }
+  ]}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "One level at a time", text: "Save the queue's length, pop that many, and you have finished a level." },
+    { icon: "check", title: "Mark when you push", text: "In graphs, a node joins the seen set as it joins the queue." }
+  ]}
+/>
+
+</Section>

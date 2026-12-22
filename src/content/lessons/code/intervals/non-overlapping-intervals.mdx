@@ -1,0 +1,93 @@
+---
+id: "code/intervals/non-overlapping-intervals"
+subtitle: "Delete as few intervals as possible by always keeping the one that finishes first."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/intervals/non-overlapping-intervals"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Too many requests, one room"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Finish early, win"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "An optimal schedule starts with some interval other than the earliest-ending one. Why can you swap the earliest-ending one in?"
+      options:
+        - "It is always the shortest"
+        - "It ends no later, so it cannot collide with anything scheduled after"
+        - "It starts first"
+        - "The optimal schedule was wrong"
+      correctIndex: 1
+      explanation: "Everything later in the schedule started after the old first interval ended, so it also starts after the new one ends. Same count, still valid."
+  - id: "traps"
+    title: "Wrong rules that look right"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Which input defeats the rule: keep the shortest intervals first?"
+      options:
+        - "[1,3], [3,5], [5,7]"
+        - "[1,9], [2,3], [4,5]"
+        - "[1,5], [4,6], [5,10]"
+        - "[2,8] repeated twice"
+      correctIndex: 2
+      explanation: "The short [4,6] overlaps both others. Keeping it gives 1, while keeping [1,5] and [5,10] gives 2."
+levelExpectations:
+  mid:
+    - "Turns removals into keeping the most, and sorts by end."
+  senior:
+    - "Gives the exchange argument and a counterexample to sorting by start or length."
+  staff:
+    - "Notices that weighted intervals break the greedy and moves to dynamic programming with binary search."
+---
+
+<Section id="problem" title="Too many requests, one room" eyebrow="01 · Understand">
+
+Return the **fewest** intervals to delete so that the survivors do not overlap. Sharing only an endpoint is fine.
+
+```text
+[1,14] [2,5] [4,8] [6,9] [9,12]  →  2
+```
+
+Delete `[1,14]` and `[4,8]`, and the other three fit. Flip the question: keep as many as possible, then subtract from the total.
+
+</Section>
+
+<Section id="idea" title="Finish early, win" eyebrow="02 · Idea">
+
+Sort by **end**. Keep an interval if it starts at or after the end of the last one you kept. Otherwise drop it.
+
+This greedy choice is safe by **exchange**. Take any best schedule. Replace its first interval with the one that ends earliest. The rest still fit, because room only got bigger, and the count is unchanged. Repeat from the next free moment.
+
+So the dashed line, the time the room frees up, is always as far left as it can be.
+
+</Section>
+
+<Section id="traps" title="Wrong rules that look right" eyebrow="03 · Interview">
+
+<Approaches
+  title="Ways to choose what to keep"
+  items={[
+    { name: "Earliest start", verdict: "breaks", how: "Keep whatever begins first.", bad: ["One interval from 1 to 100 blocks everything inside it"] },
+    { name: "Shortest first", verdict: "breaks", how: "Keep small intervals, they take less room.", bad: ["A short one straddling two longer ones costs you one"] },
+    { name: "Earliest end", verdict: "scales", how: "Keep whatever frees the room soonest.", good: ["One sort, one pass", "Provable by swapping"] }
+  ]}
+/>
+
+Sorting by start can also work: on each clash, keep the smaller end. It is the same idea with one more comparison.
+
+<FollowUps
+  items={[
+    {
+      question: "Each interval now has a price. Maximise the total.",
+      signal: "Greedy fails: one expensive long interval can beat many cheap ones. Sort by end; best(i) is the larger of skipping i, or taking it plus best of the last interval ending by its start.",
+      redFlag: "Keeps the greedy and sorts by price."
+    }
+  ]}
+/>
+
+</Section>

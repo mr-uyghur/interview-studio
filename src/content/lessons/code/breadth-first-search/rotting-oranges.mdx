@@ -1,0 +1,97 @@
+---
+id: "code/breadth-first-search/rotting-oranges"
+subtitle: "Rot spreads from every bad orange at once, so each BFS level is exactly one minute."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/breadth-first-search/rotting-oranges"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "How long until it spreads"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "One level, one minute"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why does the loop stop when `fresh` reaches 0, even if the queue still has oranges?"
+      options:
+        - "The queue would raise an error"
+        - "Expanding the last rotted oranges would rot nothing and still add a minute"
+        - "To save memory only"
+        - "Because the grid is modified in place"
+      correctIndex: 1
+      explanation: "The final level is queued but has nothing left to infect. Counting that round gives an answer one too large."
+  - id: "traps"
+    title: "The three edge cases"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The grid has no fresh oranges and no rotten ones. What is the answer?"
+      options:
+        - "-1"
+        - "0"
+        - "1"
+        - "It is undefined"
+      correctIndex: 1
+      explanation: "Nothing is left to rot, so zero minutes are needed. -1 is only for fresh oranges that can never be reached."
+levelExpectations:
+  mid:
+    - "Seeds all rotten oranges and counts minutes by level."
+    - "Returns -1 when fresh oranges survive."
+  senior:
+    - "Keeps a fresh counter instead of rescanning, and avoids the extra minute."
+    - "Mentions that the input is modified and offers a copy."
+  staff:
+    - "Extends it: delayed rot or different speeds per cell need a priority queue."
+---
+
+<Section id="problem" title="How long until it spreads" eyebrow="01 · Understand">
+
+A grid holds empty cells (0), fresh oranges (1) and rotten ones (2). Each minute, every rotten orange spoils its fresh neighbours above, below, left and right. Return the minutes until none are fresh, or -1 if that never happens.
+
+</Section>
+
+<Section id="idea" title="One level, one minute" eyebrow="02 · Idea">
+
+The rotten oranges act **at the same time**. Searching from one, then the next, would give each its own clock.
+
+Queue them all as level 0. Popping one full level rots exactly the oranges that turn during one minute.
+
+<StateFlow
+  start="fresh"
+  states={[
+    { id: "fresh", label: "Fresh", at: [0, 1], note: "Counted in `fresh`." },
+    { id: "queued", label: "Rotten, queued", at: [2, 1], tone: "active", note: "Marked 2 at once, so no other neighbour can queue it again." },
+    { id: "spent", label: "Rotten, spent", at: [4, 1], tone: "done", note: "Expanded. It can never affect anything again." }
+  ]}
+  moves={[
+    { from: "fresh", to: "queued", label: "neighbour expands" },
+    { from: "queued", to: "spent", label: "popped next minute" }
+  ]}
+/>
+
+Every cell is pushed at most once, so it is `O(rows × cols)` time and space.
+
+</Section>
+
+<Section id="traps" title="The three edge cases" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Grid", "Answer", "What handles it"]}
+  rows={[
+    ["No fresh oranges", "0", "The loop needs `fresh` above 0"],
+    ["Fresh but walled off", "-1", "`fresh` is left over at the end"],
+    ["Fresh but nothing rotten", "-1", "The queue starts empty"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Can you avoid changing the input?", signal: "Copy the grid, or keep a seen set. Same order of space, since the queue can already be that large." },
+    { question: "Why not scan the whole grid once per minute?", signal: "Correct but slow: in a long snake-shaped orchard the minutes grow with the number of cells, so it becomes quadratic.", redFlag: "Updates the grid during the scan without noticing that rot then travels several cells in one minute." }
+  ]}
+/>
+
+</Section>

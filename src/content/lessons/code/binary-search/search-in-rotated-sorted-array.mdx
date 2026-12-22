@@ -1,0 +1,99 @@
+---
+id: "code/binary-search/search-in-rotated-sorted-array"
+subtitle: "A sorted list was cut and its two pieces swapped. Find a value without reading every item."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/binary-search/search-in-rotated-sorted-array"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "shape"
+    title: "A list with one cliff"
+    eyebrow: "01 · Understand"
+  - id: "half"
+    title: "Trust the clean half"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "`nums[left]` is greater than `nums[mid]`. What do you know?"
+      options:
+        - "The target must be on the left"
+        - "The values from `mid` to `right` are in ascending order"
+        - "The values from `left` to `mid` are in ascending order"
+        - "The list was not rotated"
+      correctIndex: 1
+      explanation: "The drop lies between left and mid. There is only one drop, so the other side has none."
+  - id: "edges"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why compare `nums[left] <= nums[mid]` with `<=` and not `<`?"
+      options:
+        - "To handle repeated values"
+        - "To stop the loop one step earlier"
+        - "When `left == mid`, the one-item left side must count as sorted"
+        - "Because the target could equal `nums[left]`"
+      correctIndex: 2
+      explanation: "With two items left, mid equals left. Using `<` would treat the right side as the clean one, which is wrong when the two are out of order."
+levelExpectations:
+  mid:
+    - "Finds the sorted half each step and tests the target against its ends."
+    - "Gets the inclusive and exclusive ends of each range test right."
+  senior:
+    - "Explains why at least one half is always sorted."
+    - "Says what changes with duplicates: the worst case becomes O(n)."
+  staff:
+    - "Compares the one-pass version with finding the pivot first, and picks for readability."
+---
+
+<Section id="shape" title="A list with one cliff" eyebrow="01 · Understand">
+
+Start with distinct values in ascending order. Cut the list somewhere and move the front piece to the back:
+
+`[8, 13, 21, 30, 35, 41, 52]` becomes `[30, 35, 41, 52, 8, 13, 21]`
+
+Given the new list and a `target`, return its index, or -1.
+
+The values climb, fall off a cliff once, then climb again. A plain binary search fails here: the middle value `52` is bigger than `13`, yet `13` is to its **right**.
+
+</Section>
+
+<Section id="half" title="Trust the clean half" eyebrow="02 · Idea">
+
+Split at `mid`. There is only one cliff, so it can spoil at most **one side**. The other side is perfectly sorted.
+
+<Steps
+  items={[
+    { title: "Find the clean side", text: "If `nums[left] <= nums[mid]`, the left side has no cliff. Otherwise the right side has none." },
+    { title: "Ask if the target is inside it", text: "A sorted run goes from its first value to its last, so two comparisons answer this exactly." },
+    { title: "Keep one side", text: "Inside: search the clean side. Outside: search the other one, cliff and all." }
+  ]}
+/>
+
+You never ask where the cliff is. You only ask questions about the side you can trust, and either answer removes half.
+
+</Section>
+
+<Section id="edges" title="Where it goes wrong" eyebrow="03 · Interview">
+
+- **Range ends.** `mid` was already checked, so exclude it. Include `left` or `right`, which were not.
+- **Loop condition.** This is an exact search, so use `left <= right`. A single remaining item still needs its check.
+
+<TryFirst question="The values may now repeat, as in `[5, 5, 5, 1, 5]`. What breaks?">
+
+When `nums[left]`, `nums[mid]` and `nums[right]` are equal, you cannot tell which side holds the cliff. The safe move is `left += 1` and `right -= 1`, then try again. A list of mostly equal values then takes `O(n)`.
+
+</TryFirst>
+
+<FollowUps
+  items={[
+    {
+      question: "Could you find the cliff first instead?",
+      signal: "Yes. Binary search for the smallest value, then run a normal search on the side that can hold the target. Two simple loops, same O(log n).",
+      redFlag: "Scans the list to find the cliff, which costs O(n)."
+    }
+  ]}
+/>
+
+</Section>

@@ -827,42 +827,42 @@ const practiceSurfaces = [
     slug: 'system-design',
     title: 'System Design Mock',
     description:
-      'Timed 45-min architecture interview with AI probing and level-calibrated rubric grading.',
+      'A timed design round: phases, notes, surprise requirements, then score yourself against the level bar.',
     sourceUrl: 'https://www.hellointerview.com/practice/system-design',
   },
   {
     slug: 'low-level-design',
     title: 'Low-Level Design Mock',
     description:
-      'Multi-file class hierarchy + concurrency follow-ups graded against SOLID & extensibility.',
+      'Design the classes for one problem, then see whether a new requirement breaks them.',
     sourceUrl: 'https://www.hellointerview.com/practice/low-level-design',
   },
   {
     slug: 'ai-coding',
     title: 'AI-Coding Session',
     description:
-      'Multi-file codebase task evaluating prompt orchestration, verification, and edge-case discipline.',
+      'A timed session with your own AI assistant: plan, prompt, verify, and stay in charge.',
     sourceUrl: 'https://www.hellointerview.com/practice/ai-coding',
   },
   {
     slug: 'code-review',
     title: 'Code Review Drill',
     description:
-      'Spot concurrency races, subtle off-by-ones, security bugs, and API flaws under time pressure.',
+      'Read a change, flag the lines you would block, and see what you missed.',
     sourceUrl: 'https://www.hellointerview.com/practice/code-review',
   },
   {
     slug: 'behavioral',
     title: 'Behavioral Mock',
     description:
-      'Live follow-up probing on scope, ambiguity, and conflict using your CARL Story Bank.',
+      'One question, your own story, and the follow-ups that usually come next.',
     sourceUrl: 'https://www.hellointerview.com/practice/behavioral',
   },
   {
     slug: 'quiz',
     title: 'Rapid-Fire Quiz',
     description:
-      'Spaced-repetition recall drills on numbers-to-know, DB internals, and complexity traps.',
+      'Fast recall across every lesson, with a pile for the ones you got wrong.',
     sourceUrl: 'https://www.hellointerview.com/quiz',
   },
 ];

@@ -1,0 +1,87 @@
+---
+id: "code/dynamic-programming/counting-bits"
+subtitle: "Count the 1 bits of every number up to n by reusing the count of a smaller number."
+readingMinutes: 4
+layout: "coding"
+tier: 3
+codingSpecId: "code/dynamic-programming/counting-bits"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "task"
+    title: "A tally for every number"
+    eyebrow: "01 · Problem"
+  - id: "halve"
+    title: "Chop off one bit"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You know 13 (1101) has three 1 bits. How many does 27 (11011) have?"
+      options: ["Three", "Six", "Four", "Two"]
+      correctIndex: 2
+      explanation: "27 >> 1 is 13, and 27 is odd, so it is 3 + 1 = 4."
+  - id: "other"
+    title: "Other ways to slice it"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What does i & (i − 1) produce?"
+      options:
+        - "i with its lowest 1 bit cleared"
+        - "i divided by two"
+        - "The lowest 1 bit of i alone"
+        - "i with its highest bit cleared"
+      correctIndex: 0
+      explanation: "Subtracting 1 flips the lowest 1 and the zeros under it. AND-ing with i removes exactly that 1."
+levelExpectations:
+  mid:
+    - "Finds the O(n) recurrence and explains it with a binary example."
+  senior:
+    - "Offers both the shift and the clear-lowest-bit recurrences and says why each reads an earlier cell."
+  staff:
+    - "Discusses when a built-in popcount or a small lookup table is the better production choice."
+---
+
+<Section id="task" title="A tally for every number" eyebrow="01 · Problem">
+
+Given `n`, return a list whose entry `i` is the number of 1 bits in `i`, for every `i` from 0 to `n`. For `n = 4` the answer is `[0, 1, 1, 2, 1]`.
+
+Counting each number on its own, bit by bit, costs about `log i` steps each, so `O(n log n)` in total. It works, but it throws away everything it learned about smaller numbers.
+
+</Section>
+
+<Section id="halve" title="Chop off one bit" eyebrow="02 · Idea">
+
+Shifting right by one removes the last bit. What remains is a smaller number you have **already counted**.
+
+<BackOfEnvelope
+  items={[
+    { label: "13", formula: "1101 = 110 + last bit 1", result: "ones(6) + 1 = 3" },
+    { label: "12", formula: "1100 = 110 + last bit 0", result: "ones(6) + 0 = 2" }
+  ]}
+/>
+
+So `ones[i] = ones[i >> 1] + (i & 1)`. Here `i >> 1` is `i` halved and rounded down, and `i & 1` is the last bit.
+
+Filling from 1 upward is safe because `i >> 1` is always smaller than `i`. In the animation, follow the arrow back to the half.
+
+</Section>
+
+<Section id="other" title="Other ways to slice it" eyebrow="03 · Interview">
+
+Any rule that peels off a known part and lands on an earlier index works.
+
+<FlipCards
+  cards={[
+    { front: "Clear the lowest 1 bit: how?", back: "ones[i] = ones[i & (i − 1)] + 1. The smaller number has exactly one fewer 1." },
+    { front: "Peel off the highest power of two: how?", back: "ones[i] = ones[i − p] + 1, where p is the largest power of two that is at most i. Update p when i reaches 2p." },
+    { front: "Why is the output not counted as extra space?", back: "You must return n + 1 numbers anyway. Beyond that list, only a loop counter is used." }
+  ]}
+/>
+
+<Callout tone="note" title="If only one number is asked">
+
+Do not build a table. Loop `x &= x − 1` until zero, one round per 1 bit, or call the language's popcount.
+
+</Callout>
+
+</Section>

@@ -1,0 +1,136 @@
+---
+id: "code/prefix-sum/overview"
+subtitle: "Add once, then get the total of any stretch of an array with a single subtraction."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "trick"
+    title: "One subtraction"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "`nums` has 8 items. How long is the prefix array with a leading zero?"
+      options:
+        - "7"
+        - "8"
+        - "9"
+        - "16"
+      correctIndex: 2
+      explanation: "There is one entry for every possible cut point: before the first item, between each pair, and after the last."
+  - id: "family"
+    title: "Which version do you need?"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "You must add to single items and read range totals, many times each. What fits?"
+      options:
+        - "A Fenwick tree"
+        - "A prefix array rebuilt after every change"
+        - "A sliding window"
+        - "A hash map of totals"
+      correctIndex: 0
+      explanation: "A Fenwick tree does both in O(log n). Rebuilding a prefix array costs O(n) per change."
+  - id: "practice"
+    title: "Lock it in"
+    eyebrow: "03 · Recall"
+levelExpectations:
+  mid:
+    - "Builds the array with a leading zero and gets the range formula right first time."
+  senior:
+    - "Extends it with a hash map to count or find subarrays."
+    - "Knows when updates make a plain prefix array the wrong tool."
+  staff:
+    - "Applies the same idea to 2D grids, XOR and range updates, and says which operations can be undone."
+---
+
+<Section id="trick" title="One subtraction" eyebrow="01 · Understand">
+
+Asked for the sum of one stretch of an array, you just add it up. Asked thousands of times, you want something better.
+
+Store a running total at every cut point. `prefix[i]` is the sum of the first `i` items, and `prefix[0]` is 0. Then the items from `l` to `r`, both included, sum to `prefix[r + 1] - prefix[l]`.
+
+<StepPlayer
+  title="Build once, subtract forever"
+  frames={[
+    { title: "Start at 0", note: "Nothing has been added yet.", panels: [
+      { kind: "array", label: "nums", values: [4, 1, -2, 5, 3] },
+      { kind: "array", label: "prefix", values: [0, "·", "·", "·", "·", "·"], tones: { "0": "active" } } ] },
+    { title: "Each entry adds one item", note: "4, then 4 + 1 = 5, then 5 - 2 = 3.", panels: [
+      { kind: "array", label: "nums", values: [4, 1, -2, 5, 3], tones: { "0": "compare", "1": "compare", "2": "compare" } },
+      { kind: "array", label: "prefix", values: [0, 4, 5, 3, "·", "·"], tones: { "3": "active" } } ] },
+    { title: "Done in one pass", note: "Six entries for five items.", panels: [
+      { kind: "array", label: "nums", values: [4, 1, -2, 5, 3] },
+      { kind: "array", label: "prefix", values: [0, 4, 5, 3, 8, 11] } ] },
+    { title: "Sum of indices 1 to 3", note: "prefix[4] is everything up to index 3. prefix[1] is the part we do not want.", panels: [
+      { kind: "array", label: "nums", values: [4, 1, -2, 5, 3], windows: [{ from: 1, to: 3, label: "sum 4" }], tones: { "1": "active", "2": "active", "3": "active" } },
+      { kind: "array", label: "prefix", values: [0, 4, 5, 3, 8, 11], tones: { "1": "bad", "4": "done" } } ], vars: { answer: "8 - 4 = 4" } }
+  ]}
+/>
+
+<CodeTabs
+  title="The whole technique"
+  python={`prefix = [0]
+for x in nums:
+    prefix.append(prefix[-1] + x)
+
+def range_sum(l, r):
+    return prefix[r + 1] - prefix[l]`}
+  typescript={`const prefix = [0];
+for (const x of nums) prefix.push(prefix[prefix.length - 1] + x);
+
+const rangeSum = (l: number, r: number) => prefix[r + 1] - prefix[l];`}
+/>
+
+Building costs `O(n)` time and space. Each query after that is `O(1)`.
+
+</Section>
+
+<Section id="family" title="Which version do you need?" eyebrow="02 · Choose">
+
+"Prefix" means more than sums. It works whenever you can **remove** the front part again: addition has subtraction, XOR undoes itself. Maximum cannot be undone, so prefix maximums do not give you the maximum of a middle range.
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "What is the question?", options: [
+      { label: "Totals of given ranges", to: "upd" },
+      { label: "Count or find a subarray with a property", to: "map" },
+      { label: "Add a value across many ranges, read at the end", to: "diff" }
+    ] },
+    upd: { ask: "Do items change between queries?", options: [
+      { label: "No", to: "dim" },
+      { label: "Yes", to: "fen" }
+    ] },
+    dim: { ask: "What shape is the data?", options: [
+      { label: "A list", to: "one" },
+      { label: "A grid", to: "two" }
+    ] },
+    one: { answer: "Prefix array", why: "One subtraction per query." },
+    two: { answer: "2D prefix table", why: "Store the sum of the rectangle above and left of each cell. A query adds and subtracts four corners." },
+    fen: { answer: "Fenwick or segment tree", why: "Both update and query in O(log n)." },
+    map: { answer: "Running total plus hash map", why: "Look up which earlier totals would complete a block ending here. See Subarray Sum Equals K." },
+    diff: { answer: "Difference array", why: "Add v at the start of a range, subtract it just after the end, then take one prefix pass." }
+  }}
+/>
+
+Watch the plain version answer three vowel-count queries:
+
+<AlgoTrace spec="code/prefix-sum/count-vowels" title="Prefix counts in action" />
+
+</Section>
+
+<Section id="practice" title="Lock it in" eyebrow="03 · Recall">
+
+<FlipCards
+  cards={[
+    { front: "Why the extra 0 at the front?", back: "It means a range starting at index 0 needs no special case." },
+    { front: "Sum of indices l to r?", back: "`prefix[r + 1] - prefix[l]`" },
+    { front: "Sum of an empty range?", back: "Zero: the same entry minus itself." },
+    { front: "When is a prefix array wasted work?", back: "When there are very few queries, or items keep changing." },
+    { front: "What can overflow?", back: "The running totals, in languages with fixed-size integers. Use a 64-bit type." }
+  ]}
+/>
+
+</Section>

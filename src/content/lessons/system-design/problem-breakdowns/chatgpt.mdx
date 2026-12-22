@@ -1,0 +1,201 @@
+---
+id: "system-design/problem-breakdowns/chatgpt"
+subtitle: "Serve a chat assistant: stream slow answers from scarce GPUs, survive dropped connections and keep long chats affordable."
+readingMinutes: 10
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source could be read; the design and deep dives are our own."
+    - "Traffic, token speeds and GPU throughput are illustrative assumptions, not figures for any real product."
+    - "The system described is a generic chat service, not how OpenAI builds ChatGPT."
+sections:
+  - id: "scarce"
+    title: "The GPU is the queue"
+    eyebrow: "01 · What is scarce"
+    checkpoint:
+      prompt: "Requests arrive at 20,000 a second and each answer takes 10 seconds to generate. How many are in progress at once?"
+      options:
+        - "2,000"
+        - "20,000"
+        - "About 200,000"
+        - "About 2 million"
+      correctIndex: 2
+      explanation: "Work in progress equals arrival rate times time spent: 20,000 × 10. That many open streams and GPU contexts must fit somewhere."
+  - id: "path"
+    title: "Follow one prompt"
+    eyebrow: "02 · Architecture"
+  - id: "stream"
+    title: "The answer outlives the connection"
+    eyebrow: "03 · Streaming"
+    checkpoint:
+      prompt: "A user's train enters a tunnel halfway through an answer. What should the server do?"
+      options:
+        - "Cancel generation, since nobody is listening"
+        - "Keep generating into a buffer and let the client resume from its last position"
+        - "Restart the prompt from the beginning on reconnect"
+        - "Hold the GPU idle until the client returns"
+      correctIndex: 1
+      explanation: "A lost connection is not a wish to stop. Only an explicit Stop cancels. Buffered tokens make the reconnect cheap."
+  - id: "share"
+    title: "Sharing the GPUs fairly"
+    eyebrow: "04 · Scheduling"
+  - id: "context"
+    title: "Long chats get expensive"
+    eyebrow: "05 · Context"
+levelExpectations:
+  mid:
+    - "Stores conversations, calls a model service and streams tokens to the browser."
+    - "Knows the model keeps no memory, so history is sent with each prompt."
+  senior:
+    - "Separates generation from the connection and supports resume and cancel."
+    - "Queues for GPU capacity, with per-user limits measured in tokens."
+  staff:
+    - "Plans overload behaviour per tier before it happens."
+    - "Cuts inference cost with prefix caching, routing and history limits, and states what quality each one gives up."
+---
+
+<Section id="scarce" title="The GPU is the queue" eyebrow="01 · What is scarce">
+
+Treat the language model as a black box: text goes in, and it returns one **token** (a short piece of text) at a time. It remembers nothing between calls. We build everything around it.
+
+Two facts drive the design. An answer takes seconds, and the hardware that produces it is expensive and limited. Users care most about how soon the first words appear.
+
+<Estimator
+  title="Size the GPU pool"
+  inputs={[
+    { id: "users", label: "Daily users", min: 1000000, max: 500000000, value: 50000000, log: true },
+    { id: "prompts", label: "Prompts per user per day", min: 1, max: 30, value: 10, step: 1 },
+    { id: "out", label: "Tokens per answer", min: 100, max: 2000, value: 500, step: 100 },
+    { id: "gpu", label: "Output tokens/s per GPU, batched", min: 200, max: 10000, value: 2000, step: 100 }
+  ]}
+  outputs={[
+    { id: "peak", label: "Peak prompts, at 3× average", formula: "users * prompts / 86400 * 3", unit: "/s" },
+    { id: "open", label: "Streams open at 50 tokens/s", formula: "peak * out / 50" },
+    { label: "GPUs at peak", formula: "ceil(peak * out / gpu)", note: "This number is money. Everything that trims tokens matters." }
+  ]}
+/>
+
+</Section>
+
+<Section id="path" title="Follow one prompt" eyebrow="02 · Architecture">
+
+The client sends `POST /chats/{id}/messages` and gets a run ID. It then reads that run's events.
+
+<ArchFlow
+  title="Chat serving"
+  stages={["One server", "Queue the work", "Resumable"]}
+  nodes={[
+    { id: "client", kind: "client", label: "Client", at: [0, 1] },
+    { id: "api", kind: "service", label: "Chat API", sub: "auth, limits", at: [1.3, 1], copies: 3, why: "Saves the user's message, builds the prompt from history and starts a run." },
+    { id: "db", kind: "db", label: "Conversations", sub: "by chat ID", at: [1.3, 0], why: "Messages are appended and read in order, always for one chat." },
+    { id: "model", kind: "model", label: "Model server", at: [3.9, 1], until: 0, why: "Called directly. When it is full, requests time out." },
+    { id: "queue", kind: "queue", label: "Run queue", sub: "one per tier", at: [2.6, 2], since: 1, why: "Absorbs bursts, and lets us choose who goes next." },
+    { id: "sched", kind: "scheduler", label: "Scheduler", at: [3.9, 2], since: 1, why: "Picks a worker with free memory, preferring one that recently served this chat." },
+    { id: "gpu", kind: "model", label: "GPU workers", sub: "continuous batching", at: [5.2, 1], since: 1, copies: 4, why: "Each runs many prompts at once, adding new ones between steps as others finish." },
+    { id: "buf", kind: "cache", label: "Token buffer", sub: "per run, short TTL", at: [3.9, 0], since: 2, why: "An append-only list of tokens with positions. Any API server can read from any point." }
+  ]}
+  edges={[
+    { from: "client", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "model", until: 0 },
+    { from: "api", to: "queue", since: 1 },
+    { from: "queue", to: "sched", since: 1 },
+    { from: "sched", to: "gpu", since: 1 },
+    { from: "gpu", to: "api", since: 1, until: 1 },
+    { from: "gpu", to: "buf", since: 2 },
+    { from: "buf", to: "api", since: 2 },
+    { from: "gpu", to: "db", label: "final answer", since: 2 }
+  ]}
+  flows={[
+    { id: "ask", label: "Send a prompt", steps: [
+      { from: "client", to: "api", packet: "prompt", say: "The request carries a client message ID, so a retry does not start a second answer." },
+      { from: "api", to: "db", packet: "save + load", say: "Store the message and fetch the history that goes with it." },
+      { from: "api", to: "queue", packet: "run 81", tone: "async", say: "The run waits its turn." },
+      { from: "queue", to: "sched", say: "The scheduler takes the next run by tier and fairness." },
+      { from: "sched", to: "gpu", packet: "run 81", say: "A worker with room adds it to its batch." },
+      { from: "gpu", to: "buf", packet: "tokens 1..", say: "Tokens are appended as they are produced." },
+      { from: "buf", to: "api", say: "The API server holding the stream reads them." },
+      { from: "api", to: "client", packet: "events", say: "Words appear on screen while the answer is still being written." },
+      { from: "gpu", to: "db", packet: "full answer", tone: "async", say: "Once finished, the whole message is saved and the buffer can expire." }
+    ] },
+    { id: "deploy", label: "An API server dies", steps: [
+      { from: "gpu", to: "buf", packet: "tokens..", down: ["api"], say: "A deploy kills the server holding the stream. The GPU does not care and keeps writing." },
+      { from: "client", to: "api", packet: "after: 212", say: "The client reconnects, to a healthy server, and names the last token it received." },
+      { from: "buf", to: "api", packet: "213..", say: "The new server reads from that position." },
+      { from: "api", to: "client", packet: "events", say: "The answer continues with no gap and no second GPU run." }
+    ] },
+    { id: "full", label: "GPUs are full", stage: 1, steps: [
+      { from: "client", to: "api", packet: "prompt", say: "A free-tier user sends a prompt during a spike." },
+      { from: "api", to: "queue", packet: "run 90", tone: "slow", say: "The free queue is long." },
+      { from: "api", to: "client", packet: "busy, retry", tone: "fail", say: "Past a maximum wait, say so quickly. A clear message beats a spinner." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="stream" title="The answer outlives the connection" eyebrow="03 · Streaming">
+
+<Approaches
+  title="Getting tokens to the browser"
+  items={[
+    { name: "Poll for new text", verdict: "works", how: "Ask every half second.", good: ["Plain HTTP"], bad: ["Choppy", "Mostly empty requests"] },
+    { name: "WebSocket", verdict: "works", how: "A two-way connection kept open.", good: ["Stop and new tokens share it"], bad: ["You write your own reconnect and resume", "Two-way traffic is barely needed"] },
+    { name: "Server-sent events", verdict: "scales", how: "One long HTTP response that carries numbered events from server to client.", good: ["Simple, one direction, which matches the job", "Event IDs give a natural resume point"], bad: ["Proxies may buffer it unless configured"], pick: "Default. Stop is just a separate POST." }
+  ]}
+/>
+
+<StateFlow
+  start="queued"
+  states={[
+    { id: "queued", label: "Queued", at: [0, 1], note: "Waiting for a GPU slot." },
+    { id: "running", label: "Generating", at: [2, 1], note: "Tokens flow into the buffer.", tone: "active" },
+    { id: "done", label: "Done", at: [4, 0], note: "Saved to the conversation.", tone: "done" },
+    { id: "cancelled", label: "Cancelled", at: [4, 2], note: "The worker frees the memory at once and keeps the partial text." },
+    { id: "failed", label: "Failed", at: [2, 3], note: "Worker lost. Retry as a new attempt and tell the client to discard the partial text.", tone: "bad" }
+  ]}
+  moves={[
+    { from: "queued", to: "running", label: "slot free" },
+    { from: "running", to: "done", label: "end token" },
+    { from: "running", to: "cancelled", label: "user presses Stop" },
+    { from: "running", to: "failed", label: "worker dies" },
+    { from: "failed", to: "queued", label: "retry" }
+  ]}
+/>
+
+</Section>
+
+<Section id="share" title="Sharing the GPUs fairly" eyebrow="04 · Scheduling">
+
+A worker's limit is mostly memory: every running prompt holds a cache of its context. So admit by tokens, not by request count. Push the arrival rate past capacity and watch what a queue can and cannot fix.
+
+<Concept3D scene="backpressure" title="A queue hides overload only briefly" />
+
+- **Limits in tokens.** One 100,000-token request costs more than a hundred short ones.
+- **Weighted turns.** Paid traffic gets a larger share, but free traffic never drops to zero.
+- **Degrade in steps.** Shorter maximum answers, then a smaller model for some traffic, then honest rejection.
+
+</Section>
+
+<Section id="context" title="Long chats get expensive" eyebrow="05 · Context">
+
+Every turn resends the history. Suppose each exchange adds 600 tokens and a new message is 100.
+
+<BarCompare
+  title="Input tokens sent for one reply"
+  items={[
+    { label: "Turn 2", value: 700 },
+    { label: "Turn 10, full history", value: 5500 },
+    { label: "Turn 40, full history", value: 23500, tone: "bad" },
+    { label: "Turn 40, summary + last 8", value: 5400, tone: "done", note: "4,800 recent + 500 summary + 100 new" }
+  ]}
+/>
+
+Summarise old turns in the background, and keep the originals in the database. A summary can lose the detail the user asks about next, so keep pinned instructions word for word.
+
+**Prefix caching** reuses the work a worker already did for an identical opening stretch of the prompt. It pays off only if the next turn reaches a worker that still holds it, and if the opening does not change. Rewriting the summary every turn throws the benefit away, so refresh it rarely.
+
+</Section>

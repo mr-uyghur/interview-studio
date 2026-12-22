@@ -1,0 +1,100 @@
+---
+id: "code/linked-list/swap-nodes-in-pairs"
+subtitle: "Exchange every two neighbouring nodes by rewriting three arrows per pair, in the right order."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/linked-list/swap-nodes-in-pairs"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Move the nodes, not the numbers"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Three arrows per pair"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You run `second.next = first` before anything else. What happens?"
+      options:
+        - "Nothing, the order of writes never matters"
+        - "The nodes after the pair are no longer reachable from either node"
+        - "The dummy node is deleted"
+        - "Only the values are swapped"
+      correctIndex: 1
+      explanation: "second.next held the only link to the rest. Overwrite it first and the two nodes point at each other, with the remainder lost."
+  - id: "traps"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "After swapping a pair, where should prev move?"
+      options:
+        - "To second, the new front of the pair"
+        - "To the dummy"
+        - "To first, the new back of the pair"
+        - "Two nodes past first"
+      correctIndex: 2
+      explanation: "prev must sit just before the next pair, and that is now first."
+levelExpectations:
+  mid:
+    - "Draws the pair, names prev, first and second, and writes the three links correctly."
+    - "Handles odd and empty lists through the loop condition alone."
+  senior:
+    - "Explains why the write order is safe by naming which link each step would otherwise lose."
+    - "Extends the same frame to groups of k."
+  staff:
+    - "Weighs relinking against swapping values, and says when other references to the nodes make the difference."
+---
+
+<Section id="problem" title="Move the nodes, not the numbers" eyebrow="01 · Understand">
+
+Swap every two neighbouring nodes and return the new head. `A → B → C → D → E` becomes `B → A → D → C → E`.
+
+Swapping the values would be two lines, so interviewers rule it out. A node may carry a large record, or other code may hold a reference to it. You must change the `next` pointers.
+
+</Section>
+
+<Section id="idea" title="Three arrows per pair" eyebrow="02 · Idea">
+
+For one pair you need three names: `prev` (the node before), `first` and `second`. Then write, in this order:
+
+<Steps
+  items={[
+    { title: "first.next = second.next", text: "first grabs the rest of the list, so it cannot be lost." },
+    { title: "second.next = first", text: "second is now free to turn around." },
+    { title: "prev.next = second", text: "Attach the swapped pair to what came before." }
+  ]}
+/>
+
+Set `prev = first` and repeat while two more nodes exist. A **dummy** node before the head gives the first pair a `prev`, and `dummy.next` is the answer.
+
+</Section>
+
+<Section id="traps" title="Where it goes wrong" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Mistake", "Symptom"]}
+  rows={[
+    ["Skip prev.next = second", "Earlier nodes still point at first, so second vanishes"],
+    ["Loop while only prev.next exists", "Crash on the last node of an odd list"],
+    ["Return head", "You return the old head, now the second node"],
+    ["Turn second around before saving the rest", "A two-node cycle"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Write it recursively.",
+      signal: "Swap the first two, then set first.next to the result of the same function on the remainder. Shorter, but it uses O(n) stack.",
+      redFlag: "Forgets the base case of zero or one node."
+    },
+    {
+      question: "Now reverse in groups of k.",
+      signal: "Keep the same outline: check that k nodes remain, reverse that block, reconnect it to prev, and move prev to the block's new tail."
+    }
+  ]}
+/>
+
+</Section>

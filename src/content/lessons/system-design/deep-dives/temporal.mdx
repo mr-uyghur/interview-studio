@@ -1,0 +1,190 @@
+---
+id: "system-design/deep-dives/temporal"
+subtitle: "Write a long business process as ordinary code that survives crashes, by recording every result and replaying it."
+readingMinutes: 8
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "History size limits and retry defaults can differ between versions and hosting setups."
+sections:
+  - id: "gap"
+    title: "The half-finished order"
+    eyebrow: "01 · Problem"
+  - id: "replay"
+    title: "Replay: how code survives a crash"
+    eyebrow: "02 · Core idea"
+    checkpoint:
+      prompt: "A workflow picks a discount with the language's own random function, then runs more steps. What goes wrong after a crash?"
+      options:
+        - "Nothing, the value is stored with the process"
+        - "Replay may draw a different value and take a path that does not match the history"
+        - "The server rejects random functions when you deploy"
+        - "The activity that used the discount runs twice"
+      correctIndex: 1
+      explanation: "Replay runs the code again, so it must make the same choices. Use the workflow's replay-safe random or time, or get the value from an activity."
+  - id: "parts"
+    title: "Who does what"
+    eyebrow: "03 · Architecture"
+    checkpoint:
+      prompt: "A worker charges a card, then dies before reporting success. What protects the customer?"
+      options:
+        - "Replay skips any activity that was started"
+        - "Temporal runs each activity exactly once"
+        - "An idempotency key that the payment provider checks"
+        - "A longer activity timeout"
+      correctIndex: 2
+      explanation: "No result was recorded, so the activity is retried. Only the provider can recognise the second charge, using a key that stays the same across attempts."
+  - id: "choose"
+    title: "When it earns its place"
+    eyebrow: "04 · Judgement"
+levelExpectations:
+  mid:
+    - "Separates workflows, which decide, from activities, which touch the outside world."
+    - "Says activities can run more than once and must be idempotent."
+  senior:
+    - "Explains replay from event history and why workflow code must be deterministic."
+    - "Uses timers, signals and compensation for a multi-day process."
+  staff:
+    - "Handles history growth and code changes while runs are still open."
+    - "Compares it honestly with a queue plus a state column."
+---
+
+<Section id="gap" title="The half-finished order" eyebrow="01 · Problem">
+
+An order runs four steps: reserve stock, charge the card, wait for the warehouse to confirm, send a receipt. The process dies after the charge. The money is taken, and nothing remembers what comes next.
+
+The usual fix is a status column, a queue, a timer job and a sweeper for stuck rows. It works, but the business process is now scattered across all of them.
+
+<KeyIdeas
+  items={[
+    { icon: "branch", title: "Workflow = the decisions", text: "The order of steps, loops and waits, written as normal code. It must behave the same on every rerun." },
+    { icon: "zap", title: "Activity = the side effects", text: "Calls to payments, email or a database. It may fail and be retried." },
+    { icon: "database", title: "History = the memory", text: "The server stores what has happened. State is rebuilt from that record." }
+  ]}
+/>
+
+This style is called **durable execution**.
+
+</Section>
+
+<Section id="replay" title="Replay: how code survives a crash" eyebrow="02 · Core idea">
+
+No memory snapshot is taken. When a new worker picks up the order, it runs the workflow function from the top. Each time the code asks for a step whose result is already in the history, it gets the stored result and nothing is called again.
+
+<SequencePlayer
+  title="Crash after charging"
+  actors={[
+    { id: "a", label: "Worker 1" },
+    { id: "s", label: "Temporal server" },
+    { id: "b", label: "Worker 2" },
+    { id: "p", label: "Payments" }
+  ]}
+  steps={[
+    { from: "a", to: "s", text: "schedule reserve stock", state: { history: "started", charges: 0 } },
+    { from: "a", to: "s", text: "reserve done", note: "Recorded in the history.", state: { history: "reserved", charges: 0 } },
+    { from: "a", to: "p", text: "charge card", note: "An activity calls the payment provider.", state: { history: "reserved", charges: 1 } },
+    { from: "a", to: "s", text: "charge done", tone: "done", state: { history: "reserved, charged", charges: 1 } },
+    { from: "a", to: "a", text: "process dies", tone: "bad", note: "All its local variables are gone." },
+    { from: "s", to: "b", text: "continue this order", note: "The server hands the task and the history to another worker." },
+    { from: "b", to: "b", text: "rerun from line 1", tone: "active", note: "Reserve and charge return instantly from the history.", state: { history: "reserved, charged", charges: 1 } },
+    { from: "b", to: "s", text: "wait for warehouse", tone: "done", note: "The first step with no record. Real work resumes here." }
+  ]}
+/>
+
+The catch: the rerun must ask for the same steps in the same order. So workflow code cannot read the clock, draw random numbers or call a network directly. Use the SDK's versions, or put the work in an activity.
+
+A wait costs almost nothing. `sleep` for 30 days is a timer on the server, and no thread sits waiting. A **signal** is a message sent into a running workflow, such as "warehouse confirmed".
+
+<CodeTabs
+  title="The order, as a workflow (sketch)"
+  python={`await run(reserve_stock, order)
+await run(charge_card, order)
+try:
+    await workflow.wait_condition(lambda: self.packed, timeout=timedelta(days=2))
+except asyncio.TimeoutError:
+    await run(refund, order)      # undo, then stop
+    await run(release_stock, order)
+    return
+await run(send_receipt, order)`}
+  typescript={`await reserveStock(order);
+await chargeCard(order);
+const packed = await condition(() => isPacked, '2 days');
+if (!packed) {
+  await refund(order);          // undo, then stop
+  await releaseStock(order);
+  return;
+}
+await sendReceipt(order);`}
+/>
+
+Undoing earlier steps like this is called a **saga**.
+
+</Section>
+
+<Section id="parts" title="Who does what" eyebrow="03 · Architecture">
+
+Your code runs on **your** workers. The Temporal service only stores histories, keeps timers and hands out tasks. Workers ask for tasks from a named queue, so you scale them by adding more.
+
+<ArchFlow
+  title="One order workflow"
+  stages={["The pieces"]}
+  nodes={[
+    { id: "api", kind: "service", label: "Order API", at: [0, 1], why: "Starts workflows and sends signals through the SDK." },
+    { id: "srv", kind: "coordinator", label: "Temporal service", sub: "timers, task queues", at: [1.6, 1], why: "Sharded by workflow id, so different orders spread across machines. It never runs your code." },
+    { id: "hist", kind: "db", label: "History store", sub: "append events", at: [1.6, 2.4], why: "Usually Cassandra, PostgreSQL or MySQL. This is the source of truth." },
+    { id: "w", kind: "worker", label: "Your workers", at: [3.2, 1], copies: 3, why: "Run both workflow and activity code. Any of them can continue any order." },
+    { id: "pay", kind: "external", label: "Payments", at: [4.6, 1] }
+  ]}
+  edges={[
+    { from: "api", to: "srv" },
+    { from: "srv", to: "hist" },
+    { from: "w", to: "srv", label: "poll" },
+    { from: "w", to: "pay" }
+  ]}
+  flows={[
+    { id: "go", label: "Place an order", steps: [
+      { from: "api", to: "srv", packet: "start order-81", say: "The order id becomes the workflow id, so a repeated request cannot start a second run while this one is open." },
+      { from: "srv", to: "hist", packet: "started", say: "Recorded before anything runs." },
+      { from: "w", to: "srv", packet: "any work?", say: "A worker is polling the queue and receives the task." },
+      { from: "w", to: "pay", packet: "charge, key 81", say: "The activity passes an idempotency key that is the same on every attempt." },
+      { from: "w", to: "srv", packet: "result", say: "The worker reports back." },
+      { from: "srv", to: "hist", packet: "charged", say: "Now a replay will never call payments again for this order." }
+    ] },
+    { id: "down", label: "Payments is down", steps: [
+      { from: "w", to: "pay", packet: "charge, key 81", tone: "fail", down: ["pay"], say: "The call fails." },
+      { from: "w", to: "srv", packet: "failed", tone: "fail", down: ["pay"], say: "The server notes it and schedules another attempt with growing delays. By default it keeps trying." },
+      { from: "w", to: "srv", packet: "any work?", down: ["pay"], say: "Meanwhile the workers serve other orders. Nothing blocks on the delay." },
+      { from: "w", to: "pay", packet: "retry", say: "The provider is back and the same key is sent again." }
+    ] }
+  ]}
+/>
+
+Set a timeout on each activity. For long ones, send **heartbeats** so a dead worker is noticed early.
+
+</Section>
+
+<Section id="choose" title="When it earns its place" eyebrow="04 · Judgement">
+
+<DecisionPath
+  start="steps"
+  nodes={{
+    steps: { ask: "How many steps with side effects must all finish or be undone?", options: [{ label: "One", to: "queue" }, { label: "Several", to: "long" }] },
+    long: { ask: "Does it wait on people, timers or slow outside systems?", options: [{ label: "Yes", to: "temporal" }, { label: "No, milliseconds", to: "direct" }] },
+    queue: { answer: "A job queue with retries", why: "Simpler to run. Keep the handler idempotent." },
+    direct: { answer: "A database transaction or a direct call", why: "Every workflow step is a round trip and a history write, which is wasted on a fast request path." },
+    temporal: { answer: "A durable workflow engine", why: "Good for order fulfilment, onboarding, payouts, deploys and agent tasks with human approval." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    { question: "A workflow loops forever, one cycle a day. Problem?", signal: "Knows the history grows and is capped, and uses continue-as-new to start a fresh run that carries the state forward.", redFlag: "Assumes history is unlimited." },
+    { question: "You change the workflow while 10,000 runs are open. What now?", signal: "Says old histories must still replay, so gates the change with a patch or worker version." },
+    { question: "Does Temporal give exactly-once?", signal: "Recorded results are not repeated, but an activity that dies before reporting runs again.", redFlag: "Claims payments are exactly-once automatically." }
+  ]}
+/>
+
+</Section>

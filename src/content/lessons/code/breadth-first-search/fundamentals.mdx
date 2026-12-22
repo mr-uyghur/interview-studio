@@ -1,0 +1,105 @@
+---
+id: "code/breadth-first-search/fundamentals"
+subtitle: "A queue visits a tree one depth at a time, and one saved number tells you where each depth ends."
+readingMinutes: 6
+layout: "coding"
+tier: 1
+codingSpecId: "code/breadth-first-search/fundamentals"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Read a tree in rows"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Count before you pop"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is `len(queue)` read before the inner loop starts, not checked during it?"
+      options:
+        - "Reading a queue's length is slow"
+        - "The queue grows with children as you pop, so only the starting length marks the end of this level"
+        - "The loop would never terminate on any tree"
+        - "Children are added to the front of the queue"
+      correctIndex: 1
+      explanation: "At that instant the queue holds exactly one level. The number remembers its size while the next level piles up behind it."
+  - id: "traps"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A perfect binary tree has 1,023 nodes. Roughly how many sit in the queue at its fullest?"
+      options:
+        - "10, one per level"
+        - "All 1,023"
+        - "About 512, the bottom level"
+        - "2, the two children of the current node"
+      correctIndex: 2
+      explanation: "The bottom level of a perfect tree with 10 levels has 512 nodes, about half of the tree. BFS memory follows the widest level."
+levelExpectations:
+  mid:
+    - "Writes the two-loop version without hesitating and handles an empty tree."
+    - "Uses a real queue and can say why."
+  senior:
+    - "States what the queue contains at the top of the outer loop."
+    - "Compares memory with DFS: widest level against height."
+  staff:
+    - "Discusses trees too wide for memory, such as a level-by-level frontier kept on disk."
+---
+
+<Section id="problem" title="Read a tree in rows" eyebrow="01 · Understand">
+
+Given the root of a binary tree, return its values grouped by depth: the root alone, then its children left to right, then theirs.
+
+<BackOfEnvelope
+  items={[
+    { label: "Tree [8, 3, 10, 1, 6, null, 14]", result: "[[8], [3, 10], [1, 6, 14]]", note: "The list is the tree written row by row; null marks a missing child." }
+  ]}
+/>
+
+A recursive walk goes deep before it goes wide, so rows come out interleaved. You want a structure that serves nodes in the order they were found: a **queue**, first in, first out.
+
+</Section>
+
+<Section id="idea" title="Count before you pop" eyebrow="02 · Idea">
+
+Pop a node from the front, push its children on the back. That alone visits the tree top to bottom. This is breadth-first search (BFS).
+
+The queue does not mark where a row ends. You do:
+
+<Steps
+  items={[
+    { title: "Read the length", text: "At the top of the outer loop the queue holds one whole level and nothing else." },
+    { title: "Pop exactly that many", text: "Each pop pushes its children behind the nodes still waiting." },
+    { title: "Close the row", text: "When the count runs out, only the next level remains, so the first step is true again." }
+  ]}
+/>
+
+That last line is the whole proof. Press play and watch the two colours in the queue: the current level drains as the next one fills.
+
+Each node goes in once and comes out once, so the time is `O(n)`.
+
+</Section>
+
+<Section id="traps" title="Where it goes wrong" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Slip", "What happens", "Fix"]}
+  rows={[
+    ["`list.pop(0)` in Python", "Shifts every remaining item: O(n) per pop", "`deque.popleft()`"],
+    ["Looping while `i` is under the live queue length", "Rows merge into one", "Save the length first"],
+    ["No check for a missing root", "Crash on an empty tree", "Return `[]` early"],
+    ["Pushing null children", "Null checks on every pop", "Push only real nodes"]
+  ]}
+/>
+
+In TypeScript, `array.shift()` can also cost O(n). The solution uses a `Deque`, which pops the front in constant time.
+
+<FollowUps
+  items={[
+    { question: "Return the rows bottom up.", signal: "Run the same search and reverse the list of rows once at the end." },
+    { question: "Could you do this with DFS?", signal: "Yes: pass the depth down and append to `levels[depth]`. Visiting left before right keeps each row ordered.", redFlag: "Claims only BFS can group by level." }
+  ]}
+/>
+
+</Section>

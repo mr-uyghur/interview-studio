@@ -45,6 +45,53 @@ function resolveLessonPath(moduleId: string, lessonsDir?: string): string | null
 
 const cache = new Map<string, { mtimeMs: number; lesson: LoadedLesson }>();
 
+export interface LessonCard {
+  id: string;
+  subtitle: string;
+  checkpoints: Array<{
+    sectionId: string;
+    sectionTitle: string;
+    prompt: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }>;
+  levels: Partial<Record<'mid' | 'senior' | 'staff', string[]>>;
+}
+
+const cardCache = new Map<string, { mtimeMs: number; card: LessonCard }>();
+
+/** Frontmatter only, for pages that list or quiz many lessons. Unreadable lessons are skipped. */
+export function loadLessonCards(moduleIds: string[]): LessonCard[] {
+  const out: LessonCard[] = [];
+  for (const id of moduleIds) {
+    const file = resolveLessonPath(id);
+    if (!file || !fs.existsSync(/*turbopackIgnore: true*/ file)) continue;
+    const { mtimeMs } = fs.statSync(/*turbopackIgnore: true*/ file);
+    const cached = cardCache.get(id);
+    if (cached?.mtimeMs === mtimeMs) {
+      out.push(cached.card);
+      continue;
+    }
+    const parsed = LessonFrontmatterSchema.safeParse(
+      matter(fs.readFileSync(/*turbopackIgnore: true*/ file, 'utf8'), {}).data
+    );
+    if (!parsed.success) continue;
+    const fm = parsed.data;
+    const card: LessonCard = {
+      id,
+      subtitle: fm.subtitle,
+      checkpoints: fm.sections.flatMap((s) =>
+        s.checkpoint ? [{ sectionId: s.id, sectionTitle: s.title, ...s.checkpoint }] : []
+      ),
+      levels: fm.levelExpectations ?? {},
+    };
+    cardCache.set(id, { mtimeMs, card });
+    out.push(card);
+  }
+  return out;
+}
+
 /** True if an .mdx file exists on disk for this module id. */
 export function hasMdxLesson(moduleId: string, options: LoadMdxLessonOptions = {}): boolean {
   const file = resolveLessonPath(moduleId, options.lessonsDir);

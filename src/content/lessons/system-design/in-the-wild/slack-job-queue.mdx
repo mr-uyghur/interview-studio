@@ -1,0 +1,180 @@
+---
+id: "system-design/in-the-wild/slack-job-queue"
+subtitle: "A full Redis could neither take new jobs nor hand out old ones. Slack put a durable log in front of it."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Slack's 2017 post; we did not re-read the original."
+    - "The system Slack runs today may differ."
+    - "Backlog rates in the calculator are our own example values."
+sections:
+  - id: "outage"
+    title: "The queue that jammed"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "The database recovered. Why did the full Redis queue stay stuck?"
+      options:
+        - "Workers had deleted their jobs"
+        - "Redis had switched to read-only replicas"
+        - "Jobs expired while waiting"
+        - "Taking a job out also needed free memory"
+      correctIndex: 3
+      explanation: "Dequeue moved a job to an in-progress list, which needed a little memory that a full instance did not have."
+  - id: "log"
+    title: "A log in front"
+    eyebrow: "02 · The change"
+    checkpoint:
+      prompt: "Why keep Redis behind Kafka instead of replacing it?"
+      options:
+        - "Kafka cannot persist messages"
+        - "Existing job behavior lived in Redis and the application code around it"
+        - "Redis has more disk space"
+        - "Kafka cannot be read by Go"
+      correctIndex: 1
+      explanation: "Retries, deduplication and in-flight tracking already worked there. Adding a buffer was a far smaller change than rewriting them."
+  - id: "promise"
+    title: "What is guaranteed?"
+    eyebrow: "03 · Delivery"
+    checkpoint:
+      prompt: "The relay writes a job to Redis, then crashes before committing its Kafka offset. What happens?"
+      options:
+        - "The job may be delivered to Redis twice"
+        - "The job is lost"
+        - "Kafka deletes it"
+        - "Redis rolls the write back"
+      correctIndex: 0
+      explanation: "The next relay resumes from the last committed offset and reads it again. Jobs should tolerate running twice."
+  - id: "ship"
+    title: "Swapping it live"
+    eyebrow: "04 · Rollout"
+levelExpectations:
+  mid:
+    - "Puts a queue between web requests and workers, with retries."
+    - "Says what happens when consumers fall behind."
+  senior:
+    - "Separates the durable backlog from the dispatch state."
+    - "States the delivery guarantee and makes jobs idempotent."
+  staff:
+    - "Chooses durability settings per job type and names what can be lost."
+    - "Migrates with shadow traffic, counts at every hop and a staged cutover."
+---
+
+<Section id="outage" title="The queue that jammed" eyebrow="01 · The problem">
+
+A **job queue** holds work too slow to do inside a web request. Slack's 2017 post **Scaling Slack's Job Queue** reports over 1.4 billion jobs on busy days, peaking at 33,000 per second.
+
+All of it sat in Redis, which keeps data in memory. A slow database made workers slow, jobs piled up, and memory filled. New jobs were refused.
+
+A queue absorbs bursts, not a lasting shortfall. See it for yourself: raise the rate above what the workers can do.
+
+<Concept3D scene="backpressure" set={{ rate: 14, workers: 4, cap: false }} title="Arrivals against workers" caption="Arrivals exceed capacity, so the backlog grows. In memory, that growth has a hard ceiling." />
+
+<Estimator
+  title="How long until memory is full?"
+  inputs={[
+    { id: "inn", label: "Jobs arriving per second", min: 1000, max: 50000, value: 30000, step: 1000 },
+    { id: "out", label: "Jobs finished per second", min: 1000, max: 50000, value: 20000, step: 1000 },
+    { id: "size", label: "Bytes per waiting job", min: 100, max: 10000, value: 1000, log: true },
+    { id: "gb", label: "Free memory, GB", min: 1, max: 512, value: 64, log: true }
+  ]}
+  outputs={[
+    { id: "growth", label: "Backlog growth", formula: "max(inn - out, 0)", unit: "jobs/s" },
+    { label: "Time until full", formula: "gb * 1000000000 / max(growth * size, 1)", unit: "seconds", note: "Meaningless when growth is zero: then it never fills." }
+  ]}
+/>
+
+</Section>
+
+<Section id="log" title="A log in front" eyebrow="02 · The change">
+
+Slack added **Kafka**, a log stored on disk, as the place where a backlog waits. Two small Go services move jobs: **Kafkagate** accepts them over HTTP and writes to Kafka, and **JQRelay** copies them into Redis at a controlled rate. Workers did not change.
+
+<ArchFlow
+  title="Slack's job queue, simplified"
+  stages={["Redis only", "Kafka in front"]}
+  nodes={[
+    { id: "web", kind: "service", label: "Web app", at: [0, 1], copies: 3 },
+    { id: "gate", kind: "gateway", label: "Kafkagate", sub: "HTTP to Kafka", at: [1.3, 0], since: 1, why: "Keeps broker connections open, so the web app does not have to." },
+    { id: "kafka", kind: "stream", label: "Kafka", sub: "backlog on disk", at: [2.6, 0], since: 1, why: "Capacity is disk and retention time, not memory." },
+    { id: "relay", kind: "worker", label: "JQRelay", sub: "rate limited", at: [3.9, 0], since: 1, why: "One instance relays each topic. A lock in Consul decides which one." },
+    { id: "redis", kind: "queue", label: "Redis", sub: "short queue", at: [3.9, 1.6], why: "Holds jobs about to run, plus the dedup and in-flight bookkeeping." },
+    { id: "work", kind: "worker", label: "Workers", at: [5.4, 1.6], copies: 3 }
+  ]}
+  edges={[
+    { from: "web", to: "redis", until: 0 },
+    { from: "web", to: "gate", since: 1 },
+    { from: "gate", to: "kafka", since: 1 },
+    { from: "kafka", to: "relay", since: 1 },
+    { from: "relay", to: "redis", since: 1 },
+    { from: "work", to: "redis", label: "poll" }
+  ]}
+  flows={[
+    { id: "old", label: "Before: overload", stage: 0, steps: [
+      { from: "work", to: "redis", packet: "slow jobs", tone: "slow", say: "A struggling database makes every job take longer." },
+      { from: "web", to: "redis", packet: "enqueue", tone: "fail", say: "Memory is full. New jobs are refused." }
+    ] },
+    { id: "path", label: "One job", steps: [
+      { from: "web", to: "gate", packet: "POST /enqueue", say: "The web app sends the job." },
+      { from: "gate", to: "kafka", say: "Written to one partition. The caller gets success or an error." },
+      { from: "kafka", to: "relay", say: "The relay reads it." },
+      { from: "relay", to: "redis", say: "Copied into Redis, and only then is the position in Kafka saved." },
+      { from: "work", to: "redis", packet: "take", say: "A worker runs it as before." }
+    ] },
+    { id: "down", label: "Redis is down", steps: [
+      { from: "web", to: "gate", packet: "enqueue", down: ["redis"], say: "Users keep creating jobs." },
+      { from: "gate", to: "kafka", down: ["redis"], say: "Kafka keeps accepting them." },
+      { from: "kafka", to: "relay", down: ["redis"], tone: "slow", say: "The relay stops advancing and retries. The backlog grows on disk, and nothing is refused." }
+    ] }
+  ]}
+/>
+
+The win: overload becomes delay instead of a jam. Retention still sets a limit (Slack reported two days), so alert on consumer lag long before it.
+
+<Approaches
+  title="Options for the same pain"
+  items={[
+    { name: "Bigger Redis, or persist it to disk", verdict: "breaks", how: "More memory, or snapshots and an append log.", bad: ["The data set must still fit in memory", "Only delays the same jam"] },
+    { name: "Move the whole queue to another system", verdict: "works", how: "Kafka alone, or a broker such as RabbitMQ or SQS.", good: ["One system to run"], bad: ["Job behavior must be rebuilt and every caller retested"], pick: "You are building from scratch." },
+    { name: "Durable buffer, then the old queue", verdict: "scales", how: "Keep behavior, change only where the backlog waits.", good: ["Narrow change", "A tunable valve between intake and execution"], bad: ["Two systems and a relay to operate"], pick: "An existing queue has behavior you depend on." }
+  ]}
+/>
+
+</Section>
+
+<Section id="promise" title="What is guaranteed?" eyebrow="03 · Delivery">
+
+Kafkagate waited only for the partition **leader** to confirm a write, not its replicas. Slack also allowed an out-of-date replica to become leader when no good one was left. Both favor speed and availability, and both can lose acknowledged jobs.
+
+<TradeoffTable
+  headers={["Setting", "Faster or more available", "Safer"]}
+  rows={[
+    ["Producer waits for", "The leader only", "All in-sync replicas"],
+    ["Stale replica may lead", "Yes, stays writable", "No, waits for a good one"],
+    ["Offset saved", "Before the Redis write (loses jobs)", "After it (may repeat jobs)"]
+  ]}
+/>
+
+On the third row the relay takes the safe side. In an interview, pick per job: a lost link preview is minor, a lost billing job is not.
+
+</Section>
+
+<Section id="ship" title="Swapping it live" eyebrow="04 · Rollout">
+
+<Steps
+  items={[
+    { title: "Write to both", text: "Send every job down the old path and the new one." },
+    { title: "Read and discard", text: "The relay runs in shadow mode: real load on every new part, no user effect." },
+    { title: "Count and probe", text: "Compare job counts at each hop, and send a heartbeat job through every partition." },
+    { title: "Switch gradually", text: "Internal use first, then one job type at a time." }
+  ]}
+/>
+
+<Callout tone="warn" title="A small trap">
+Slack reported trouble because Go and PHP encode the same JSON into different bytes (different characters get escaped). If anything compares or hashes payloads, a new service in the middle can change the result.
+</Callout>
+
+</Section>

@@ -164,7 +164,11 @@ function ArrayView({ p }: { p: ArrayPanel }) {
   const pad = p.pointers?.some((q) => q.index < 0 || q.index >= n) ? cell : 4;
   const ptrRows = Math.max(0, ...[...byIndex.values()].map((l) => l.length));
   const idxH = p.hideIndex ? 2 : 16;
-  const W = n * cell + pad * 2;
+  const W = Math.max(n * cell + pad * 2, ...windows.map((w) => textW(w.label ?? '', 11) + 4));
+  const clampLabel = (x: number, s: string) => {
+    const half = textW(s, 11) / 2 + 2;
+    return Math.min(W - half, Math.max(half, x));
+  };
   const H = winLabelH + bodyH + idxH + (ptrRows ? 12 + ptrRows * 16 : 0) + 4;
   const yBody = winLabelH + 1;
 
@@ -185,7 +189,7 @@ function ArrayView({ p }: { p: ArrayPanel }) {
               style={{ fill: `color-mix(in oklab, ${c} 12%, transparent)`, stroke: c, transition: 'all 380ms' }}
             />
             {w.label && (
-              <Txt x={pad + ((w.from + w.to + 1) / 2) * cell} y={8} size={11} color="var(--ink-secondary)">
+              <Txt x={clampLabel(pad + ((w.from + w.to + 1) / 2) * cell, w.label)} y={8} size={11} color="var(--ink-secondary)">
                 {w.label}
               </Txt>
             )}
@@ -274,7 +278,7 @@ function ListView({ p }: { p: ListPanel }) {
   for (const n of p.nodes) {
     const row = n.row ?? 0;
     const col = n.col ?? counters[row] ?? 0;
-    counters[row] = col + 1;
+    counters[row] = Math.max(counters[row] ?? 0, col + 1);
     pos.set(n.id, { x: 26 + col * step, y: 40 + row * rowH });
   }
   const rows = Math.max(...p.nodes.map((n) => n.row ?? 0)) + 1;
@@ -595,7 +599,8 @@ function GridView({ p }: { p: GridPanel }) {
       {p.cells.map((row, r) =>
         row.map((v, k) => {
           const tone = p.tones?.[`${r},${k}`];
-          const label = show(v);
+          // An empty string is a blank square here, not a value.
+          const label = v === '' ? '' : show(v);
           return (
             <g key={`${r},${k}`} transform={`translate(${left + k * cell}, ${top + r * ch})`}>
               <Box w={cell} h={ch} tone={tone} r={4} />

@@ -1,0 +1,225 @@
+---
+id: "system-design/problem-breakdowns/instagram"
+subtitle: "A photo and video feed: move very large files cheaply, and have a timeline ready the moment someone opens the app."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Traffic, follower and file size figures are our own round assumptions."
+sections:
+  - id: "weight"
+    title: "Where the weight is"
+    eyebrow: "01 · Sizing"
+  - id: "upload"
+    title: "From camera to ready"
+    eyebrow: "02 · Media"
+    checkpoint:
+      prompt: "A 3 GB video upload drops at 90%. What design lets the phone avoid starting over?"
+      options:
+        - "Send it through the API server, which buffers the whole file in memory until the upload ends"
+        - "Upload in numbered parts and resend only the missing ones"
+        - "Compress it harder first"
+        - "Retry the whole file with exponential backoff"
+      correctIndex: 1
+      explanation: "Multipart upload stores each part separately. The phone asks which parts arrived and sends the rest, then asks storage to assemble them."
+  - id: "feed"
+    title: "Building the timeline"
+    eyebrow: "03 · Feed"
+    checkpoint:
+      prompt: "An account with 50 million followers posts. Why not write the post into every follower's timeline?"
+      options:
+        - "Timelines cannot hold posts from popular accounts"
+        - "Followers would see the post too early"
+        - "One post becomes 50 million writes"
+        - "It would upload the photo 50 million times over to storage"
+      correctIndex: 2
+      explanation: "Only IDs are written, never the photo, but 50 million inserts per post is still a large burst that delays everyone else's fan-out."
+  - id: "system"
+    title: "Put together"
+    eyebrow: "04 · Architecture"
+  - id: "instant"
+    title: "Making it feel instant"
+    eyebrow: "05 · Delivery"
+levelExpectations:
+  mid:
+    - "Keeps media in object storage and metadata in a database."
+    - "A follow relationship and a working chronological feed."
+  senior:
+    - "Uploads directly to storage in parts and processes media in the background."
+    - "Chooses hybrid fan-out and justifies the cut-off with numbers."
+    - "Serves sized renditions through a CDN."
+  staff:
+    - "Makes processing safe to retry and visible when stuck."
+    - "Controls storage and delivery cost, which dominate the bill."
+    - "Handles deletes, privacy changes and feed rebuilds."
+---
+
+<Section id="weight" title="Where the weight is" eyebrow="01 · Sizing">
+
+People post a photo or video with a caption, follow others, and read a newest-first feed of the people they follow. Likes, comments, stories and search are out of scope. The feed should load within half a second, and pictures should appear almost at once.
+
+<Estimator
+  title="Bytes against rows"
+  inputs={[
+    { id: "dau", label: "Daily users", min: 1000000, max: 2000000000, value: 500000000, log: true },
+    { id: "posts", label: "Posts per day", min: 1000000, max: 1000000000, value: 100000000, log: true },
+    { id: "media", label: "Average stored media per post", min: 500000, max: 20000000, value: 3000000, log: true, unit: "bytes" },
+    { id: "views", label: "Feed loads per user per day", min: 1, max: 50, value: 10, step: 1 },
+    { id: "followers", label: "Average followers", min: 10, max: 2000, value: 200, log: true }
+  ]}
+  outputs={[
+    { label: "New media per day", formula: "posts * media", unit: "bytes", note: "Includes resized copies. This drives the bill." },
+    { label: "New metadata per day at 1 KB", formula: "posts * 1000", unit: "bytes" },
+    { label: "Feed loads per second", formula: "dau * views / 86400", unit: "/s" },
+    { label: "Timeline inserts per second if all pushed", formula: "posts * followers / 86400", unit: "/s" }
+  ]}
+/>
+
+Media outweighs metadata by thousands of times. Treat them as two separate systems that share a post ID.
+
+</Section>
+
+<Section id="upload" title="From camera to ready" eyebrow="02 · Media">
+
+The API never carries the file. It creates the post record and returns short-lived **signed URLs**, and the phone sends the bytes straight to object storage, in parts. Processing then happens in the background: resize photos, transcode video into several qualities, strip location data.
+
+A post therefore has a life cycle, and followers only see it once it is ready.
+
+<StateFlow
+  start="draft"
+  states={[
+    { id: "draft", label: "Uploading", at: [0, 1], note: "Record exists, parts are arriving. Only the author sees it." },
+    { id: "proc", label: "Processing", at: [1.5, 1], tone: "active", note: "All parts arrived. Jobs are queued." },
+    { id: "ready", label: "Ready", at: [3, 1], tone: "done", note: "Sized copies exist. Now it can enter feeds." },
+    { id: "failed", label: "Failed", at: [1.5, 2.5], tone: "bad", note: "Corrupt or unsupported file, or retries used up. Tell the author." },
+    { id: "gone", label: "Removed", at: [4.5, 1], note: "Hidden at read time at once. Files are deleted later." }
+  ]}
+  moves={[
+    { from: "draft", to: "proc", label: "last part stored" },
+    { from: "draft", to: "failed", label: "abandoned" },
+    { from: "proc", to: "ready", label: "renditions saved" },
+    { from: "proc", to: "failed", label: "cannot decode" },
+    { from: "ready", to: "gone", label: "delete or takedown" }
+  ]}
+/>
+
+</Section>
+
+<Section id="feed" title="Building the timeline" eyebrow="03 · Feed">
+
+Either copy each new post ID into followers' timelines when it is posted (**push**), or gather recent posts from everyone followed when the reader arrives (**pull**). Raise the follower count and switch modes.
+
+<Concept3D scene="fanout" set={{ followers: 5, mode: "hybrid" }} title="Who does the work: the post or the read?" caption="Compare push and pull as the author grows." />
+
+The usual answer is **hybrid**. Push for ordinary accounts. For very large ones, store the post once and merge it in at read time. Also stop pushing to people who have not opened the app in weeks, and rebuild their timeline when they return.
+
+A timeline is just a list of IDs. Keeping 500 per user at 8 bytes each is about 2 TB for 500 million users, before overhead.
+
+</Section>
+
+<Section id="system" title="Put together" eyebrow="04 · Architecture">
+
+<ArchFlow
+  title="Photo sharing"
+  stages={["It works", "Media pipeline", "Fast feeds"]}
+  nodes={[
+    { id: "phone", kind: "mobile", label: "Phone", at: [0, 1.3] },
+    { id: "post", kind: "service", label: "Post service", at: [1.4, 0.4], why: "Creates records and signs upload URLs." },
+    { id: "feed", kind: "service", label: "Feed service", at: [1.4, 2], copies: 3 },
+    { id: "db", kind: "db", label: "Posts DB", sub: "metadata, state", at: [2.8, 1.2], why: "Sharded by author, so one profile's posts sit together." },
+    { id: "graph", kind: "db", label: "Follow graph", sub: "both directions", at: [5.6, 1.2], why: "Fan-out needs an author's followers; feeds need whom you follow. Store both." },
+    { id: "s3", kind: "blob", label: "Object storage", at: [2.8, 3] },
+    { id: "cdn", kind: "cdn", label: "CDN", at: [1.4, 3], since: 1, why: "Serves media from near the viewer." },
+    { id: "mq", kind: "queue", label: "Media jobs", at: [2.8, 0], since: 1, why: "A job is retried if a worker dies." },
+    { id: "trans", kind: "worker", label: "Media workers", sub: "resize, transcode", at: [4.2, 0], since: 1, copies: 3, why: "Slow, CPU-heavy work, scaled by queue length." },
+    { id: "fan", kind: "worker", label: "Fan-out workers", at: [4.2, 1.2], since: 2 },
+    { id: "line", kind: "cache", label: "Timelines", sub: "post IDs per user", at: [4.2, 2.3], since: 2, why: "Ready-made lists make the common read one lookup." }
+  ]}
+  edges={[
+    { from: "phone", to: "post" },
+    { from: "phone", to: "feed" },
+    { from: "post", to: "db" },
+    { from: "post", to: "s3", until: 0 },
+    { from: "feed", to: "db" },
+    { from: "feed", to: "graph" },
+    { from: "phone", to: "s3", since: 1, label: "parts" },
+    { from: "s3", to: "mq", since: 1 },
+    { from: "mq", to: "trans", since: 1 },
+    { from: "trans", to: "s3", since: 1 },
+    { from: "trans", to: "db", since: 1 },
+    { from: "phone", to: "cdn", since: 1 },
+    { from: "cdn", to: "s3", since: 1 },
+    { from: "trans", to: "fan", since: 2 },
+    { from: "fan", to: "graph", since: 2 },
+    { from: "fan", to: "line", since: 2 },
+    { from: "feed", to: "line", since: 2 }
+  ]}
+  flows={[
+    { id: "up", label: "Publish a video", steps: [
+      { from: "phone", to: "post", packet: "new post", say: "The phone sends the caption and file details." },
+      { from: "post", to: "db", packet: "uploading", say: "A record is created. The signed URLs go back to the phone." },
+      { from: "phone", to: "s3", packet: "parts", tone: "slow", say: "The bytes go straight to storage." },
+      { from: "s3", to: "mq", packet: "complete", tone: "async", say: "Once the parts are assembled, storage emits an event." },
+      { from: "mq", to: "trans", tone: "async", say: "A worker takes the job." },
+      { from: "trans", to: "s3", packet: "renditions", say: "It writes the sized copies." },
+      { from: "trans", to: "db", packet: "ready", say: "The post becomes visible." },
+      { from: "trans", to: "fan", tone: "async", say: "Fan-out starts." },
+      { from: "fan", to: "graph", packet: "followers?", say: "Fetch the follower list in pages." },
+      { from: "fan", to: "line", packet: "post ID", say: "Insert the ID into each active follower's timeline." }
+    ] },
+    { id: "read", label: "Open the feed", steps: [
+      { from: "phone", to: "feed", packet: "GET /feed", say: "The reader opens the app." },
+      { from: "feed", to: "line", packet: "IDs", say: "Pushed posts are already waiting." },
+      { from: "feed", to: "graph", packet: "big accounts?", say: "Which very large accounts does this reader follow?" },
+      { from: "feed", to: "db", packet: "posts", say: "Fetch their recent posts and the details for every ID. Merge newest first and drop removed ones." },
+      { from: "feed", to: "phone", packet: "page + URLs", say: "The reply has media URLs, not media, plus a cursor." },
+      { from: "phone", to: "cdn", packet: "image", say: "Pictures load from the edge." }
+    ] },
+    { id: "die", label: "A worker dies mid-job", steps: [
+      { from: "mq", to: "trans", packet: "job 77", tone: "fail", down: ["trans"], say: "The machine dies halfway through a video." },
+      { from: "mq", to: "trans", packet: "job 77 again", tone: "slow", say: "No acknowledgement arrived, so the job is delivered to another worker." },
+      { from: "trans", to: "s3", packet: "same keys", say: "Output names come from post ID and size, so a rerun overwrites rather than duplicates." },
+      { from: "trans", to: "db", packet: "ready", say: "After a few failed attempts a job would instead go to a dead-letter queue." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="instant" title="Making it feel instant" eyebrow="05 · Delivery">
+
+Never send the original to a phone screen. Pick a size that fits the display.
+
+<BarCompare
+  title="Typical sizes for one photo (rough)"
+  unit="KB"
+  log
+  items={[
+    { label: "Camera original", value: 4000, tone: "bad" },
+    { label: "Full screen", value: 200 },
+    { label: "Grid thumbnail", value: 20 },
+    { label: "Blurred preview", value: 1, tone: "done", note: "Small enough to send inside the feed reply." }
+  ]}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "eye", title: "Show something first", text: "Draw the blurred preview at once, then swap in the sharp image. Fetch the next few posts before the reader scrolls to them." },
+    { icon: "gauge", title: "Stream video in segments", text: "Offer several bitrates. The player starts low and steps up as the connection allows, so playback begins before the file has arrived." },
+    { icon: "money", title: "Tier the old files", text: "Move originals that are rarely read to cheaper storage. Keep popular renditions at the edge." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "A user deletes a post that sits in millions of timelines.", signal: "Do not chase the copies first. Mark it removed, filter at read time, purge the CDN, then clean up in the background." },
+    { question: "An account goes private. What about cached media?", signal: "Check permission when building the feed, and use signed media URLs that expire. A URL already handed out works until it does.", redFlag: "Assumes a hidden URL is access control." },
+    { question: "The timeline cache is lost.", signal: "Rebuild on demand by pulling from followed accounts. Limit how many rebuild at once so the database survives." }
+  ]}
+/>
+
+</Section>

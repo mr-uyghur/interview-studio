@@ -1,0 +1,99 @@
+---
+id: "code/depth-first-search/return-values"
+subtitle: "Decide what one call promises to return, then let each parent combine two answers."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/return-values"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "promise"
+    title: "Make a promise per node"
+    eyebrow: "01 · The task"
+  - id: "combine"
+    title: "Trust it, then combine"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You want the smallest value in a tree. What should a missing child return?"
+      options:
+        - "0"
+        - "Positive infinity"
+        - "Negative infinity"
+        - "The parent's value doubled"
+      correctIndex: 1
+      explanation: "The empty answer must not change the result of combining. min(x, infinity) is x, while 0 would win against any positive value."
+  - id: "mistakes"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Traps"
+    checkpoint:
+      prompt: "In leaf counting, why is a separate leaf case needed?"
+      options:
+        - "To make it faster"
+        - "To avoid visiting null children"
+        - "Because a leaf would otherwise add its two empty answers and get 0"
+        - "Because Python cannot compare None"
+      correctIndex: 2
+      explanation: "Missing children report 0 leaves, so without the leaf case every total stays 0."
+levelExpectations:
+  mid:
+    - "States the return value of the function in one sentence before coding."
+    - "Gets both base cases right and returns the same type on every path."
+  senior:
+    - "Spots when the needed answer differs from what a parent needs, and returns a pair or tracks a side value."
+  staff:
+    - "Frames it as a fold over the tree and reuses the shape across problems."
+---
+
+<Section id="promise" title="Make a promise per node" eyebrow="01 · The task">
+
+Count the **leaves** of a binary tree.
+
+Do not picture the whole traversal. Write down one promise instead:
+
+> `count_leaves(node)` returns the number of leaves in the tree rooted at `node`.
+
+The promise covers every node, including the missing ones, which have none.
+
+</Section>
+
+<Section id="combine" title="Trust it, then combine" eyebrow="02 · Idea">
+
+Assume the two recursive calls already keep the promise. Then a node has almost nothing to do: add the left count to the right count.
+
+The only nodes that create a number of their own are the leaves. Play the trace: each one says 1, and the sums climb to the root.
+
+The same three blanks solve many problems:
+
+<TradeoffTable
+  headers={["Question", "Empty tree", "Combine"]}
+  rows={[
+    ["Sum of values", "0", "left + right + value"],
+    ["Largest value", "−∞", "max(left, right, value)"],
+    ["Number of nodes", "0", "left + right + 1"],
+    ["Height", "0", "1 + max(left, right)"],
+    ["Contains x?", "false", "value is x, or left, or right"]
+  ]}
+/>
+
+</Section>
+
+<Section id="mistakes" title="Where it goes wrong" eyebrow="03 · Traps">
+
+<FlipCards
+  cards={[
+    { front: "The function sometimes returns nothing. What happens?", back: "The parent adds None or undefined to a number. Every path, both base cases included, must return the promised type." },
+    { front: "A node has only a left child. Is it a leaf?", back: "No. A leaf needs both children missing. The missing side simply contributes the empty answer." },
+    { front: "You call count_leaves(node.left) but ignore the result. Why is the total wrong?", back: "Each call has its own variables. The only way a child's answer reaches the parent is the returned value." },
+    { front: "What if one number is not enough?", back: "Return a tuple, such as height and whether the subtree is balanced." }
+  ]}
+/>
+
+<Callout tone="insight" title="The question to ask at a node">
+
+"What would I need from my two children to answer for myself?" Whatever you name is the return value.
+
+</Callout>
+
+</Section>

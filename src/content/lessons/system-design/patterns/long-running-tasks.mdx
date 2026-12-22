@@ -1,246 +1,155 @@
 ---
 id: "system-design/patterns/long-running-tasks"
-subtitle: "How to handle work that takes too long for a web request: accept it, queue it, process it elsewhere, and make sure it finishes exactly as many times as it should."
-readingMinutes: 14
+subtitle: "Answer in milliseconds, work for minutes: record a job, queue it, and expect workers to die halfway."
+readingMinutes: 8
 layout: "editorial"
-tier: 1
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be read. Most failure handling here is our own."
+    - "Job rates and durations are made-up examples."
 sections:
-  - id: "the-problem"
-    title: "When a Request Takes Too Long"
-    eyebrow: "01 · Recognizing the Pattern"
-  - id: "accept-then-process"
-    title: "Accept Now, Process Later"
-    eyebrow: "02 · Queue & Workers"
+  - id: "split"
+    title: "Accept now, finish later"
+    eyebrow: "01 · Shape"
+  - id: "die"
+    title: "A worker vanishes"
+    eyebrow: "02 · Failure"
     checkpoint:
-      prompt: "Your API saves a job row in PostgreSQL, then sends a message to SQS. Occasionally a job stays QUEUED forever, and no worker ever sees it. What is the most likely cause?"
+      prompt: "A worker finishes resizing and uploading a photo, then crashes before acknowledging the message. What happens next?"
       options:
-        - "The process crashed after saving the row but before sending the message"
-        - "SQS delivered the message twice"
-        - "The worker processed the job too quickly"
-        - "The visibility timeout is too long"
-      correctIndex: 0
-      explanation: "The database and the queue are separate systems, so one step can succeed without the other. Save an outbox record in the same transaction as the job and publish from it, or regularly re-send jobs that have been QUEUED for too long."
-  - id: "failures"
-    title: "When Workers Fail"
-    eyebrow: "03 · Timeouts, Retries & Dead Letters"
-  - id: "duplicates"
-    title: "Doing the Work Once"
-    eyebrow: "04 · Idempotency"
+        - "The job is lost"
+        - "The queue delivers it again, so the work must be safe to repeat"
+        - "The queue notices the upload and deletes the message"
+        - "The job stays locked forever"
+      correctIndex: 1
+      explanation: "The queue only knows it got no acknowledgement. After the timeout it hands the job to another worker. Deterministic output names and unique keys make the repeat harmless."
+  - id: "load"
+    title: "More jobs than workers"
+    eyebrow: "03 · Capacity"
     checkpoint:
-      prompt: "A worker takes a video job with a 60-second visibility timeout. The job needs 5 minutes, and the worker is healthy. What happens if the worker does nothing about the timeout?"
+      prompt: "Jobs arrive at 20 per second and each takes 30 seconds. About how many worker slots just to keep up?"
       options:
-        - "The queue waits, because it can tell the worker is busy"
-        - "The job is moved straight to the dead-letter queue"
-        - "After 60 seconds the message reappears, and a second worker starts the same job"
-        - "The worker is stopped automatically"
+        - "20"
+        - "50"
+        - "600"
+        - "3,000"
       correctIndex: 2
-      explanation: "The queue cannot tell slow from dead; it only knows that the message was not deleted in time. The worker should extend the timeout regularly while it is making progress. The job should still be safe to run twice, because extending can fail too."
-  - id: "backlogs-and-mixed-work"
-    title: "Backlogs and Mixed Workloads"
-    eyebrow: "05 · Capacity"
-  - id: "dependencies"
-    title: "Jobs That Depend on Other Jobs"
-    eyebrow: "06 · Pipelines"
-  - id: "in-the-interview"
-    title: "Using This in an Interview"
-    eyebrow: "07 · Delivery & Follow-Ups"
+      explanation: "Work in progress equals arrival rate times duration: 20 × 30 = 600. Add headroom, or the queue never drains after a burst."
+  - id: "extras"
+    title: "Mixed sizes and chains"
+    eyebrow: "04 · Refinements"
 levelExpectations:
   mid:
-    - "Move slow work out of the request and return a job ID."
-    - "Explain the roles of the queue, the workers, and the job record."
-    - "Retry failures a limited number of times and set aside those that keep failing."
+    - "Returns a job id at once and processes in a worker."
+    - "Gives the client a way to see status."
   senior:
-    - "Make jobs safe to run more than once, including calls to outside services."
-    - "Close the gap between saving the job and queueing it."
-    - "Size the worker pool from arrival rate and duration, and scale on waiting time."
+    - "Assumes at-least-once delivery and makes work repeatable."
+    - "Uses heartbeats, retry limits and a dead letter queue."
+    - "Sizes workers from rate × duration and scales on queue age."
   staff:
-    - "Protect short jobs from long ones, and small customers from large ones."
-    - "Decide what to refuse when the backlog exceeds what users will wait for."
-    - "Know when a chain of queues should become a workflow engine."
+    - "Isolates tenants and job classes so one cannot starve the rest."
+    - "Knows when a chain of jobs needs a workflow engine."
 ---
 
-<Section id="the-problem" title="When a Request Takes Too Long" eyebrow="01 · Recognizing the Pattern">
+<Section id="split" title="Accept now, finish later" eyebrow="01 · Shape">
 
-A user asks for a yearly report. It takes 45 seconds to build. If you build it during the request:
+Generating a yearly report can take two minutes. No browser, load balancer or user should wait on an open request that long. So split it: the request **records** the job, and a separate worker **does** it.
 
-- The user stares at a spinner, and may press the button again.
-- A gateway or load balancer probably cuts the connection first. Thirty to sixty seconds is a common limit.
-- A web server is tied up the whole time. Enough of these, and simple page loads start failing as well.
-- If the server restarts, the work is lost and nobody knows.
+<ArchFlow
+  title="Report generation"
+  stages={["Queue the work", "Survive failure"]}
+  nodes={[
+    { id: "web", kind: "client", label: "Browser", at: [0, 1] },
+    { id: "api", kind: "service", label: "Report API", sub: "answers in ms", at: [1.4, 1], why: "Validates, records, enqueues, replies. It does no heavy work." },
+    { id: "db", kind: "db", label: "Jobs table", sub: "status, progress", at: [2.8, 0], why: "The truth about each job. The client reads status here, never from the queue." },
+    { id: "q", kind: "queue", label: "Job queue", at: [2.8, 2], why: "Holds work until a worker is free, so a spike waits instead of crashing things." },
+    { id: "w", kind: "worker", label: "Workers", sub: "scale on backlog", at: [4.2, 1], copies: 3, why: "Stateless and replaceable. Add more when the queue grows older." },
+    { id: "files", kind: "blob", label: "Report files", at: [5.6, 1], why: "Results are too big for a row. Store a file and keep its key." },
+    { id: "dlq", kind: "queue", label: "Dead letter queue", at: [4.2, 2], since: 1, why: "Jobs that failed too many times, parked for a human." }
+  ]}
+  edges={[
+    { from: "web", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "q" },
+    { from: "q", to: "w" },
+    { from: "w", to: "db" },
+    { from: "w", to: "files" },
+    { from: "q", to: "dlq", since: 1 }
+  ]}
+  flows={[
+    { id: "ok", label: "Request and collect", steps: [
+      { from: "web", to: "api", packet: "POST /reports", say: "The user asks for the report." },
+      { from: "api", to: "db", packet: "job 81 queued", say: "Saved first, so it cannot be forgotten." },
+      { from: "api", to: "q", packet: "81", tone: "async", say: "The message carries the id, not the data." },
+      { from: "api", to: "web", packet: "202 + id", tone: "ok", say: "202 Accepted means: received, not done." },
+      { from: "q", to: "w", packet: "81", say: "A free worker takes it." },
+      { from: "w", to: "files", packet: "report.pdf", tone: "slow", say: "Two minutes of work, then the file is stored." },
+      { from: "w", to: "db", packet: "done", tone: "ok", say: "Status flips. The browser sees it on its next poll or push." }
+    ] },
+    { id: "poison", label: "A job that always crashes", steps: [
+      { from: "q", to: "w", packet: "job 93", say: "This input triggers a bug." },
+      { from: "w", to: "q", packet: "no ack", tone: "fail", down: ["w"], say: "The worker dies. The job returns to the queue." },
+      { from: "q", to: "w", packet: "attempt 3", tone: "fail", down: ["w"], say: "It takes down the next worker too." },
+      { from: "q", to: "dlq", packet: "job 93", tone: "async", say: "After the retry limit it is moved aside, and others flow again. Alert on this and mark the job failed." }
+    ] }
+  ]}
+/>
 
-Generating a PDF, transcoding video, sending a million emails, or importing a large file all share this shape. The work is also different in kind: web servers want many small, quick requests, while transcoding may want a GPU for ten minutes. **Splitting them lets each run on suitable hardware and scale separately.**
-
-As a guide: if it usually takes more than a couple of seconds, or it depends on something slow or unreliable, take it out of the request.
-
-</Section>
-
-<Section id="accept-then-process" title="Accept Now, Process Later" eyebrow="02 · Queue & Workers">
-
-```text
-Client --> API --> 1. save job (QUEUED)
-            |      2. put job ID on the queue
-            |      3. reply 202 Accepted + job ID
-            |
-          Queue --> Worker --> does the work, saves the result
-                               marks the job DONE
-```
-
-- **The job record** in the database is the source of truth: status, who asked, when, attempts, result.
-- **The queue** holds waiting work and hands each item to one worker.
-- **Workers** are separate processes that take a job, do it, and confirm it.
-
-Put only the **job ID** on the queue, not the whole payload. Queues limit message size, and an ID lets the worker read current data. If the job must use the data as it was at the time, save that snapshot in the job record.
-
-**How does the user find out?** Polling a status endpoint is fine for most cases. Use server-sent events if they are watching the screen, and email for jobs that take many minutes.
-
-**Which queue?** SQS is a simple, managed default. RabbitMQ gives more routing control. Redis-based libraries such as BullMQ are convenient, but check how durable your Redis setup is. Kafka suits streams that several systems read; for slow, independent jobs it is awkward, because one slow message holds up everything behind it in its partition. For modest volumes, a database table with `FOR UPDATE SKIP LOCKED` works well and avoids a new system.
-
-### The Gap Between Saving and Queueing
-
-The database and the queue are separate, so a crash between steps 1 and 2 leaves a job that nobody will process. Two solutions:
-
-- **Outbox:** in the same transaction as the job, save a row saying "publish this". A small process publishes those rows and marks them sent.
-- **Sweeper:** every minute, re-send jobs that have been `QUEUED` too long.
-
-Either may send a message twice, which is fine because your workers must handle duplicates anyway.
-
-### What You Give Up
-
-The work is no longer finished when the user gets a reply. You now have a queue to monitor, a status to show, and failures that happen after the user has left. **Do not use this for quick work.** Turning a 100 ms operation into a background job makes everything harder and nothing faster.
-
-</Section>
-
-<Section id="failures" title="When Workers Fail" eyebrow="03 · Timeouts, Retries & Dead Letters">
-
-### A Worker Disappears
-
-The queue cannot see a crash. Instead, when a worker takes a message, the queue **hides it for a set time**, called the visibility timeout in SQS. If the worker does not delete the message by then, it becomes visible again and another worker picks it up.
-
-Setting that time is a tradeoff. Too short, and healthy but slow jobs run twice. Too long, and a crash goes unnoticed. The way out is a **heartbeat**: start with a short timeout, and have the worker keep extending it while it makes progress. Crashes are then noticed quickly, and long jobs are left alone.
-
-For very long jobs, **save progress**. A two-hour job that fails at 1:55 should not start from zero. Split it into chunks or record checkpoints.
-
-### A Job Keeps Failing
-
-Decide by the type of failure:
-
-- **Temporary** (a timeout, a rate limit): retry, waiting longer each time, with some randomness so that retries do not arrive together.
-- **Permanent** (a corrupt file, a deleted account): fail at once and tell the user. Retrying wastes time.
-
-Some jobs crash every worker that touches them. Without a limit, one bad job can keep your fleet busy forever. After about 3 to 5 attempts, move it to a **dead-letter queue**, where it waits for a person.
-
-A dead-letter queue nobody watches is just a slower way of losing data. **Alert when anything lands there**, keep the error with the message, and have a way to send jobs back once the bug is fixed.
-
-</Section>
-
-<Section id="duplicates" title="Doing the Work Once" eyebrow="04 · Idempotency">
-
-Jobs run twice for two reasons: the user clicks twice, or the queue delivers twice. Most queues promise **at-least-once** delivery, because a worker can finish the work and crash before confirming it.
-
-You cannot prevent every repeat, so make repeats **harmless**. A job that gives the same result however often it runs is **idempotent**.
-
-**Stop duplicate requests** with an idempotency key. The client sends a unique ID for each intended action, and a unique constraint makes a second request return the existing job. Avoid treating "same user, same report" as a duplicate forever, since they may want a fresh one tomorrow.
-
-**Make the work repeatable:**
-
-- Write results to a fixed location, such as `reports/job_123.pdf`. A second run overwrites the same file.
-- Set values rather than adding to them: "balance is 50", not "add 10".
-- Record that the job is done **in the same transaction** as its database changes, and check for that record first.
-- For outside services, pass your job ID as **their** idempotency key. Stripe and many others support this.
-
-<Callout tone="warn" title="Some things cannot be undone or checked">
-If an email provider offers no idempotency key and you crash right after calling it, you cannot know whether the email was sent. Choose which mistake is better. For a newsletter, risk sending none. For a password reset, risk sending two.
+<Callout tone="warn" title="Two writes, one can fail">
+The API can save the job and crash before enqueueing. Write an outbox row in the same transaction and let a relay publish it, or sweep for jobs stuck in "queued".
 </Callout>
 
-Checking `status = DONE` at the start is useful but not enough, because two workers can both check before either finishes. **Claim** the job with a conditional update, `QUEUED` to `RUNNING`, and record a time by which the claim expires so a crashed worker's job can be claimed again.
-
 </Section>
 
-<Section id="backlogs-and-mixed-work" title="Backlogs and Mixed Workloads" eyebrow="05 · Capacity">
+<Section id="die" title="A worker vanishes" eyebrow="02 · Failure">
 
-<BackOfEnvelope
-  title="How many workers?"
-  items={[
-    {
-      label: "Jobs running at once",
-      formula: "50 jobs/s * 40 s each",
-      result: "2,000 jobs",
-      note: "Little's law: the number in progress equals arrival rate times duration."
-    },
-    {
-      label: "Workers needed, 4 jobs each",
-      formula: "2,000 / 4",
-      result: "500 workers",
-      note: "This only just keeps up. Add perhaps 30% for uneven traffic and retries."
-    },
-    {
-      label: "Clearing a backlog of 90,000 with 650 workers",
-      formula: "650 * 4 / 40 s = 65/s; 90,000 / (65 - 50)",
-      result: "100 minutes",
-      note: "Spare capacity decides how fast you recover, not total capacity."
-    }
+A queue lends a message instead of giving it away. No acknowledgement within the lease (the visibility timeout) means someone else gets it. A long job must renew its lease with a heartbeat.
+
+<SequencePlayer
+  title="A stalled worker comes back"
+  actors={[
+    { id: "a", label: "Worker A" },
+    { id: "q", label: "Queue" },
+    { id: "b", label: "Worker B" },
+    { id: "db", label: "Jobs table" }
+  ]}
+  steps={[
+    { from: "q", to: "a", text: "job 81, lease 60 s", state: { attempt: 1, owner: "A" } },
+    { from: "a", to: "a", text: "long pause", tone: "bad", note: "A stalls for 90 seconds and sends no heartbeat.", state: { attempt: 1, owner: "A" } },
+    { from: "q", to: "b", text: "job 81 again", tone: "compare", note: "The lease ran out. B claims it and the attempt number goes up.", state: { attempt: 2, owner: "B" } },
+    { from: "b", to: "db", text: "done, attempt 2", tone: "done", state: { attempt: 2, owner: "B" } },
+    { from: "a", to: "db", text: "done, attempt 1", tone: "bad", note: "A wakes up. The update says WHERE attempt = 1, matches nothing, and is ignored.", state: { attempt: 2, owner: "B" } }
   ]}
 />
 
-**Scale on how long jobs wait**, not on CPU. A thousand queued jobs may mean two seconds or two hours. The age of the oldest message tells you what users are experiencing.
-
-**Backpressure.** When work arrives faster than you can add workers, the queue grows without limit. Set a maximum. Beyond it, tell people plainly: refuse with a "try again later", offer a longer estimate, or limit each customer. Accepting a job you will not reach for six hours is not kindness.
-
-Also check that adding workers helps. If they all write to one busy database, more workers make it worse.
-
-### Keep Different Work Apart
-
-If a five-second report waits behind a hundred two-hour exports, users with quick jobs suffer for no reason. Options:
-
-- **Separate queues by expected duration or by type,** each with its own workers. This is the usual answer.
-- **Separate by priority,** such as paid and free. Keep some capacity for the lower tier so it is slow rather than stuck.
-- **Split large jobs into small ones,** which shares capacity more evenly.
-- **Limit each customer,** so that one uploading 100,000 files does not block everyone else.
+That guard protects the table, not side effects. An email or a charge needs its own idempotency key: an id the receiver uses to drop repeats.
 
 </Section>
 
-<Section id="dependencies" title="Jobs That Depend on Other Jobs" eyebrow="06 · Pipelines">
+<Section id="load" title="More jobs than workers" eyebrow="03 · Capacity">
 
-Work often has stages: fetch data, build the report, email it. For a short, straight line, each worker can queue the next step as it finishes. Record the status of each step so you can see where things stand, and pass along the job ID and the current step.
+A queue hides overload for a while. If work arrives faster than it leaves, the backlog grows without limit. Push the arrival rate above capacity and watch.
 
-**Running steps in parallel** needs more care. Say you split a video into 100 segments and must stitch them together once all are done. Keep a record of finished segments and count them in the database. Use a set of segment numbers rather than a plain counter, because a segment processed twice would be counted twice. Then make sure only one worker starts the final step, with a conditional update.
+<Concept3D scene="backpressure" set={{ rate: 60, workers: 4, cap: false }} title="The queue is a buffer, not extra capacity" caption="Add workers until the queue shrinks. Then turn on the cap and see what gets refused." />
 
-Once you have branches, waiting for people, or steps that must be undone after a failure, passing messages between queues becomes hard to follow. Nobody can answer "where is order 812?". That is the point to use a **workflow engine** such as Temporal or AWS Step Functions, covered in the Multi-Step Processes pattern.
+Scale on the age of the oldest job, since users feel waiting time. Past a limit, refuse new jobs with a clear "try later".
 
 </Section>
 
-<Section id="in-the-interview" title="Using This in an Interview" eyebrow="07 · Delivery & Follow-Ups">
+<Section id="extras" title="Mixed sizes and chains" eyebrow="04 · Refinements">
 
-Spot it when a requirement says "generate", "process", "transcode", "import", or "send to all users". Then: "Transcoding takes minutes, so the API saves a job, queues it, and returns a job ID. Workers on separate machines process it, extending their claim as they go. Failures retry three times and then go to a dead-letter queue."
-
-Where it shows up:
-
-- **YouTube:** transcoding, split into segments and processed in parallel.
-- **LeetCode:** running submitted code in isolated workers, with a tight time limit.
-- **Web crawler:** a queue of addresses, with limits per website.
-- **Notification system:** separate queues for urgent and bulk messages.
-- **Job scheduler:** this pattern is the product.
-
-**When not to use it:** quick operations; anything where the user needs the answer to continue, such as whether their card was accepted; or cases where a faster query would remove the problem altogether.
-
-<FollowUps
+<KeyIdeas
   items={[
-    {
-      question: "How would you let a user cancel a running job?",
-      signal: "Marks the job as cancelling in the database. Workers check that between chunks and stop cleanly. Final results are saved only if the job was not cancelled, since it may finish at the same moment.",
-      redFlag: "Deletes the queue message, which does nothing once a worker has it."
-    },
-    {
-      question: "How do you deploy new worker code while jobs are running?",
-      signal: "Workers stop taking new jobs, then finish or save progress within a time limit. Anything interrupted reappears on the queue. New code can still read jobs queued by the old version.",
-      redFlag: "Stops workers immediately and assumes nothing was in progress."
-    },
-    {
-      question: "The queue is growing, but CPU on the workers is at 10%. What do you check?",
-      signal: "Workers are probably waiting on something: a slow outside service, database locks, or a connection limit. Looks at where time goes before adding workers, and raises concurrency only if the dependency can take it.",
-      redFlag: "Doubles the workers without finding out what they are waiting for."
-    }
+    { icon: "layers", title: "Separate queues by size", text: "A two-hour export must not sit in front of a two-second thumbnail. Give each class its own workers." },
+    { icon: "users", title: "Fairness per customer", text: "Cap how many jobs one tenant runs at once, or a bulk upload starves everyone else." },
+    { icon: "check", title: "Checkpoint long work", text: "Save progress every few thousand items so a retry resumes and does not restart." },
+    { icon: "branch", title: "Chains need an owner", text: "For a fixed step or two, the worker can enqueue the next. With branches, waits and undo, use a workflow engine." }
   ]}
 />
+
+The price of all this: results arrive later, there is more to monitor, and the user interface must handle "not yet" and "failed". For work that reliably takes under a second or so, stay synchronous.
 
 </Section>

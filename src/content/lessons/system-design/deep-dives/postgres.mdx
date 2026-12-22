@@ -1,0 +1,164 @@
+---
+id: "system-design/deep-dives/postgres"
+subtitle: "A relational database that is a strong default: what its indexes, transactions and replicas really give you."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the start of the source page is free. Writes, replication, transactions and when to choose Postgres are our own."
+    - "Write and connection figures are rough planning numbers that depend heavily on hardware and schema."
+sections:
+  - id: "find"
+    title: "Finding rows"
+    eyebrow: "01 · Indexes"
+    checkpoint:
+      prompt: "The frequent query is `WHERE customer_id = ? AND created_at > ? ORDER BY created_at`. Which index fits best?"
+      options:
+        - "`(created_at, customer_id)`"
+        - "Two separate single-column indexes"
+        - "`(customer_id, created_at)`"
+        - "An index on every column of the table"
+      correctIndex: 2
+      explanation: "Put the equality column first. The matching rows then sit together, already sorted by time."
+  - id: "races"
+    title: "Two buyers, one place"
+    eyebrow: "02 · Transactions"
+    checkpoint:
+      prompt: "Under Repeatable Read, two transactions each count 9 sign-ups for a 10-place class, then each insert one. What happens?"
+      options:
+        - "Both commit, and the class has 11"
+        - "The second one blocks until the first commits"
+        - "The second fails with a serialization error"
+        - "Postgres merges the two inserts"
+      correctIndex: 0
+      explanation: "They insert different rows, so there is no conflict to detect. Lock a shared row first, or use Serializable and retry."
+  - id: "grow"
+    title: "Growing past one server"
+    eyebrow: "03 · Scaling"
+  - id: "choose"
+    title: "When to pick it"
+    eyebrow: "04 · Interview"
+levelExpectations:
+  mid:
+    - "Models entities with primary and foreign keys and indexes the main queries."
+    - "Uses a transaction where several writes must succeed together."
+  senior:
+    - "Names the race in a read-then-write and picks a fix."
+    - "Knows what an asynchronous replica can get wrong and routes reads accordingly."
+  staff:
+    - "Chooses a shard key and says which joins and transactions it gives up."
+    - "Plans failover with a stated data loss budget."
+    - "Recognizes when a different store earns its operating cost."
+---
+
+<Section id="find" title="Finding rows" eyebrow="01 · Indexes">
+
+Without an index, Postgres reads the whole table. A **B-tree**, the default type, finds a value in a few page reads and also serves ranges and sorting. Grow the table and compare.
+
+<Concept3D scene="btree" set={{ rows: 6 }} title="Index lookup against full scan" />
+
+<TradeoffTable
+  headers={["Index", "Good for"]}
+  rows={[
+    ["B-tree", "Equality, ranges, `ORDER BY`"],
+    ["GIN", "Full-text search, JSONB, arrays"],
+    ["GiST (with PostGIS)", "Nearby places and overlapping shapes"],
+    ["BRIN", "Huge tables stored in time order"]
+  ]}
+/>
+
+Each index slows writes and takes space, so add them for real queries. A primary key or unique constraint creates one; a foreign key column does not. Check plans with `EXPLAIN ANALYZE`.
+
+</Section>
+
+<Section id="races" title="Two buyers, one place" eyebrow="02 · Transactions">
+
+A **transaction** makes several writes all happen or none. It does not by itself stop two transactions from acting on the same stale read. The default level, **Read Committed**, gives each statement a fresh snapshot.
+
+<SequencePlayer
+  title="A class with one place left"
+  actors={[
+    { id: "a", label: "Ana's request" },
+    { id: "db", label: "Postgres" },
+    { id: "b", label: "Ben's request" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "BEGIN, count sign-ups", note: "Nine of ten places are taken.", state: { rows: 9 } },
+    { from: "b", to: "db", text: "BEGIN, count sign-ups", note: "Ben also sees nine. Nothing has been written yet.", state: { rows: 9 } },
+    { from: "a", to: "db", text: "INSERT and COMMIT", state: { rows: 10 } },
+    { from: "b", to: "db", text: "INSERT and COMMIT", tone: "bad", note: "Ben trusted a count that is now wrong. The class is oversold.", state: { rows: 11 } }
+  ]}
+/>
+
+<Approaches
+  title="Three ways to close the gap"
+  items={[
+    { name: "Just use a transaction", verdict: "breaks", how: "Count, then insert, inside `BEGIN` and `COMMIT` at the default level.", bad: ["Both requests pass the check"] },
+    { name: "Lock the class row", verdict: "works", how: "First run `SELECT ... FROM classes WHERE id = 7 FOR UPDATE`. Others wait on that row, then count again and see the truth.", good: ["Easy to reason about"], bad: ["Every sign-up for one class queues"] },
+    { name: "Conditional update", verdict: "scales", how: "Keep `seats_left` on the class. Run `UPDATE ... SET seats_left = seats_left - 1 WHERE id = 7 AND seats_left > 0`, and insert only if one row changed, in the same transaction.", good: ["Check and write are one statement", "Short lock time"], bad: ["The counter must be kept right on cancellations"], pick: "A simple limit that fits in one row." }
+  ]}
+/>
+
+For rules spanning many rows, the **Serializable** level detects dangerous interleavings and aborts one transaction. Your code must then retry it. Postgres keeps old row versions (**MVCC**) so readers do not block writers; `VACUUM` cleans them up.
+
+</Section>
+
+<Section id="grow" title="Growing past one server" eyebrow="03 · Scaling">
+
+Every commit is first recorded in the **write-ahead log** (WAL). Replicas replay that log. Grow in this order, and stop as soon as the load fits.
+
+<ArchFlow
+  title="Scaling a Postgres system"
+  stages={["One primary", "Read replicas", "Sharded"]}
+  nodes={[
+    { id: "app", kind: "service", label: "App servers", at: [0, 1], copies: 3 },
+    { id: "pool", kind: "gateway", label: "Connection pool", sub: "e.g. PgBouncer", at: [1.4, 1], why: "Each Postgres connection is a process. A pool shares a few among many clients." },
+    { id: "p", kind: "db", label: "Primary", sub: "all writes", at: [3, 1], why: "One primary means one order of writes and simple transactions." },
+    { id: "r", kind: "db", label: "Read replica", at: [4.6, 0], since: 1, copies: 2, why: "Takes read traffic and can be promoted. By default it lags a little." },
+    { id: "p2", kind: "db", label: "Primary, shard 2", sub: "other users", at: [3, 2.2], since: 2, why: "Each shard holds some users. Queries across shards become your problem, or an extension's." }
+  ]}
+  edges={[
+    { from: "app", to: "pool" },
+    { from: "pool", to: "p" },
+    { from: "pool", to: "r", label: "reads", since: 1 },
+    { from: "p", to: "r", label: "WAL", since: 1 },
+    { from: "pool", to: "p2", label: "by user id", since: 2 }
+  ]}
+  flows={[
+    { id: "write", label: "Save an order", steps: [
+      { from: "app", to: "pool", packet: "INSERT order", say: "The app borrows a connection." },
+      { from: "pool", to: "p", packet: "user 42", say: "User 42 lives on shard 1. The commit returns once the WAL is on disk." },
+      { from: "p", to: "r", packet: "WAL", tone: "async", say: "Replicas receive the change after the commit, unless you ask for synchronous replication." }
+    ] },
+    { id: "stale", label: "Read your own write", stage: 1, steps: [
+      { from: "app", to: "pool", packet: "save profile", say: "The user edits their name." },
+      { from: "pool", to: "p", packet: "UPDATE", say: "Committed on the primary." },
+      { from: "pool", to: "r", packet: "SELECT", tone: "fail", say: "The next page load hits a lagging replica and shows the old name. Send a user's reads to the primary just after they write." }
+    ] },
+    { id: "fail", label: "Primary dies", steps: [
+      { from: "app", to: "pool", packet: "INSERT", say: "A write is on its way." },
+      { from: "pool", to: "p", packet: "INSERT", down: ["p"], tone: "fail", say: "The primary is gone. Writes to this shard fail." },
+      { from: "pool", to: "r", packet: "promote", down: ["p"], say: "A failover tool promotes a replica. With async replication, the last commits may be missing." }
+    ] }
+  ]}
+/>
+
+Before sharding, try a bigger machine, better indexes, a cache, batched inserts, and **partitioning**, which splits one large table into pieces on the same server. As a rough guide, one well-tuned primary handles thousands of simple writes per second.
+
+</Section>
+
+<Section id="choose" title="When to pick it" eyebrow="04 · Interview">
+
+<FlipCards
+  cards={[
+    { front: "Why start with Postgres?", back: "Related data, transactions, flexible queries, JSONB and built-in text search in one system you can reason about." },
+    { front: "What pushes you away?", back: "Sustained writes beyond one primary with no clean shard key, or a need to accept writes in several regions at once." },
+    { front: "Does synchronous replication remove data loss?", back: "An acknowledged commit then exists on a standby, at the cost of latency. If the required standby is unreachable, commits wait." },
+    { front: "Is `NoSQL scales better` a good argument?", back: "Not alone. Name the write rate, the access pattern and the shard key, then compare." }
+  ]}
+/>
+
+</Section>

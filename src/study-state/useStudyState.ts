@@ -5,9 +5,12 @@ import type { MasteryLevel } from '@/content/types';
 import type { ToastState } from '@/components/editorial/ToastBanner';
 import {
   EMPTY_STUDY_SNAPSHOT,
+  MAX_PRACTICE_SESSIONS,
   trimSubmissions,
+  type BehavioralStoryRecord,
   type CodeSubmissionRecord,
   type ModuleProgressRecord,
+  type PracticeSessionRecord,
   type SectionNoteRecord,
   type StudySnapshot,
   type UserPreferencesRecord,
@@ -15,6 +18,9 @@ import {
 import { computeReviewTransition } from './spacedRepetition';
 
 type PreferenceInput = Partial<Omit<UserPreferencesRecord, 'id' | 'updatedAt'>>;
+
+export type StoryInput = Omit<BehavioralStoryRecord, 'id' | 'updatedAt'> & { id?: string };
+export type PracticeInput = Omit<PracticeSessionRecord, 'id' | 'updatedAt'>;
 
 export interface UseStudyStateReturn {
   snapshot: StudySnapshot;
@@ -44,6 +50,10 @@ export interface UseStudyStateReturn {
     passedCount: number,
     totalCount: number
   ) => Promise<void>;
+  /** Resolves to the saved story, or null when saving failed (an error toast is shown). */
+  saveStory: (input: StoryInput) => Promise<BehavioralStoryRecord | null>;
+  deleteStory: (id: string) => Promise<void>;
+  savePractice: (input: PracticeInput) => Promise<PracticeSessionRecord | null>;
   updatePreferences: (input: PreferenceInput) => Promise<void>;
 }
 
@@ -324,6 +334,64 @@ export function useStudyState(initialSnapshot?: StudySnapshot): UseStudyStateRet
     [fail]
   );
 
+  // Stories and sessions are saved explicitly by a button, so they wait for the
+  // server instead of updating optimistically: the form keeps the text if it fails.
+  const saveStory = useCallback(
+    async (input: StoryInput) => {
+      try {
+        const saved = await postJson<BehavioralStoryRecord>(
+          '/api/study/stories',
+          'POST',
+          input,
+          'Failed to save story'
+        );
+        setSnapshot((prev) => ({
+          ...prev,
+          stories: [saved, ...prev.stories.filter((s) => s.id !== saved.id)],
+        }));
+        return saved;
+      } catch (err) {
+        fail(err, 'Failed to save story');
+        return null;
+      }
+    },
+    [fail]
+  );
+
+  const deleteStory = useCallback(
+    async (id: string) => {
+      try {
+        await postJson<{ ok: true }>('/api/study/stories', 'DELETE', { id }, 'Failed to delete story');
+        setSnapshot((prev) => ({ ...prev, stories: prev.stories.filter((s) => s.id !== id) }));
+      } catch (err) {
+        fail(err, 'Failed to delete story');
+      }
+    },
+    [fail]
+  );
+
+  const savePractice = useCallback(
+    async (input: PracticeInput) => {
+      try {
+        const saved = await postJson<PracticeSessionRecord>(
+          '/api/study/practice',
+          'POST',
+          input,
+          'Failed to save practice session'
+        );
+        setSnapshot((prev) => ({
+          ...prev,
+          practice: [saved, ...prev.practice].slice(0, MAX_PRACTICE_SESSIONS),
+        }));
+        return saved;
+      } catch (err) {
+        fail(err, 'Failed to save practice session');
+        return null;
+      }
+    },
+    [fail]
+  );
+
   const updatePreferences = useCallback(
     async (input: PreferenceInput) => {
       const keys = (Object.keys(input) as Array<keyof PreferenceInput>).filter(
@@ -379,6 +447,9 @@ export function useStudyState(initialSnapshot?: StudySnapshot): UseStudyStateRet
       saveNote,
       deleteNote,
       saveSubmission,
+      saveStory,
+      deleteStory,
+      savePractice,
       updatePreferences,
     }),
     [
@@ -393,6 +464,9 @@ export function useStudyState(initialSnapshot?: StudySnapshot): UseStudyStateRet
       saveNote,
       deleteNote,
       saveSubmission,
+      saveStory,
+      deleteStory,
+      savePractice,
       updatePreferences,
     ]
   );

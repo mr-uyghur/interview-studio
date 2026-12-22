@@ -1,0 +1,195 @@
+---
+id: "system-design/problem-breakdowns/distributed-rate-limiter"
+subtitle: "Refuse excess requests across many gateways, without slowing the good ones or miscounting under load."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Request rates, per-shard throughput and memory per key are illustrative assumptions."
+sections:
+  - id: "contract"
+    title: "What a limit promises"
+    eyebrow: "01 · Scope"
+  - id: "algorithm"
+    title: "Pick a way to count"
+    eyebrow: "02 · Algorithms"
+    checkpoint:
+      prompt: "The limit is 100 per minute with a fixed window. A client sends 100 requests at 12:00:59 and 100 at 12:01:00. What happens?"
+      options:
+        - "All 200 pass, because each falls in a different window"
+        - "The second 100 are rejected"
+        - "Half of each batch passes"
+        - "The counter overflows"
+      correctIndex: 0
+      explanation: "The counter resets at the minute boundary, so twice the limit passes within about a second."
+  - id: "shared"
+    title: "Many gateways, one count"
+    eyebrow: "03 · Architecture"
+    checkpoint:
+      prompt: "Two gateways read a bucket holding 1 token at the same moment, then each writes 0. What went wrong?"
+      options:
+        - "The token refilled too slowly"
+        - "Reading and writing were separate steps, so both spent the same token"
+        - "The key should have expired first"
+        - "Nothing, since both wrote the same value"
+      correctIndex: 1
+      explanation: "Check and update must happen as one indivisible step, for example a script that runs inside Redis."
+  - id: "trouble"
+    title: "Hot keys, outages and rule changes"
+    eyebrow: "04 · Operations"
+levelExpectations:
+  mid:
+    - "Picks an identifier and an algorithm, and returns 429 with a wait time."
+    - "Keeps counts in a shared store, not in each server."
+  senior:
+    - "Makes the update atomic, sizes the shards and compares algorithms on burst behaviour."
+    - "Chooses what happens when the store is down, per endpoint."
+  staff:
+    - "Trades accuracy for latency with local quotas and bounds the overshoot."
+    - "Rolls out rule changes safely, including a mode that only logs."
+---
+
+<Section id="contract" title="What a limit promises" eyebrow="01 · Scope">
+
+Every request is checked against rules such as "100 per minute per API key" or "5 logins per minute per IP address". Over the limit, the caller gets `429 Too Many Requests`.
+
+<KeyIdeas
+  items={[
+    { icon: "users", title: "Know who is calling", text: "Prefer user ID or API key. An IP address is shared by whole offices and easy to change." },
+    { icon: "zap", title: "Cost almost nothing", text: "The check sits in front of every request, so allow only a few milliseconds." },
+    { icon: "shield", title: "Slightly wrong is fine", text: "Letting 102 through instead of 100 rarely matters. Taking the site down does." }
+  ]}
+/>
+
+Tell the caller how to behave: `Retry-After` in seconds, plus the common `X-RateLimit-Limit`, `-Remaining` and `-Reset` headers.
+
+</Section>
+
+<Section id="algorithm" title="Pick a way to count" eyebrow="02 · Algorithms">
+
+Send bursts in the scene below and switch between the methods.
+
+<Concept3D scene="limiter" set={{ algo: "bucket" }} title="Same traffic, different verdicts" />
+
+<TradeoffTable
+  headers={["Method", "State per key", "Weakness"]}
+  rows={[
+    ["Fixed window", "One counter", "Up to double the limit across a boundary"],
+    ["Sliding log", "A timestamp per request", "Exact, but memory grows with the limit"],
+    ["Sliding counter", "Two counters", "An estimate, assumes even traffic"],
+    ["Token bucket", "Tokens and last refill time", "Two numbers to tune: size and refill rate"]
+  ]}
+/>
+
+The token bucket is a good default. Its size is the burst you tolerate; its refill rate is the long-run limit. Nothing runs on a timer: refill is computed when a request arrives.
+
+<CodeTabs
+  title="Refill, then spend"
+  python={`tokens = min(capacity, tokens + (now - last) * rate)
+last = now
+allowed = tokens >= 1
+if allowed:
+    tokens -= 1`}
+  typescript={`tokens = Math.min(capacity, tokens + (now - last) * rate);
+last = now;
+const allowed = tokens >= 1;
+if (allowed) tokens -= 1;`}
+/>
+
+</Section>
+
+<Section id="shared" title="Many gateways, one count" eyebrow="03 · Architecture">
+
+With ten gateways each counting alone, a client gets up to ten times the limit. They need shared state.
+
+<ArchFlow
+  title="Distributed rate limiter"
+  stages={["One process", "Shared count", "Sharded"]}
+  nodes={[
+    { id: "client", kind: "client", label: "Client", at: [0, 1] },
+    { id: "gw", kind: "gateway", label: "Gateway", sub: "checks first", at: [1.4, 1], copies: 3, why: "Rejecting here spares everything behind it." },
+    { id: "app", kind: "service", label: "API service", at: [2.8, 1] },
+    { id: "redis", kind: "cache", label: "Redis", sub: "all buckets", at: [2.8, 2.2], since: 1, until: 1, why: "In memory, with expiry and scripts that run without interruption." },
+    { id: "r1", kind: "cache", label: "Redis shard 1", sub: "+ replica", at: [2.8, 2.2], since: 2, why: "Holds the buckets whose keys hash here." },
+    { id: "r2", kind: "cache", label: "Redis shard 2", sub: "+ replica", at: [1.4, 2.8], since: 2, why: "Each added shard adds throughput, because keys are independent." },
+    { id: "rules", kind: "db", label: "Rules store", sub: "limits per route", at: [1.4, 0], since: 1, why: "Gateways cache rules in memory and are told when they change." }
+  ]}
+  edges={[
+    { from: "client", to: "gw" },
+    { from: "gw", to: "app" },
+    { from: "gw", to: "redis", since: 1, until: 1 },
+    { from: "gw", to: "r1", since: 2 },
+    { from: "gw", to: "r2", since: 2 },
+    { from: "rules", to: "gw", label: "push", since: 1 }
+  ]}
+  flows={[
+    { id: "ok", label: "Allowed request", steps: [
+      { from: "client", to: "gw", packet: "GET /search", say: "The gateway finds the matching rule in its local copy." },
+      { from: "gw", to: "r1", packet: "take 1: key 42", say: "The key's hash chooses the shard. One script refills and spends." },
+      { from: "r1", to: "gw", packet: "yes, 37 left", say: "One round trip inside the data centre." },
+      { from: "gw", to: "app", say: "The request continues." }
+    ] },
+    { id: "no", label: "Over the limit", steps: [
+      { from: "client", to: "gw", packet: "GET /search", say: "A runaway script sends request after request." },
+      { from: "gw", to: "r1", packet: "take 1: key 42", say: "The bucket is empty." },
+      { from: "r1", to: "gw", packet: "no, wait 3 s", tone: "slow", say: "The script reports when a token will exist." },
+      { from: "gw", to: "client", packet: "429", tone: "fail", say: "The API service never sees the request." }
+    ] },
+    { id: "down", label: "A shard dies", steps: [
+      { from: "client", to: "gw", packet: "GET /search", say: "A request whose bucket lives on shard 1." },
+      { from: "gw", to: "r1", packet: "take 1", tone: "fail", down: ["r1"], say: "The call times out after a few milliseconds." },
+      { from: "gw", to: "app", packet: "fail open", tone: "slow", down: ["r1"], say: "For search, let it through under a rough local limit until the replica takes over." }
+    ] }
+  ]}
+/>
+
+<SequencePlayer
+  title="Why the step must be atomic"
+  actors={[
+    { id: "a", label: "Gateway A" },
+    { id: "r", label: "Redis" },
+    { id: "b", label: "Gateway B" }
+  ]}
+  steps={[
+    { from: "a", to: "r", text: "read tokens", state: { tokens: 1, admitted: 0 } },
+    { from: "b", to: "r", text: "read tokens", state: { tokens: 1, admitted: 0 } },
+    { from: "a", to: "r", text: "write 0, allow", state: { tokens: 0, admitted: 1 } },
+    { from: "b", to: "r", text: "write 0, allow", tone: "bad", note: "Two requests passed on one token.", state: { tokens: 0, admitted: 2 } },
+    { from: "a", to: "r", text: "replay it as one script", tone: "done", note: "Redis runs a Lua script to completion before other commands, so only one request gets the token. Use its clock too.", state: { tokens: 0, admitted: 1 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="trouble" title="Hot keys, outages and rule changes" eyebrow="04 · Operations">
+
+<Estimator
+  title="How many shards?"
+  inputs={[
+    { id: "rps", label: "Checks per second at peak", min: 10000, max: 5000000, value: 1000000, log: true },
+    { id: "cap", label: "Script calls per shard per second", min: 20000, max: 200000, value: 100000, step: 10000 },
+    { id: "keys", label: "Active keys", min: 100000, max: 1000000000, value: 100000000, log: true }
+  ]}
+  outputs={[
+    { id: "s", label: "Shards with 2× headroom", formula: "ceil(2 * rps / cap)" },
+    { label: "Memory at 100 bytes per key", formula: "keys * 100", unit: "bytes", note: "Let idle keys expire once their bucket would be full again." }
+  ]}
+/>
+
+<Approaches
+  title="One key too busy for its shard"
+  items={[
+    { name: "Block earlier", verdict: "works", how: "For plain abuse, have the gateway remember the refusal until the retry time, or block at the network edge.", good: ["Rejected traffic never reaches Redis"], bad: ["Does nothing for a legitimate heavy client"] },
+    { name: "Lease tokens in batches", verdict: "scales", how: "A gateway takes 50 tokens at once and spends them locally.", good: ["Far fewer calls"], bad: ["Unused leases are wasted, so clients can be refused early"], pick: "High-volume keys with generous limits. Keep leases small." },
+    { name: "Split the limit", verdict: "works", how: "Give each of several sub-keys a share of the limit.", good: ["Spreads the load"], bad: ["One sub-key can run out while others have room"] }
+  ]}
+/>
+
+- **Fail open or closed?** Open keeps the product up. Closed suits logins, payments and costly calls, where a flood is worse than errors.
+- **Rule changes.** Push new versions to gateways, keep the last good copy, and try a new limit in log-only mode first.
+- **Many regions.** A count per region is fast but lets a client get one limit in each. Divide the limit if that matters.
+
+</Section>

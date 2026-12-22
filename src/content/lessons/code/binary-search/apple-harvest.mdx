@@ -1,0 +1,107 @@
+---
+id: "code/binary-search/apple-harvest"
+subtitle: "Find the slowest picking speed that still clears the orchard in time, by searching over speeds."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/binary-search/apple-harvest"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "orchard"
+    title: "The orchard"
+    eyebrow: "01 · Understand"
+  - id: "speeds"
+    title: "Search the speeds"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Speed 7 finishes in time. What can you conclude?"
+      options:
+        - "7 is the answer"
+        - "Every speed below 7 also finishes in time"
+        - "The answer is 7 or something slower"
+        - "Speed 6 must fail"
+      correctIndex: 2
+      explanation: "Passing shows the slowest passing speed is at most 7. Faster speeds are now useless, and slower ones are still unknown."
+  - id: "slips"
+    title: "Slips to avoid"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Trees hold 3 and 5 apples, speed is 4. How many hours?"
+      options:
+        - "2"
+        - "3"
+        - "4"
+        - "8"
+      correctIndex: 1
+      explanation: "The first tree takes 1 hour and the second takes 2. Adding the apples first and dividing gives 2, which is wrong."
+levelExpectations:
+  mid:
+    - "Sees that speed is the thing to search and writes a correct hours function."
+    - "States O(n log m), with m the largest tree."
+  senior:
+    - "Justifies both bounds and the monotonic check before coding."
+    - "Avoids floating point for the rounding up."
+  staff:
+    - "Recognises the family (speed, capacity, days) and tightens bounds where it is worth it."
+---
+
+<Section id="orchard" title="The orchard" eyebrow="01 · Understand">
+
+`apples[i]` is the number of apples on tree `i`. You pick at a fixed speed of `k` apples per hour, **one tree per hour**. If a tree runs out early, the rest of that hour is wasted.
+
+Given `h` hours, at least one per tree, return the smallest `k` that clears every tree.
+
+With trees `[9, 4, 14, 7]` and 7 hours:
+
+<TradeoffTable
+  headers={["Speed", "Hours per tree", "Total", "In time?"]}
+  rows={[
+    ["5", "2, 1, 3, 2", "8", "No"],
+    ["6", "2, 1, 3, 2", "8", "No"],
+    ["7", "2, 1, 2, 1", "6", "Yes"]
+  ]}
+/>
+
+</Section>
+
+<Section id="speeds" title="Search the speeds" eyebrow="02 · Idea">
+
+There is no sorted array here. But the **speeds** are in order, and picking faster never takes more hours. So the speeds read: too slow, too slow, too slow, then fine forever.
+
+You want the first "fine". That is binary search, with three parts to choose:
+
+<KeyIdeas
+  items={[
+    { icon: "target", title: "Range", text: "Lowest speed 1. Highest is the largest tree: every tree then takes exactly one hour." },
+    { icon: "check", title: "Test", text: "Add `ceil(count / k)` over all trees and compare with `h`. One pass, `O(n)`." },
+    { icon: "search", title: "Move", text: "Too many hours: `left = mid + 1`. In time: `right = mid`." }
+  ]}
+/>
+
+A tree of a billion apples needs about 30 tests, not a billion.
+
+</Section>
+
+<Section id="slips" title="Slips to avoid" eyebrow="03 · Interview">
+
+- **Rounding.** Use `(count + k - 1) // k`. It rounds up using integers only.
+- **Lower bound.** Start at 1. A speed of 0 divides by zero.
+- **Time limit below the tree count.** Then no speed works. Confirm that the input rules this out.
+
+<FollowUps
+  items={[
+    {
+      question: "Can you raise the lower bound?",
+      signal: "Yes. No speed below ceil(total apples / h) can work, even with no wasted time. It saves a few tests and does not change the complexity."
+    },
+    {
+      question: "What if you could move to the next tree mid-hour?",
+      signal: "Waste disappears, so the answer is simply ceil(total / h). No search is needed.",
+      redFlag: "Keeps the binary search without noticing."
+    }
+  ]}
+/>
+
+</Section>

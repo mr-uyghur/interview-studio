@@ -1,0 +1,99 @@
+---
+id: "code/dynamic-programming/maximal-square"
+subtitle: "Find the biggest all-ones square by letting each cell ask its three earlier neighbours."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/maximal-square"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "floor"
+    title: "Room for a square rug"
+    eyebrow: "01 · Problem"
+  - id: "corner"
+    title: "Name the corner"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A cell holds a 1. Above it is 4, left of it is 2, diagonal is 3. What goes in the cell?"
+      options: ["5", "3", "4", "10"]
+      correctIndex: 1
+      explanation: "One more than the smallest neighbour: 1 + 2 = 3. The left side only reaches far enough for that."
+  - id: "traps"
+    title: "Traps and cousins"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "In the one-row version, why is a separate `diagonal` variable needed?"
+      options:
+        - "To remember the best side so far"
+        - "To handle the first row and column"
+        - "The up-left value was overwritten"
+        - "To avoid squaring the side twice"
+      correctIndex: 2
+      explanation: "Writing the cell on the left replaced last row's value there with this row's. You have to save it before it is lost."
+levelExpectations:
+  mid:
+    - "Writes the two-dimensional table and returns area, not side."
+  senior:
+    - "Explains why the minimum of three neighbours is both enough and necessary."
+    - "Reduces the space to one row."
+  staff:
+    - "Contrasts it with the largest rectangle, which needs histograms and a stack."
+---
+
+<Section id="floor" title="Room for a square rug" eyebrow="01 · Problem">
+
+A floor is a grid of tiles: `1` is usable, `0` is damaged. Find the **largest square** made only of usable tiles and return its **area**.
+
+Testing every square cell by cell repeats the same checks again and again.
+
+</Section>
+
+<Section id="corner" title="Name the corner" eyebrow="02 · Idea">
+
+Let each cell hold the side of the largest good square whose **bottom-right corner** is that cell. Every square has exactly one such corner, so nothing is missed.
+
+A side of `k` at a good tile needs a side of `k−1` above it, to its left and diagonally up-left. Those three squares plus this tile cover the whole `k × k` area. So:
+
+```text
+side[r][c] = 1 + min(up, left, diagonal)     (0 for a damaged tile)
+```
+
+<StepPlayer
+  title="Why the smallest neighbour wins"
+  frames={[
+    {
+      title: "Three good neighbours, one short",
+      note: "Tiles show 1 or 0. Up and left each end a side 2 square. The diagonal one ends only side 1, because the top-left tile is damaged.",
+      panels: [{ kind: "grid", cells: [[0, 1, 1], [1, 1, 1], [1, 1, "?"]], tones: { "0,0": "bad", "2,2": "active", "1,2": "compare", "2,1": "compare", "1,1": "compare" } }]
+    },
+    {
+      title: "A 3 × 3 would include the damaged tile",
+      note: "The top-left tile falls inside any 3 × 3 ending here, so side 3 is impossible.",
+      panels: [{ kind: "grid", cells: [[0, 1, 1], [1, 1, 1], [1, 1, "?"]], tones: { "0,0": "bad", "0,1": "compare", "0,2": "compare", "1,0": "compare", "1,1": "compare", "1,2": "compare", "2,0": "compare", "2,1": "compare", "2,2": "active" } }]
+    },
+    {
+      title: "Side 2 fits: 1 + min(2, 2, 1)",
+      note: "The weakest neighbour decides how far the square can grow.",
+      panels: [{ kind: "grid", cells: [[0, 1, 1], [1, 1, 1], [1, 1, 2]], tones: { "0,0": "bad", "1,1": "done", "1,2": "done", "2,1": "done", "2,2": "done" } }]
+    }
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Traps and cousins" eyebrow="03 · Interview">
+
+- **Return the area.** The table stores sides.
+- **Ask about the cell type.** Some versions give the strings `"0"` and `"1"`, and comparing them to the number 1 silently finds nothing.
+- **Only the previous row matters,** so one array of width `n` plus the saved diagonal is enough.
+
+<Callout tone="insight" title="Same table, other question">
+
+To count **all** all-ones squares, add up every cell. A cell with 3 is the corner of three squares: sides 1, 2 and 3.
+
+</Callout>
+
+</Section>

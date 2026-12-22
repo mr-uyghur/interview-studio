@@ -1,0 +1,123 @@
+---
+id: "code/graphs/shortest-path-algorithms"
+subtitle: "Four algorithms, one question to pick between them: what can an edge cost, and from where do you need answers?"
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its treatment of the four algorithms was not compared"
+sections:
+  - id: "cost"
+    title: "What does a step cost?"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Every move in a puzzle costs exactly 3. Which tool is enough?"
+      options:
+        - "Dijkstra"
+        - "Breadth-first search"
+        - "Bellman-Ford"
+        - "Floyd-Warshall"
+      correctIndex: 1
+      explanation: "Equal costs mean the fewest moves is also the cheapest route. Multiply the move count by 3."
+  - id: "greedy"
+    title: "Dijkstra: trust the smallest"
+    eyebrow: "02 · Non-negative costs"
+  - id: "negative"
+    title: "When trust fails"
+    eyebrow: "03 · Negative and all pairs"
+    checkpoint:
+      prompt: "In Bellman-Ford, a distance still improves on pass number V. What does it mean?"
+      options:
+        - "More passes are needed to converge"
+        - "A negative cycle is reachable from the source"
+        - "The edges were processed in a bad order"
+        - "The graph is disconnected"
+      correctIndex: 1
+      explanation: "A shortest route without repeats has at most V − 1 edges. Improving beyond that means going round a loop that lowers the cost."
+  - id: "pick"
+    title: "Picking under pressure"
+    eyebrow: "04 · Interview"
+levelExpectations:
+  mid:
+    - "Chooses BFS for equal costs and Dijkstra for non-negative weights."
+    - "Writes Dijkstra with a heap and skips stale entries."
+  senior:
+    - "Explains why negative edges break Dijkstra, with a three-node example."
+    - "Knows what Bellman-Ford and Floyd-Warshall buy and what they cost."
+  staff:
+    - "Spots that the state must include more than the node, such as fuel or stops left."
+---
+
+<Section id="cost" title="What does a step cost?" eyebrow="01 · Understand">
+
+A shortest path is the route with the smallest **total** cost. All four algorithms repeat one move, called **relaxing** an edge: if reaching `u` and then crossing to `v` beats the best known cost of `v`, record it. They differ only in the order they try edges.
+
+<DecisionPath
+  start="pairs"
+  nodes={{
+    pairs: { ask: "Do you need distances between every pair?", options: [{ label: "Yes", to: "dense" }, { label: "No, from one start", to: "weights" }] },
+    dense: { ask: "How big is the graph?", options: [{ label: "A few hundred nodes", to: "floyd" }, { label: "Large and sparse", to: "weights" }] },
+    weights: { ask: "What can an edge cost?", options: [{ label: "All the same", to: "bfs" }, { label: "Only 0 or 1", to: "zeroone" }, { label: "Any value from 0 up", to: "dij" }, { label: "Some are negative", to: "bf" }] },
+    bfs: { answer: "Breadth-first search", why: "The queue hands out nodes in distance order for free. O(V + E)." },
+    zeroone: { answer: "Deque BFS", why: "Push 0-cost moves to the front and 1-cost moves to the back. O(V + E)." },
+    dij: { answer: "Dijkstra", why: "A min-heap picks the closest unfinished node. Run it once per source if you need several." },
+    bf: { answer: "Bellman-Ford", why: "Relax every edge V − 1 times. It also detects negative cycles." },
+    floyd: { answer: "Floyd-Warshall", why: "Three nested loops, O(V³) time and O(V²) space, with very little to get wrong." }
+  }}
+/>
+
+</Section>
+
+<Section id="greedy" title="Dijkstra: trust the smallest" eyebrow="02 · Non-negative costs">
+
+Keep a candidate distance for each node. Repeatedly take the smallest one and call it **final**. Any other route to it must go through a candidate that is already at least as large, and more non-negative edges cannot bring the total down.
+
+<StepPlayer
+  title="Why counting hops is not enough"
+  frames={[{"title": "Fewest hops is not cheapest", "note": "BFS finds D in one hop and calls it done. The cost of that hop is 9.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 0.5, "y": 0}, {"id": "C", "x": 0.5, "y": 1}, {"id": "D", "x": 1, "y": 0.5, "tone": "bad", "badge": "9"}], "edges": [{"from": "A", "to": "D", "label": "9", "directed": true, "tone": "active"}, {"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "B", "to": "D", "label": "3", "directed": true}, {"from": "A", "to": "C", "label": "1", "directed": true}, {"from": "C", "to": "D", "label": "7", "directed": true}]}]}, {"title": "Settle the cheapest candidate: C at 1", "note": "Candidates are C 1, B 2 and D 9. No route to C can beat 1, so C is final.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 0.5, "y": 0, "tone": "compare", "badge": "2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "active", "badge": "1"}, {"id": "D", "x": 1, "y": 0.5, "tone": "compare", "badge": "9"}], "edges": [{"from": "A", "to": "D", "label": "9", "directed": true}, {"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "B", "to": "D", "label": "3", "directed": true}, {"from": "A", "to": "C", "label": "1", "directed": true, "tone": "active"}, {"from": "C", "to": "D", "label": "7", "directed": true}]}]}, {"title": "Through C, D drops to 8", "note": "1 + 7 = 8 beats 9. D is still only a candidate.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 0.5, "y": 0, "tone": "compare", "badge": "2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "done", "badge": "1"}, {"id": "D", "x": 1, "y": 0.5, "tone": "compare", "badge": "8"}], "edges": [{"from": "A", "to": "D", "label": "9", "directed": true}, {"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "B", "to": "D", "label": "3", "directed": true}, {"from": "A", "to": "C", "label": "1", "directed": true}, {"from": "C", "to": "D", "label": "7", "directed": true, "tone": "active"}]}]}, {"title": "B is next: D drops to 5", "note": "2 + 3 = 5. Then D is the smallest candidate left, so 5 is the answer.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 0.5, "y": 0, "tone": "done", "badge": "2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "done", "badge": "1"}, {"id": "D", "x": 1, "y": 0.5, "tone": "done", "badge": "5"}], "edges": [{"from": "A", "to": "D", "label": "9", "directed": true}, {"from": "A", "to": "B", "label": "2", "directed": true, "tone": "active"}, {"from": "B", "to": "D", "label": "3", "directed": true, "tone": "active"}, {"from": "A", "to": "C", "label": "1", "directed": true}, {"from": "C", "to": "D", "label": "7", "directed": true}]}]}]}
+/>
+
+Watch it on a full problem, with the heap visible:
+
+<AlgoTrace spec="code/graphs/network-delay-time" title="Signal delay across five stations" />
+
+</Section>
+
+<Section id="negative" title="When trust fails" eyebrow="03 · Negative and all pairs">
+
+One negative edge can undo a decision already made.
+
+<StepPlayer title="A three-node counterexample" frames={[{"title": "Dijkstra settles B at 2", "note": "It is the smallest candidate, so the method declares it final.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "done", "badge": "2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "compare", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true, "tone": "active"}, {"from": "A", "to": "C", "label": "4", "directed": true}, {"from": "C", "to": "B", "label": "-3", "directed": true}]}]}, {"title": "Then C reveals a cheaper way", "note": "4 + (−3) = 1. The promise made about B was false, and anything built on it is wrong too.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "bad", "badge": "1 < 2"}, {"id": "C", "x": 0.5, "y": 1, "tone": "active", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "A", "to": "C", "label": "4", "directed": true}, {"from": "C", "to": "B", "label": "-3", "directed": true, "tone": "active"}]}]}, {"title": "Bellman-Ford never promises early", "note": "It relaxes every edge V − 1 times, here twice, and ends with B = 1.", "panels": [{"kind": "graph", "label": "Graph", "nodes": [{"id": "A", "x": 0, "y": 0.5, "tone": "done", "badge": "0"}, {"id": "B", "x": 1, "y": 0.15, "tone": "done", "badge": "1"}, {"id": "C", "x": 0.5, "y": 1, "tone": "done", "badge": "4"}], "edges": [{"from": "A", "to": "B", "label": "2", "directed": true}, {"from": "A", "to": "C", "label": "4", "directed": true, "tone": "active"}, {"from": "C", "to": "B", "label": "-3", "directed": true, "tone": "active"}]}]}]} />
+
+**Bellman-Ford** makes no early decisions. After pass `i`, every route of up to `i` edges has been accounted for, so `V − 1` passes are enough. Stop early if a pass changes nothing.
+
+**Floyd-Warshall** answers all pairs at once by allowing one more waypoint per round. A negative number on the diagonal afterwards means a node sits on a negative cycle.
+
+Adding a constant to every edge does **not** rescue Dijkstra: routes with more edges get penalised more, so the winner can change.
+
+</Section>
+
+<Section id="pick" title="Picking under pressure" eyebrow="04 · Interview">
+
+<TradeoffTable
+  headers={["Algorithm", "Answers", "Negative edges", "Time", "Practise on"]}
+  rows={[
+    ["BFS", "One source", "No", "O(V + E)", "Unweighted grids"],
+    ["Dijkstra", "One source", "No", "O((V + E) log V)", "Network Delay Time, Minimum Effort"],
+    ["Bellman-Ford", "One source", "Yes", "O(V × E)", "Flights with a stop limit"],
+    ["Floyd-Warshall", "All pairs", "Yes", "O(V³)", "Fewest reachable city"]
+  ]}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "The state may be bigger than the node", text: "If a limit such as stops or fuel changes what you can do next, search over (node, amount left)." },
+    { icon: "alert", title: "Skip stale heap entries", text: "Languages without decrease-key push duplicates. Ignore a popped entry that is worse than the recorded distance." },
+    { icon: "check", title: "Say the precondition aloud", text: "Naming non-negative weights before writing Dijkstra shows you know when it is wrong." }
+  ]}
+/>
+
+</Section>

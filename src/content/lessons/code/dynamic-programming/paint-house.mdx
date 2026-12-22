@@ -1,0 +1,96 @@
+---
+id: "code/dynamic-programming/paint-house"
+subtitle: "Three colours, no matching neighbours, lowest bill: keep one best total for each colour of the last house."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/paint-house"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page could be compared; the follow-ups here are our own."
+sections:
+  - id: "street"
+    title: "A street to paint"
+    eyebrow: "01 · Problem"
+  - id: "state"
+    title: "Remember the last colour"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is one single number, the cheapest total so far, not enough to keep?"
+      options:
+        - "It overflows on long streets"
+        - "The next house needs its last colour"
+        - "Costs can be negative"
+        - "Houses must be painted in random order"
+      correctIndex: 1
+      explanation: "The cheapest total may end in the very colour you want next. You need the best total for each possible last colour."
+  - id: "bends"
+    title: "Bend the rules"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The houses now stand in a circle, so the first and last also touch. What is a clean fix?"
+      options:
+        - "Run the same pass and drop the last house"
+        - "Add the first price to the answer twice"
+        - "Run it once per first-house colour"
+        - "Sort the houses by price first"
+      correctIndex: 2
+      explanation: "Fix the first colour, run the pass, and ignore endings in that colour. Three runs is still linear."
+levelExpectations:
+  mid:
+    - "Defines the state as house plus colour and codes the pass."
+  senior:
+    - "Explains why the last colour is the only history that matters."
+    - "Recovers the chosen colours, not only the price."
+  staff:
+    - "Generalises to k colours and removes the extra factor of k."
+---
+
+<Section id="street" title="A street to paint" eyebrow="01 · Problem">
+
+You paint `n` houses in a row. Each house has its own price for red, blue and green. **Neighbours may not share a colour.** Return the lowest total.
+
+<TryFirst question="Prices per house are [4,6,9], [2,9,8], [7,3,5], [5,8,2]. Take the cheapest legal colour each time. What do you pay?">
+
+Red 4, green 8, blue 3, green 2: **17**. The best plan is blue 6, red 2, blue 3, green 2 for **13**. Paying 2 more on the first house saves 6 on the second.
+
+</TryFirst>
+
+</Section>
+
+<Section id="state" title="Remember the last colour" eyebrow="02 · Idea">
+
+What can the past do to the next house? Only one thing: forbid a colour. So keep three totals, **the cheapest street so far ending in red, in blue, and in green**.
+
+To paint the next house red, add its red price to the smaller of the blue and green totals. Do the same for the other two.
+
+This is safe because two plans that end in the same colour have identical futures. The dearer one can be thrown away.
+
+Watch the two arrows into each new cell; the highlighted one is the cheaper parent.
+
+<BarCompare
+  title="Work for 20 houses"
+  log
+  items={[
+    { label: "Try every legal colouring", value: 1572864, note: "3 × 2^19 plans", tone: "bad" },
+    { label: "Three totals per house", value: 60, note: "updates", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="bends" title="Bend the rules" eyebrow="03 · Interview">
+
+- **Update all three at once.** Writing red first and then reading it for blue mixes two houses.
+- **Which colours?** Store, for each cell, the parent you picked, then walk back from the cheapest final colour.
+- **More colours:** copying the idea costs `O(n × k²)`. Paint House II shows how to drop one `k`.
+
+<Callout tone="insight" title="The pattern">
+
+When a choice restricts only the next step, make that choice part of the state. The same shape handles buy and sell with a cooldown, or work and rest days.
+
+</Callout>
+
+</Section>

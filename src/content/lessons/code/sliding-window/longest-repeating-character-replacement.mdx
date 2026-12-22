@@ -1,0 +1,96 @@
+---
+id: "code/sliding-window/longest-repeating-character-replacement"
+subtitle: "A window can become one letter if the letters that are not the majority number at most k."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/sliding-window/longest-repeating-character-replacement"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "puzzle"
+    title: "The repainting puzzle"
+    eyebrow: "01 · Understand"
+  - id: "test"
+    title: "One subtraction"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A window holds AAABBC and k = 2. Can it become one letter?"
+      options:
+        - "Yes, by changing the two Bs"
+        - "No, because three letters must change"
+        - "Yes, because only two kinds of letter differ from A"
+        - "No, because there are three different letters"
+      correctIndex: 1
+      explanation: "Length 6 minus the top count 3 leaves 3 letters to change, which is more than 2."
+  - id: "stale"
+    title: "The count that goes stale"
+    eyebrow: "03 · Subtlety"
+    checkpoint:
+      prompt: "top is not lowered after the window slides. Why is the answer still right?"
+      options:
+        - "top is recomputed on the next step"
+        - "The window can never contain fewer copies than before"
+        - "A longer answer needs a higher top than any seen, so a stale value cannot create a false record"
+        - "k absorbs the error"
+      correctIndex: 2
+      explanation: "A stale top only lets the window keep its old size. It grows only when some letter truly beats top."
+levelExpectations:
+  mid:
+    - "Uses counts and the length minus top test in a sliding window."
+  senior:
+    - "Explains why top may be stale and why if is enough instead of while."
+  staff:
+    - "States how cost depends on alphabet size and offers the version that recomputes top."
+---
+
+<Section id="puzzle" title="The repainting puzzle" eyebrow="01 · Understand">
+
+A row of tiles is written as capital letters, one per colour. You may repaint at most `k` tiles. Find the longest stretch of **one colour** you can create.
+
+With `GGRGBBBRB` and `k = 1` the answer is `5`: repaint the single `R` in `BBBRB`.
+
+</Section>
+
+<Section id="test" title="One subtraction" eyebrow="02 · Idea">
+
+Inside any window, keep the most common letter and repaint the rest. So the window works when:
+
+```text
+window length - count of its most common letter ≤ k
+```
+
+That is the whole rule. Grow on the right, and when it fails, move the left edge.
+
+<StepPlayer
+  title="Testing three windows with k = 1"
+  frames={[
+    { title: "GGRG passes", note: "Four tiles, three are G. One repaint.", panels: [{ kind: "array", values: ["G", "G", "R", "G", "B"], tones: { "2": "active" }, windows: [{ from: 0, to: 3, label: "4 - 3 = 1" }] }] },
+    { title: "GGRGB fails", note: "Five tiles, still three G. Two repaints are needed.", panels: [{ kind: "array", values: ["G", "G", "R", "G", "B"], tones: { "2": "bad", "4": "bad" }, windows: [{ from: 0, to: 4, label: "5 - 3 = 2", tone: "bad" }] }] },
+    { title: "Slide instead of shrinking", note: "Drop one from the left and keep length 4. A shorter window could not improve the answer.", panels: [{ kind: "array", values: ["G", "G", "R", "G", "B"], windows: [{ from: 1, to: 4, label: "length 4" }] }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="stale" title="The count that goes stale" eyebrow="03 · Subtlety">
+
+`top` is the highest count any window has ever reached. When a letter leaves, the code does not lower it.
+
+This looks like a bug. It is safe because we only care about beating the best length so far. A longer valid window needs at least `length - k` copies of one letter, which means a **new, higher** `top`. Until that happens the window slides at a fixed size, using `if` and not `while`.
+
+<Callout tone="warn" title="The window may be invalid">
+After a slide the current window can break the rule. Its length is one that already passed earlier, so best is still correct. Do not return the window at the end of the string as your substring.
+</Callout>
+
+<TradeoffTable
+  headers={["Version", "Time", "When"]}
+  rows={[
+    ["Stale top, if", "O(n)", "The usual answer"],
+    ["Recompute top, while", "O(26 n)", "Easier to argue, fine for capitals"],
+    ["One pass per target letter", "O(26 n)", "No top to reason about at all"]
+  ]}
+/>
+
+</Section>

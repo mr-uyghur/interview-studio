@@ -1,0 +1,89 @@
+---
+id: "code/backtracking/subsets"
+subtitle: "List every subset of distinct numbers by asking one question per item: in or out?"
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/backtracking/subsets"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "All the selections"
+    eyebrow: "01 · Understand"
+  - id: "yesno"
+    title: "One yes or no per item"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why does the code save `chosen[:]` and not `chosen`?"
+      options:
+        - "The copy is faster to append"
+        - "`chosen` keeps changing and ends up empty"
+        - "The copy sorts the values"
+        - "Lists cannot be stored inside lists"
+      correctIndex: 1
+      explanation: "Appending `chosen` stores a reference. After all the undos it is empty, so every stored entry would be empty."
+  - id: "twists"
+    title: "Twists"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "`nums` may now contain duplicates, such as `[1, 2, 2]`. What change avoids repeated subsets?"
+      options:
+        - "Skip any value equal to 1"
+        - "Stop at the first duplicate"
+        - "Save only subsets of even size"
+        - "Sort, and do not take a value after skipping its twin"
+      correctIndex: 3
+      explanation: "Sorting puts twins together. Once you skip one copy, skip the rest, so each count of that value is chosen exactly once."
+levelExpectations:
+  mid:
+    - "Codes the take and skip recursion and states O(n · 2^n)."
+  senior:
+    - "Offers the loop form or bitmask form and compares them."
+    - "Handles duplicate values with sorting."
+  staff:
+    - "Notes that output size forces exponential time, and yields subsets lazily if the caller only iterates."
+---
+
+<Section id="problem" title="All the selections" eyebrow="01 · Understand">
+
+Given a list of **distinct** numbers, return every subset, including the empty one and the full list. Order does not matter.
+
+For `[2, 5, 8]` there are 8: each of the three numbers is either in or out, and `2 × 2 × 2 = 8`.
+
+</Section>
+
+<Section id="yesno" title="One yes or no per item" eyebrow="02 · Idea">
+
+Walk the list with an index `i`. At each step make two calls:
+
+1. **Take** `nums[i]`, then decide the rest.
+2. **Undo** the take, then decide the rest without it.
+
+When `i` reaches the end, the current selection is a finished subset.
+
+Nothing is pruned here, because every path is a valid answer. That is why the tree is full, and why this is the best problem for learning the undo step.
+
+**Cost.** There are `2^n` subsets and copying one takes up to `n` steps: `O(n · 2^n)` time. The stack is only `n` deep.
+
+</Section>
+
+<Section id="twists" title="Twists" eyebrow="03 · Interview">
+
+<Approaches
+  title="Other ways to generate the same subsets"
+  items={[
+    { name: "Loop with a start index", verdict: "scales", how: "Save the current selection at every node, then loop over later items as the next pick.", good: ["Same pattern as combination problems"], bad: ["The base case is less obvious"] },
+    { name: "Bitmask", verdict: "works", how: "Count from `0` to `2^n - 1`. Bit `i` says whether item `i` is in.", good: ["No recursion"], bad: ["Harder to add pruning"] }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Only subsets of size k?", signal: "Saves at depth k and stops when too few items remain to reach k.", redFlag: "Generates all of them and filters." },
+    { question: "How large can n be?", signal: "Around 20 gives a million subsets. Around 30 gives a billion, so ask what the caller does with them." }
+  ]}
+/>
+
+</Section>

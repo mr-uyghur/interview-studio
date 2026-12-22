@@ -1,282 +1,156 @@
 ---
 id: "system-design/patterns/scaling-writes"
-subtitle: "How to absorb more writes than one machine can take: write less, split the load, smooth the bursts, and combine small writes into bigger ones."
-readingMinutes: 14
+subtitle: "When one machine cannot take the writes: batch them, buffer them, split them, and tame the hot key."
+readingMinutes: 9
 layout: "editorial"
 tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be read. Deep dives are our own."
+    - "Throughput figures are rough estimates that vary widely with hardware, row size and durability settings."
 sections:
-  - id: "the-problem"
-    title: "Why Writes Are Harder Than Reads"
-    eyebrow: "01 · Recognizing the Pattern"
-  - id: "one-machine"
-    title: "Get More From One Machine"
-    eyebrow: "02 · Hardware, Storage & Schema"
-  - id: "sharding-partitioning"
-    title: "Splitting the Load Across Machines"
-    eyebrow: "03 · Sharding & Vertical Partitioning"
+  - id: "one-box"
+    title: "Squeeze one machine first"
+    eyebrow: "01 · Before sharding"
+  - id: "split"
+    title: "Split the data"
+    eyebrow: "02 · Shards"
     checkpoint:
-      prompt: "You are sharding a table of social posts. The most common request is showing one user's recent posts, and writes must spread evenly. Which shard key fits best?"
+      prompt: "A chat app shards messages by the current date. What goes wrong?"
       options:
-        - "The creation date, so recent posts are together"
-        - "The author's country"
-        - "A hash of the author's user ID"
-        - "A random ID for each post"
-      correctIndex: 2
-      explanation: "Hashing the author ID spreads writes across shards and keeps each author's posts together, so the common read touches one shard. Date sends every new write to the same shard. Country is badly uneven. A random ID spreads writes well but forces the profile page to ask every shard."
-  - id: "bursts"
-    title: "Queues and Load Shedding for Bursts"
-    eyebrow: "04 · Smoothing the Peaks"
+        - "Today's shard takes every write"
+        - "Old messages are lost"
+        - "Shards cannot hold dates"
+        - "Reads of one chat hit a single shard"
+      correctIndex: 0
+      explanation: "All new rows share today's key, so one shard does all the work while the rest idle. Chat id spreads writes and keeps a conversation together."
+  - id: "flow"
+    title: "Absorb, combine, drop"
+    eyebrow: "03 · Bursts"
     checkpoint:
-      prompt: "Your database handles 20,000 writes per second. Average traffic has grown to 25,000 per second, all day. A teammate suggests adding a queue in front of the database. What will happen?"
+      prompt: "Traffic is above database capacity all day, not just in spikes. You add a queue in front. What happens?"
       options:
-        - "The problem is solved, because queues increase throughput"
-        - "The backlog grows by 5,000 messages every second and never drains"
-        - "Writes become faster for users and appear in the database immediately"
-        - "The database will process writes in larger transactions automatically"
+        - "The queue raises database throughput"
+        - "The backlog grows without end"
+        - "Writes become faster for users and nothing else changes"
+        - "The database sheds load by itself"
       correctIndex: 1
-      explanation: "A queue moves work in time; it does not create capacity. It handles bursts that are followed by quieter periods. When average load exceeds capacity, the backlog and the delay grow without limit. You need more capacity, or less work per event through batching or aggregation."
-  - id: "batching-aggregation"
-    title: "Batching and Aggregating"
-    eyebrow: "05 · Turning Many Writes Into Few"
-  - id: "hot-keys-resharding"
-    title: "Hot Keys and Adding Shards Later"
-    eyebrow: "06 · When the Split Is Uneven"
-  - id: "in-the-interview"
-    title: "Using This in an Interview"
-    eyebrow: "07 · Delivery & Follow-Ups"
+      explanation: "A queue moves a burst to a quieter time. With no quieter time, you need more capacity, fewer writes or refusals."
+  - id: "hot"
+    title: "One key, too popular"
+    eyebrow: "04 · Hot keys"
 levelExpectations:
   mid:
-    - "Explain why read replicas do not increase write capacity."
-    - "Pick a sensible shard key and say which query it makes easy."
-    - "Use a queue to absorb a short burst, and say that writes become asynchronous."
+    - "Picks a shard key that spreads load and matches the main query."
+    - "Uses a queue for bursts."
   senior:
-    - "Estimate write load before choosing a technique, and stop once the numbers work."
-    - "Explain what is lost if a batch fails, and when that is acceptable."
-    - "Spot hot keys and split them, including what that costs readers."
+    - "Sizes writes per second against one node before splitting."
+    - "Handles hot keys and explains what batching can lose."
   staff:
-    - "Describe a live resharding plan with dual writes, backfill, verification, and rollback."
-    - "Decide which writes to drop first under overload, with a product reason."
-    - "Combine aggregation at several levels to tame extreme fan-in and fan-out."
+    - "Reshards without downtime."
+    - "Decides which writes may be approximate, delayed or dropped."
 ---
 
-<Section id="the-problem" title="Why Writes Are Harder Than Reads" eyebrow="01 · Recognizing the Pattern">
+<Section id="one-box" title="Squeeze one machine first" eyebrow="01 · Before sharding">
 
-Reads scale by making copies. Writes do not: every copy has to receive every write, so adding replicas leaves the primary just as busy. To scale writes you have to **do less work per write**, **split the work**, or **spread it over time**.
-
-You are looking at this pattern when the prompt mentions likes on a live stream, ad clicks, sensor readings, driver locations, or logs. First, check that you really have a problem. Candidates often shard at 500 writes per second, which one ordinary database handles easily.
-
-<BackOfEnvelope
-  title="Is it really a write problem?"
-  items={[
-    {
-      label: "Posts in a large social app",
-      formula: "50M posts/day / 86,400 s",
-      result: "~580 writes/s",
-      note: "Even at 5x peak, about 2,900 per second. One well-tuned relational primary can take it."
-    },
-    {
-      label: "Likes in the same app",
-      formula: "5B likes/day / 86,400 s",
-      result: "~58K writes/s",
-      note: "Now you need to split, batch, or aggregate."
-    },
-    {
-      label: "Location updates",
-      formula: "2M drivers / 5 s",
-      result: "400K writes/s",
-      note: "Ask whether each one must be stored. Usually only the latest matters."
-    }
-  ]}
-/>
-
-That last note is the most useful habit here. **Before scaling a write, ask whether it needs to happen.** A client can send its location every 15 seconds while parked, or only after moving 50 meters.
-
-</Section>
-
-<Section id="one-machine" title="Get More From One Machine" eyebrow="02 · Hardware, Storage & Schema">
-
-**Use bigger hardware.** Modern servers have dozens to hundreds of cores and fast NVMe disks. A large instance may last you years, and it avoids every problem in the next section. Say so, with a number, before you distribute anything.
-
-**Match the storage engine to the workload.** Most relational databases use B-trees, which update pages in place. Databases such as Cassandra use **LSM trees**: they collect writes in memory and write them out in large sequential chunks, which sustains much higher write rates. The price is paid on reads, which may check several files, and in background work to merge those files.
+A well-run relational database on good hardware takes thousands of simple writes a second, often more. Check that you are past that before you split anything.
 
 <TradeoffTable
-  headers={["Workload", "Reasonable choice", "Why"]}
+  headers={["Lever", "Why it helps", "What you give up"]}
   rows={[
-    ["Orders, payments, bookings", "PostgreSQL or MySQL", "Transactions matter more than raw write rate."],
-    ["Messages, activity, events", "Cassandra or DynamoDB", "High write rate, and reads that follow a known key."],
-    ["Metrics", "A time-series database", "Appends by time, compresses well, expires old data cheaply."],
-    ["Analytics", "ClickHouse or a warehouse", "Takes large batches and scans columns quickly."]
+    ["Bigger machine", "No code changes", "A ceiling, and rising price"],
+    ["Fewer indexes", "Each index is another write", "Some reads get slower"],
+    ["Batch inserts", "One commit covers many rows", "A little delay"],
+    ["Log-structured store (Cassandra, for example)", "Appends and merges later", "Reads and queries are more limited"],
+    ["Split columns into tables", "Frequent updates stop rewriting wide rows", "Extra joins"]
   ]}
 />
 
-**Make each write cheaper.** Drop unused indexes, since every index is another structure to update. Move work such as search indexing out of the write path. Commit in groups. Some systems also let you relax durability, for example by confirming a write before it is flushed to disk. That can be right for metrics and is wrong for payments, because a crash can lose the last moments of confirmed writes.
-
-</Section>
-
-<Section id="sharding-partitioning" title="Splitting the Load Across Machines" eyebrow="03 · Sharding & Vertical Partitioning">
-
-### Horizontal: Split the Rows
-
-**Sharding** gives each machine a subset of the rows. With 10 evenly loaded shards, each takes a tenth of the writes. "Evenly" is the hard part, and it depends on the **shard key**.
-
-A good key passes two tests:
-
-1. **Does it spread writes?** You want many distinct values, with none dominating.
-2. **Does it keep common reads on one shard?** If showing one page means asking all 50 shards, you have traded a write problem for a read problem.
-
-Hashing the user ID passes both for most user-centered products. Time fails the first test, because everything written today lands in the same place.
-
-Know what you lose. Transactions and joins across shards become difficult, unique constraints only hold within a shard, and queries that do not include the key must visit every shard.
-
-### Vertical: Split the Columns
-
-Different fields of one object can have very different write patterns. Take a post:
-
-```text
-posts            title, body, author       written once, read constantly
-post_counters    likes, views              written constantly
-post_events      who viewed, when          appended constantly, rarely read
-```
-
-Kept in one row, each new view rewrites a row that readers need. Split apart, each table can use a store that suits it: Postgres for the content, Redis for the counters, a log or analytics store for the events. This is often **simpler than sharding**, and candidates forget to mention it.
-
-</Section>
-
-<Section id="bursts" title="Queues and Load Shedding for Bursts" eyebrow="04 · Smoothing the Peaks">
-
-Traffic is not steady. A goal in a final or a product launch can bring ten times the usual writes for a minute. Building for that minute wastes money the rest of the year.
-
-### Queue It
-
-Put a durable queue such as Kafka or SQS between the API and the database. The API accepts the write, stores it in the queue, and replies. Workers drain the queue at a rate the database can sustain.
-
-<BackOfEnvelope
-  title="How long is the backlog?"
-  items={[
-    {
-      label: "Backlog after a 60-second burst",
-      formula: "(50K in - 20K out) * 60 s",
-      result: "1.8M messages"
-    },
-    {
-      label: "Time to drain once traffic falls to 5K/s",
-      formula: "1.8M / (20K - 5K)",
-      result: "120 s",
-      note: "Compute this out loud. It tells you how stale the data gets, and whether the product can live with it."
-    }
+<Estimator
+  title="Do you need shards?"
+  inputs={[
+    { id: "events", label: "Writes per second at peak", min: 100, max: 5000000, value: 200000, log: true },
+    { id: "batch", label: "Rows per batch", min: 1, max: 1000, value: 1, log: true },
+    { id: "cap", label: "Commits per second, one node", min: 1000, max: 50000, value: 10000, log: true }
+  ]}
+  outputs={[
+    { id: "commits", label: "Commits per second", formula: "events / batch", unit: "/s", note: "Assumes commits are the limit; very large batches hit disk bandwidth instead." },
+    { label: "Nodes needed", formula: "max(1, ceil(commits / cap))" }
   ]}
 />
 
-The cost is that **the write is no longer finished when you reply**. Someone may post a comment and not see it. You can show it immediately in their own app, or return a status they can check. If the user needs a definite answer, such as "is this seat mine?", keep that decision synchronous.
+</Section>
 
-A queue handles **bursts**, not a permanent shortage. If average traffic exceeds capacity, the backlog never clears.
+<Section id="split" title="Split the data" eyebrow="02 · Shards">
 
-### Drop It
+**Sharding** gives each machine a slice of the rows. The shard key decides which slice, and it is hard to change later. Try each choice and add the celebrity.
 
-When you cannot keep up, choose what to lose rather than letting everything fail:
+<Concept3D scene="shards" set={{ by: "hash", n: 4 }} title="Shard keys and hot shards" caption="Compare hash, range and country keys." />
 
-- **Drop what will be replaced.** A driver's location from 5 seconds ago is worthless once a new one arrives.
-- **Sample.** Recording 10% of page views still gives useful analytics.
-- **Reject early.** Return `429` or `503` with a retry time, before doing expensive work.
+Pick a key with many values that spreads load evenly **and** keeps your main query on one shard.
 
-Payments and orders are never on the list of things to drop silently. Saying which writes matter least, and why, shows product judgment.
+To add shards without downtime: write to old and new (or stream changes across), copy old rows, compare, move reads, then stop the old writes. Consistent hashing or many small logical shards keep the amount moved small.
 
 </Section>
 
-<Section id="batching-aggregation" title="Batching and Aggregating" eyebrow="05 · Turning Many Writes Into Few">
+<Section id="flow" title="Absorb, combine, drop" eyebrow="03 · Bursts">
 
-### Batching
+<ArchFlow
+  title="Counting ad clicks"
+  stages={["Direct", "Buffered", "Aggregated"]}
+  nodes={[
+    { id: "c", kind: "client", label: "Browsers", at: [0, 1] },
+    { id: "api", kind: "service", label: "Ingest API", at: [1.4, 1], copies: 3, why: "Validates, and refuses or samples low-value events when the system is overloaded." },
+    { id: "log", kind: "stream", label: "Event log", sub: "partitioned", at: [2.8, 1], since: 1, why: "Appends are cheap and durable. Spikes wait here." },
+    { id: "agg", kind: "worker", label: "Aggregators", sub: "1 s windows", at: [4.2, 1], since: 2, copies: 2, why: "Add up many clicks in memory and write one total." },
+    { id: "w", kind: "worker", label: "Writer", at: [4.2, 2], since: 1, until: 1, why: "Drains the log in batches at a pace the database likes." },
+    { id: "db", kind: "db", label: "Counts DB", sub: "sharded by ad", at: [5.6, 1] }
+  ]}
+  edges={[
+    { from: "c", to: "api" },
+    { from: "api", to: "db", until: 0 },
+    { from: "api", to: "log", since: 1 },
+    { from: "log", to: "w", since: 1, until: 1 },
+    { from: "w", to: "db", since: 1, until: 1 },
+    { from: "log", to: "agg", since: 2 },
+    { from: "agg", to: "db", since: 2 }
+  ]}
+  flows={[
+    { id: "ok", label: "A burst of clicks", steps: [
+      { from: "c", to: "api", packet: "50,000 clicks", say: "An advert goes live." },
+      { from: "api", to: "log", packet: "append", tone: "async", say: "The click is safe once the log confirms. The count will lag." },
+      { from: "log", to: "agg", packet: "by ad id", say: "All clicks for one ad reach the same aggregator." },
+      { from: "agg", to: "db", packet: "ad 7: +4,812", tone: "ok", say: "Thousands of events become one write." }
+    ] },
+    { id: "crash", label: "Aggregator dies", steps: [
+      { from: "api", to: "log", packet: "append", down: ["agg"], say: "Ingest carries on." },
+      { from: "log", to: "agg", packet: "no reader", tone: "fail", down: ["agg"], say: "Totals in memory are gone, and the backlog grows." },
+      { from: "log", to: "agg", packet: "replay", say: "A replacement re-reads from the last committed position, which only moves once a window is saved." },
+      { from: "agg", to: "db", packet: "ad 7, 12:00:05", tone: "ok", say: "Writing a total per ad and window, replacing any earlier value, means replay does not double count." }
+    ] }
+  ]}
+/>
 
-Each write carries overhead: a round trip, a transaction, a flush to disk. Sharing it across many rows is one of the biggest gains available. Inserting 50,000 events per second one at a time means 50,000 transactions; in groups of 500 it means 100.
+<Callout tone="warn" title="Buffered in memory means losable">
+Batching inside a server before anything durable has the data trades safety for speed. Fine for view counts, wrong for orders.
+</Callout>
 
-Flush when the batch is **full or old enough**, whichever comes first: "500 rows or 100 ms". The size limit gives throughput; the time limit stops quiet periods from delaying data.
-
-Then answer the obvious question: **what if the process dies with a batch in memory?**
-
-- If events come from Kafka, record your position only **after** the batch is saved. After a crash you reprocess the batch, so make the write safe to repeat, for example with a unique event ID.
-- If events exist only in memory, they are gone. That is fine for view counts and unacceptable for orders.
-
-### Aggregating
-
-If a video gets 10,000 likes in a second, nobody needs 10,000 updates to one counter. Add them up in memory and write `+10,000` once. A stream processor such as Flink, or a small worker reading Kafka, can do this per key and time window.
-
-If you must know **who** liked it, append those records separately. Appends spread easily across shards. The contested part is the shared total, and that is the part you aggregate.
-
-### Aggregating in Layers
-
-A live stream with a million viewers has the problem in both directions: everyone sends likes, and everyone needs to see the total. Work in layers:
-
-```text
-1M viewers -> 200 edge servers -> 10 aggregators -> 1 total
-                                                      |
-1M viewers <- 200 edge servers <----------------------+
-```
-
-Each edge server combines the likes from its own 5,000 viewers and reports once per second. Aggregators combine those. The total then travels back once per edge server, and each one passes it to its viewers. No machine sees the full volume, and the cost is a second or two of delay.
-
-</Section>
-
-<Section id="hot-keys-resharding" title="Hot Keys and Adding Shards Later" eyebrow="06 · When the Split Is Uneven">
-
-### One Key Outgrows Its Shard
-
-Sharding by video ID works until one video goes viral, and every write for it lands on one shard. Split the key into pieces:
-
-- **Split every key** into a fixed number of parts, such as `video123:0` to `video123:9`. Writers pick one at random; readers add up all ten. It is simple, but every read costs ten lookups, even for videos nobody watches.
-- **Split only the hot ones.** Detect keys that cross a threshold and split those. Reads stay cheap for everything else, but **readers must know which keys are split**, so publish that list to readers before writers begin using the new parts.
-
-Splitting works because addition does not care about order. It **does not work directly for "sell the last ticket"**, where each write depends on the current value. That is a contention problem and needs a different approach.
-
-### Adding Shards Without Downtime
-
-Suppose you have 8 shards and need 16. With `hash(id) % 8`, changing the 8 moves about half the rows. Two habits make this manageable:
-
-- **Create many more logical shards than machines from the start**, such as 1,024 spread over 8 machines. Growing then means moving whole logical shards, and the hash never changes.
-- **Move data live, in steps:**
-
-1. Copy existing data to the new location while the old one still serves everything.
-2. Send new writes to both places, or stream changes across, until the copy catches up.
-3. Compare the two and fix the differences.
-4. Move reads over gradually, then make the new location the main one.
-5. Keep the old copy until you are sure, then delete it.
-
-Handle rows that change during the copy by comparing versions or timestamps, so the bulk copy never overwrites a newer write.
+When overloaded, shed on purpose: drop or sample what will be replaced anyway (location pings), and keep what cannot be (payments).
 
 </Section>
 
-<Section id="in-the-interview" title="Using This in an Interview" eyebrow="07 · Delivery & Follow-Ups">
+<Section id="hot" title="One key, too popular" eyebrow="04 · Hot keys">
 
-Begin with the number: "Five billion likes a day is about 58,000 per second, which is too much for one relational primary. I will put likes on Kafka partitioned by post ID, aggregate counts over one-second windows, and store the like records in Cassandra. Counts will be a second or two behind, which is fine here."
+Sharding spreads keys, not the traffic for one key. A viral post's like counter still lands on one shard.
 
-That covers the load, the design, and the tradeoff in a few sentences.
-
-Where it shows up:
-
-- **Ad click aggregator:** stream, aggregate by minute, and keep raw events for corrections.
-- **Live comments:** layered fan-out, and sampling when a stream is too busy to read anyway.
-- **Metrics monitoring:** batch on the agent before sending, then use a time-series store.
-- **Strava:** keep the activity on the phone and upload in batches.
-- **Web crawler:** separate large page content from the small, busy crawl-state records.
-
-**When not to use it:** when one database handles the load. "We have 300 writes per second, so a single Postgres primary is fine, and I would revisit this at around 10,000" is a strong answer.
-
-<FollowUps
+<Approaches
+  title="Cooling a hot counter"
   items={[
-    {
-      question: "Your aggregator crashes halfway through a window. Do you lose or double-count likes?",
-      signal: "Replays from the last saved Kafka position, and makes output safe to repeat by writing the total per key and window (an overwrite) rather than an increment. Mentions checkpoints if using Flink.",
-      redFlag: "Commits the position before saving, or replays plain increments."
-    },
-    {
-      question: "Why not just add read replicas?",
-      signal: "Explains that every replica applies every write and the primary still takes them all. Replicas help only by moving reads away from the primary.",
-      redFlag: "Treats replicas as extra write capacity."
-    },
-    {
-      question: "One enterprise customer produces 40% of all writes, and you shard by customer. What do you do?",
-      signal: "Gives that customer dedicated shards, or extends the key for them, such as customer plus project. Points out which of their queries now cross shards.",
-      redFlag: "Switches everyone to random sharding and breaks every per-customer query."
-    }
+    { name: "Add more shards", verdict: "breaks", how: "The key still hashes to exactly one of them.", bad: ["The hot shard stays hot"] },
+    { name: "Split the key", verdict: "works", how: "Write to `likes:42:0` through `likes:42:9` at random and sum the ten to read.", good: ["Spreads writes about ten ways"], bad: ["Reads cost ten lookups", "Only fits data that can be merged"], pick: "A few known or detected hot keys." },
+    { name: "Aggregate in layers", verdict: "scales", how: "Each ingest server adds its own likes for a second and sends one number up. A final stage adds those.", good: ["Writes to the store depend on server count, not likes"], bad: ["Totals lag", "Unflushed counts can be lost"], pick: "Very high volume where a delay is fine." }
   ]}
 />
 

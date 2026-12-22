@@ -1,0 +1,133 @@
+---
+id: "code/linked-list/overview"
+subtitle: "A list is nodes joined by one-way links, and almost every question is about rewiring them safely."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "shape"
+    title: "What you trade for a list"
+    eyebrow: "01 · The structure"
+  - id: "rewire"
+    title: "Never drop the last handle"
+    eyebrow: "02 · Rewiring"
+    checkpoint:
+      prompt: "While reversing a list, why copy `curr.next` into a variable before changing it?"
+      options:
+        - "It makes the loop run faster"
+        - "After the write, nothing else in your code leads to the remaining nodes"
+        - "Python does not allow assigning to next twice"
+        - "It keeps the values in order"
+      correctIndex: 1
+      explanation: "A node's next is often the only route to everything after it."
+  - id: "pick"
+    title: "Pick the tool"
+    eyebrow: "03 · Patterns"
+    checkpoint:
+      prompt: "You must delete every node with value 0, including any at the front. What removes the special case?"
+      options:
+        - "Sorting the list first"
+        - "A second pass that fixes the head"
+        - "A dummy node placed before the head"
+        - "Two pointers moving at different speeds"
+      correctIndex: 2
+      explanation: "With a dummy, every real node has a predecessor, so one delete rule covers all of them."
+levelExpectations:
+  mid:
+    - "Traverses, inserts, deletes and reverses without losing nodes or dereferencing null."
+    - "Uses a dummy node when the head may change."
+  senior:
+    - "Combines fast and slow pointers, reversal and merging into larger solutions with O(1) space."
+  staff:
+    - "Says when a linked list is the wrong choice, and where it earns its place, such as in an LRU cache next to a hash map."
+---
+
+<Section id="shape" title="What you trade for a list" eyebrow="01 · The structure">
+
+Each **node** holds a value and `next`, a reference to another node. You are given the first one, the **head**. The last one points to `null`.
+
+<TradeoffTable
+  headers={["Operation", "Array", "Linked list"]}
+  rows={[
+    ["Read item number i", "O(1)", "O(n), walk there"],
+    ["Insert or delete at the front", "O(n), shift everything", "O(1)"],
+    ["Delete after a node you hold", "O(n)", "O(1)"],
+    ["Memory", "Compact", "A pointer per item"]
+  ]}
+/>
+
+Interview questions rarely care about the values. They test whether you can change links without losing track.
+
+</Section>
+
+<Section id="rewire" title="Never drop the last handle" eyebrow="02 · Rewiring">
+
+Reversal is the move to know by heart. Keep three references: `prev`, `curr` and a saved `nxt`.
+
+<StepPlayer
+  title="Reverse three nodes"
+  frames={[
+    { title: "Start", note: "prev is empty, curr is the head.", panels: [{ kind: "list", nodes: [{ id: "a", value: 4, next: "b" }, { id: "b", value: 7, next: "c" }, { id: "c", value: 9, next: null }], pointers: [{ name: "curr", at: "a" }, { name: "prev", at: null }] }] },
+    { title: "Save, then turn 4 around", note: "nxt remembers 7. Only then is it safe to point 4 at prev, which is null.", panels: [{ kind: "list", nodes: [{ id: "a", value: 4, next: null, tone: "done" }, { id: "b", value: 7, next: "c" }, { id: "c", value: 9, next: null }], pointers: [{ name: "prev", at: "a" }, { name: "curr", at: "b" }] }] },
+    { title: "Turn 7 around", note: "Save 9, point 7 at 4, move both references on.", panels: [{ kind: "list", nodes: [{ id: "a", value: 4, next: null, tone: "done" }, { id: "b", value: 7, next: "a", tone: "done" }, { id: "c", value: 9, next: null }], pointers: [{ name: "prev", at: "b" }, { name: "curr", at: "c" }] }] },
+    { title: "Turn 9 around", note: "curr is now null, so stop. prev is the new head.", panels: [{ kind: "list", nodes: [{ id: "a", value: 4, next: null, tone: "done" }, { id: "b", value: 7, next: "a", tone: "done" }, { id: "c", value: 9, next: "b", tone: "done" }], pointers: [{ name: "prev", at: "c" }, { name: "curr", at: null }] }] }
+  ]}
+/>
+
+<CodeTabs
+  title="Reverse in place"
+  python={`def reverse(head):
+    prev, curr = None, head
+    while curr:
+        nxt = curr.next
+        curr.next = prev
+        prev, curr = curr, nxt
+    return prev`}
+  typescript={`function reverse(head: ListNode | null) {
+  let prev: ListNode | null = null;
+  let curr = head;
+  while (curr) {
+    const nxt = curr.next;
+    curr.next = prev;
+    prev = curr;
+    curr = nxt;
+  }
+  return prev;
+}`}
+/>
+
+The **dummy node** is the other habit. Put a throwaway node before the head, work from it, and return `dummy.next`. Deleting or replacing the head then needs no special branch.
+
+</Section>
+
+<Section id="pick" title="Pick the tool" eyebrow="03 · Patterns">
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What does the question ask for?", options: [
+      { label: "A position: middle, loop, k from the end", to: "two" },
+      { label: "A new order", to: "order" },
+      { label: "Nodes added or removed", to: "edit" }
+    ] },
+    two: { answer: "Two pointers", why: "Different speeds find the middle or a loop. A fixed gap finds the k-th node from the end." },
+    order: { ask: "Where does the new order come from?", options: [
+      { label: "Backwards, or in blocks", to: "rev" },
+      { label: "Interleaving two sorted or ordered lists", to: "merge" }
+    ] },
+    rev: { answer: "Reverse in place", why: "Whole list, one half, or k nodes at a time. Reconnect the block to its neighbours afterwards." },
+    merge: { answer: "Merge behind a dummy", why: "Keep a tail reference, attach the next chosen node to it, and attach the leftovers at the end." },
+    edit: { answer: "Dummy plus a previous pointer", why: "A change happens at the node before the target, so keep hold of it." }
+  }}
+/>
+
+Watch two speeds find a loop:
+
+<AlgoTrace spec="code/linked-list/linked-list-cycle" title="Fast and slow pointers" />
+
+Before you say you are done, trace an empty list, one node and two nodes by hand.
+
+</Section>

@@ -1,0 +1,93 @@
+---
+id: "code/stack/overview"
+subtitle: "A stack remembers unfinished things and always hands back the newest one first."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/stack/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "lifo"
+    title: "Last in, first out"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "You push A, then B, pop once, then push C. What does the next pop return?"
+      options:
+        - "A"
+        - "B"
+        - "C"
+        - "Nothing, the stack is empty"
+      correctIndex: 2
+      explanation: "The pop removed B. C went on top of A, so C is the newest item and leaves first."
+  - id: "spot"
+    title: "Recognise the shape"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "Which problem is a natural fit for a stack?"
+      options:
+        - "Serve print jobs in the order they arrive"
+        - "Check that HTML tags are closed in the right order"
+        - "Find the smallest number in a changing set"
+        - "Look up a user by id"
+      correctIndex: 1
+      explanation: "The tag opened last must close first. Arrival order is a queue, smallest-first is a heap, lookup by key is a hash map."
+  - id: "slips"
+    title: "Slips to avoid"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Uses a list or array as a stack and knows push and pop are O(1)."
+    - "Checks for an empty stack before reading the top."
+  senior:
+    - "Says what each stack entry means and what causes it to leave."
+    - "Decides whether to store values, indexes or saved state, and why."
+  staff:
+    - "Spots when recursion and an explicit stack are the same solution and picks one for depth limits or clarity."
+---
+
+<Section id="lifo" title="Last in, first out" eyebrow="01 · Understand">
+
+A stack has two moves. **Push** puts an item on top. **Pop** takes the top one off. Both take `O(1)` time, and in Python or TypeScript a plain list or array is enough: the end is the top.
+
+The warm-up in the editor: you are given the keys someone pressed, with `<` meaning backspace. What is on the screen?
+
+`cat<<ode` ends up as `code`. A backspace never cares about old letters. It removes the newest one that is still there, which is exactly what pop does.
+
+Press play and watch the stack hold the screen.
+
+</Section>
+
+<Section id="spot" title="Recognise the shape" eyebrow="02 · Choose">
+
+Reach for a stack when something is **left unfinished** and the newest unfinished thing must be dealt with first.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What are you waiting for?", options: [{ label: "A closer for something opened", to: "nest" }, { label: "A later bigger or smaller value", to: "mono" }, { label: "Nothing, just undoing the latest step", to: "undo" }] },
+    nest: { ask: "Do you need to save work when you go one level deeper?", options: [{ label: "No, only which bracket is open", to: "match" }, { label: "Yes, a half-built result", to: "state" }] },
+    match: { answer: "Stack of open symbols", why: "See Valid Parentheses. For lengths, store indexes: Longest Valid Parentheses." },
+    state: { answer: "Stack of saved state", why: "Push the outer result on the way in, pop and combine on the way out. See Decode String." },
+    mono: { answer: "Monotonic stack", why: "Keep the waiting items in sorted order. See Daily Temperatures." },
+    undo: { answer: "Plain stack", why: "Backspace, browser back, and depth-first search without recursion all have this shape." }
+  }}
+/>
+
+Recursion uses a stack too: the call stack. Any recursive walk can be rewritten with your own stack, which helps when the input is deep enough to overflow.
+
+</Section>
+
+<Section id="slips" title="Slips to avoid" eyebrow="03 · Interview">
+
+<KeyIdeas
+  items={[
+    { icon: "alert", title: "Empty stack", text: "In TypeScript `pop()` on an empty array returns `undefined`. In Python it raises an error. Guard it." },
+    { icon: "check", title: "Leftovers", text: "When the loop ends, items may remain. Decide what they mean before you return." },
+    { icon: "clock", title: "Use the end", text: "`shift` and `pop(0)` take from the front and move every other item, so each costs `O(n)`." }
+  ]}
+/>
+
+</Section>

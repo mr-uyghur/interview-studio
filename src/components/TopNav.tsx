@@ -10,6 +10,7 @@ import { useStudyActions, useStudyData, useUi } from './AppProvider';
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
   { href: '/learn', label: 'Curriculum' },
+  { href: '/practice', label: 'Practice' },
   { href: '/guides', label: 'Guides' },
   { href: '/quick-references', label: 'Quick Refs' },
 ];

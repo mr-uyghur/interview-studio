@@ -1,0 +1,167 @@
+---
+id: "system-design/deep-dives/flink"
+subtitle: "Keep counts and patterns over an endless stream, with state that survives crashes and results grouped by when things happened."
+readingMinutes: 8
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the introduction and section headings of the source page are free. The explanations and examples here are our own."
+sections:
+  - id: "state"
+    title: "The hard part is remembering"
+    eyebrow: "01 · State"
+  - id: "time"
+    title: "Which minute does a click belong to?"
+    eyebrow: "02 · Time"
+    checkpoint:
+      prompt: "A phone was offline. A click made at 12:00:50 arrives after the 12:00 window has been emitted, with no allowed lateness. By default, what happens to it?"
+      options:
+        - "It is added to the 12:01 window"
+        - "The job pauses and reopens 12:00"
+        - "It is dropped from that window's result"
+        - "Flink rejects it back to Kafka"
+      correctIndex: 2
+      explanation: "The watermark has passed the window's end, so the event is late. Allowed lateness or a side output can keep it."
+  - id: "crash"
+    title: "Surviving a crash"
+    eyebrow: "03 · Checkpoints"
+    checkpoint:
+      prompt: "A job has exactly-once checkpoints and sends an email for each alert. After a crash and recovery, can a user get two emails?"
+      options:
+        - "No, exactly-once covers every output"
+        - "Yes, unless the email step itself recognizes repeats"
+        - "Only if the state is stored on disk"
+        - "Only when windows overlap"
+      correctIndex: 1
+      explanation: "Exactly-once is about Flink's own state. Events after the last checkpoint are processed again, and an email cannot be rolled back."
+  - id: "room"
+    title: "Do you need it?"
+    eyebrow: "04 · Interview"
+levelExpectations:
+  mid:
+    - "Says what a window is and why a plain consumer's in-memory counter is fragile."
+    - "Places Flink between a message log and a store for results."
+  senior:
+    - "Separates event time from processing time and explains watermarks."
+    - "Explains recovery from checkpoints plus replay, and makes the sink safe to repeat."
+  staff:
+    - "Reasons about key skew, state growth and checkpoint time under backpressure."
+    - "Compares streaming with micro-batch or a scheduled query on cost and latency."
+---
+
+<Section id="state" title="The hard part is remembering" eyebrow="01 · State">
+
+Say you must count ad clicks per advertiser, per minute. Reading events from Kafka is easy. The counts are the problem: hold them in a service's memory and a restart loses them; add a second server and someone must move half of them across.
+
+**Apache Flink** is a stream processing engine built around that problem. You describe a pipeline of **operators** (filter, group, window). `keyBy(advertiser)` sends every event for one advertiser to the same parallel copy, which keeps that advertiser's **state** locally.
+
+<ArchFlow
+  title="Clicks per advertiser per minute"
+  stages={["One worker", "Parallel", "Checkpointed"]}
+  nodes={[
+    { id: "kafka", kind: "stream", label: "Kafka", sub: "clicks", at: [0, 1], why: "Holds events so they can be read again after a failure." },
+    { id: "src", kind: "worker", label: "Source", sub: "tracks offsets", at: [1.5, 1], why: "Its read position is part of the saved state." },
+    { id: "w1", kind: "worker", label: "Counter A", sub: "some advertisers", at: [3, 0.4], why: "Counts in local state: in memory, or in RocksDB on local disk when state is large." },
+    { id: "w2", kind: "worker", label: "Counter B", sub: "the rest", at: [3, 1.6], since: 1, why: "More parallel copies, each owning its own keys." },
+    { id: "sink", kind: "db", label: "Results DB", sub: "key: ad + minute", at: [4.6, 1], why: "Writing by key means a repeated result overwrites itself." },
+    { id: "ckpt", kind: "blob", label: "Object storage", sub: "checkpoints", at: [3, 2.8], since: 2, why: "Durable snapshots of state and source positions." }
+  ]}
+  edges={[
+    { from: "kafka", to: "src" },
+    { from: "src", to: "w1", label: "keyBy" },
+    { from: "src", to: "w2", since: 1 },
+    { from: "w1", to: "sink" },
+    { from: "w2", to: "sink", since: 1 },
+    { from: "w2", to: "ckpt", since: 2 },
+    { from: "w1", to: "ckpt", since: 2 }
+  ]}
+  flows={[
+    { id: "count", label: "Count a click", steps: [
+      { from: "kafka", to: "src", packet: "click, ad 7", say: "The source reads the next event." },
+      { from: "src", to: "w1", packet: "key: ad 7", say: "The key decides which copy gets it, every time." },
+      { from: "w1", to: "sink", packet: "7, 12:00 → 42", say: "When the minute closes, one result row is written." }
+    ] },
+    { id: "snap", label: "Take a checkpoint", steps: [
+      { from: "kafka", to: "src", packet: "read", say: "The job manager asks sources to start a checkpoint. A marker called a barrier enters the stream." },
+      { from: "src", to: "w1", packet: "barrier 12", tone: "async", say: "The barrier flows with the data, between earlier and later events." },
+      { from: "w1", to: "ckpt", packet: "state at 12", tone: "async", say: "On receiving it, each operator saves its state. Processing carries on while the upload runs." }
+    ] },
+    { id: "fail", label: "A worker dies", steps: [
+      { from: "src", to: "w1", packet: "click", down: ["w1"], tone: "fail", say: "The machine running counter A stops. The job restarts from the last completed checkpoint." },
+      { from: "ckpt", to: "w1", packet: "restore 12", say: "A replacement loads the counts as they were at checkpoint 12. Every operator rewinds, not only this one." },
+      { from: "kafka", to: "src", packet: "replay", tone: "slow", say: "The source goes back to the saved offsets and reads again, so counts come out as if nothing happened." },
+      { from: "w1", to: "sink", packet: "7, 12:00 → 42", say: "A result may be written twice. The key makes that harmless." }
+    ] }
+  ]}
+/>
+
+A **job manager** coordinates; **task managers** run the operator copies in **slots**.
+
+</Section>
+
+<Section id="time" title="Which minute does a click belong to?" eyebrow="02 · Time">
+
+**Event time** is when the click happened. **Processing time** is when Flink saw it. Phones lose signal, so the two differ, and counting by processing time gives answers that change on replay.
+
+With event time, Flink needs to know when a minute is finished. A **watermark** is a marker saying "I do not expect events older than this". Set it a few seconds behind the newest timestamp seen. Try waiting longer and see what you trade.
+
+<Concept3D scene="windows" set={{ kind: "tumbling", wait: 2 }} title="Watermarks and late events" />
+
+<TradeoffTable
+  headers={["Window", "Shape", "Example"]}
+  rows={[
+    ["Tumbling", "Fixed, no overlap", "Clicks in each minute"],
+    ["Sliding", "Fixed size, moves in small steps", "Last 5 minutes, updated every 30 s"],
+    ["Session", "Ends after a quiet gap", "One visit to a shop"]
+  ]}
+/>
+
+A longer wait catches more stragglers but delays every result. An input partition with no data can hold the watermark back, so mark idle sources.
+
+</Section>
+
+<Section id="crash" title="Surviving a crash" eyebrow="03 · Checkpoints">
+
+A **checkpoint** is a consistent snapshot: every operator's state plus the matching source positions. Recovery restores both, then replays. The source must therefore be replayable, which is why Kafka usually sits in front.
+
+<SequencePlayer
+  title="Why the output can repeat"
+  actors={[
+    { id: "f", label: "Flink job" },
+    { id: "c", label: "Checkpoint" },
+    { id: "o", label: "Alert service" }
+  ]}
+  steps={[
+    { from: "f", to: "c", text: "save offset 100", tone: "done", state: { offset: 100, sent: 0 } },
+    { from: "f", to: "o", text: "alert for event 104", note: "A suspicious pattern is found.", state: { offset: 105, sent: 1 } },
+    { from: "f", to: "f", text: "crash", tone: "bad", note: "No checkpoint since offset 100.", state: { offset: "lost", sent: 1 } },
+    { from: "c", to: "f", text: "restore offset 100", state: { offset: 100, sent: 1 } },
+    { from: "f", to: "o", text: "alert for event 104", tone: "compare", note: "Sent again. A stable alert id lets the service ignore it.", state: { offset: 105, sent: 2 } }
+  ]}
+/>
+
+For end-to-end exactly-once, the sink must either be **idempotent** (same key, same row) or **transactional**, committing output only when a checkpoint completes. The second delays visibility by up to one checkpoint interval.
+
+</Section>
+
+<Section id="room" title="Do you need it?" eyebrow="04 · Interview">
+
+<DecisionPath
+  start="fresh"
+  nodes={{
+    fresh: { ask: "How fresh must the answer be?", options: [{ label: "Minutes or hours is fine", to: "batch" }, { label: "Seconds", to: "memory" }] },
+    memory: { ask: "Does each event depend on earlier ones?", options: [{ label: "No, transform one at a time", to: "consumer" }, { label: "Yes: windows, joins, patterns", to: "flink" }] },
+    batch: { answer: "Run a scheduled batch job or query", why: "Simpler to operate, easy to rerun, and late data is rarely a problem." },
+    consumer: { answer: "Use a plain Kafka consumer", why: "No state means little to recover. Scale by adding consumers." },
+    flink: { answer: "Use a stream processor such as Flink", why: "It gives you keyed state, event-time windows and recovery that you would otherwise build yourself." }
+  }}
+/>
+
+<Callout tone="warn" title="Raise these before the interviewer does">
+One huge key lands on one slot and more machines do not help: split it into sub-keys, then combine. State with no expiry grows forever, so set a time to live. Slow sinks push back to the source and can stall checkpoints.
+</Callout>
+
+</Section>

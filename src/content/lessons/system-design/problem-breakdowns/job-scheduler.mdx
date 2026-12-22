@@ -1,0 +1,206 @@
+---
+id: "system-design/problem-breakdowns/job-scheduler"
+subtitle: "Run millions of future tasks within two seconds of their time, and keep your promise when a worker dies halfway."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Sizes, job durations and lease lengths are our own example values."
+sections:
+  - id: "split"
+    title: "A job is not a run"
+    eyebrow: "01 · Model"
+  - id: "build"
+    title: "Three versions of the machine"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "A sweep loads the next five minutes of runs into a delay queue. A user now schedules a run for 40 seconds from now. What must happen?"
+      options:
+        - "The next sweep picks it up in time"
+        - "The API also puts it on the queue directly"
+        - "The API waits and runs it itself"
+        - "The sweep interval drops to one second for everyone"
+      correctIndex: 1
+      explanation: "The current window was already loaded, so the next sweep may come too late. Anything due inside the loaded window goes to the queue at creation time, after the row is saved."
+  - id: "crash"
+    title: "When a worker goes quiet"
+    eyebrow: "03 · At least once"
+    checkpoint:
+      prompt: "A worker charges a card, then dies before marking the run done. With at-least-once execution, what stops a second charge?"
+      options:
+        - "A longer lease"
+        - "Deleting the queue message before charging"
+        - "An idempotency key built from the run id, checked by the payment side"
+        - "A second scheduler that watches the first"
+      correctIndex: 2
+      explanation: "The scheduler cannot know whether the charge happened. Only the system doing the effect can, by remembering the key. The key must stay the same across retries, so use the run id and not the attempt number."
+  - id: "recall"
+    title: "Likely follow-ups"
+    eyebrow: "04 · Rehearse"
+levelExpectations:
+  mid:
+    - "Separates the job definition from each execution and can query status."
+    - "A worker pool fed by a queue, with retries."
+  senior:
+    - "Finds due runs without scanning everything, and explains the two-second budget."
+    - "Uses leases and heartbeats, and says that handlers must be idempotent."
+  staff:
+    - "Spreads one hot time bucket across partitions and sizes the loaders."
+    - "Handles stale workers, backlog after an outage, and noisy tenants."
+---
+
+<Section id="split" title="A job is not a run" eyebrow="01 · Model">
+
+Users hand you a task to run now, at a set time, or on a schedule such as every night at 02:00. They want to see what happened. You must start it within 2 seconds of its time, and you must never silently skip it.
+
+The first useful move is to store two things. A **job** says what to do and when. A **run** is one planned execution of it, with its own time, status and attempt count. A nightly job is one job and 365 runs a year.
+
+<StateFlow
+  title="Life of one run"
+  start="pending"
+  states={[
+    { id: "pending", label: "Pending", at: [0, 1], note: "Saved with a due time. Nobody is working on it." },
+    { id: "running", label: "Running", at: [2, 1], tone: "active", note: "A worker holds a lease that it must keep renewing." },
+    { id: "done", label: "Succeeded", at: [4, 0], tone: "done", note: "Final. The result is kept for status queries." },
+    { id: "retry", label: "Waiting to retry", at: [2, 3], tone: "compare", note: "Delayed with a growing pause, for example 1 s, 4 s, 16 s." },
+    { id: "failed", label: "Failed", at: [4, 2], tone: "bad", note: "Out of attempts. Parked where a person can inspect and replay it." }
+  ]}
+  moves={[
+    { from: "pending", to: "running", label: "worker claims it" },
+    { from: "running", to: "done", label: "handler returns" },
+    { from: "running", to: "retry", label: "error or lease lost" },
+    { from: "retry", to: "running", label: "pause is over" },
+    { from: "running", to: "failed", label: "last attempt fails" }
+  ]}
+/>
+
+<Estimator
+  title="10,000 runs a second"
+  inputs={[
+    { id: "rate", label: "Runs due per second", min: 100, max: 50000, value: 10000, log: true },
+    { id: "secs", label: "Average run time", min: 0.1, max: 60, value: 2, unit: "s", log: true },
+    { id: "slots", label: "Runs one worker handles at once", min: 1, max: 500, value: 50, step: 1 },
+    { id: "bytes", label: "Bytes per run record", min: 100, max: 2000, value: 300, step: 100 }
+  ]}
+  outputs={[
+    { id: "busy", label: "Runs in progress", formula: "rate * secs", note: "Arrival rate times duration (Little's law)." },
+    { label: "Workers needed", formula: "ceil(busy / slots)", note: "Add headroom for retries and bursts." },
+    { label: "Run history per day", formula: "rate * 86400 * bytes", unit: "bytes", note: "Too much to keep hot forever. Expire old runs or move them to cheap storage." }
+  ]}
+/>
+
+</Section>
+
+<Section id="build" title="Three versions of the machine" eyebrow="02 · Architecture">
+
+Start with one process that polls a table. It breaks in two ways: the poll gets slower as the table grows, and a slow job delays every job behind it. So find due runs ahead of time, and let a separate pool execute them.
+
+<ArchFlow
+  title="Job scheduler"
+  stages={["It works", "On time", "Survives crashes"]}
+  nodes={[
+    { id: "client", kind: "client", label: "Client", at: [0, 1] },
+    { id: "api", kind: "service", label: "Scheduler API", at: [1.3, 1], why: "Creates jobs, lists runs, cancels them." },
+    { id: "db", kind: "db", label: "Jobs and runs", sub: "indexed by due time", at: [2.7, 0], why: "The source of truth. Runs are partitioned by time bucket plus a shard number, so one minute of work does not land on one partition." },
+    { id: "poller", kind: "scheduler", label: "Poll and execute", sub: "every second", at: [3.9, 1], until: 0, why: "Fine for a few jobs. One long job blocks the rest." },
+    { id: "loader", kind: "scheduler", label: "Sweeper", sub: "loads next 5 min", at: [3.9, 0], since: 1, why: "Reads only the near future. Several sweepers share the shards." },
+    { id: "queue", kind: "queue", label: "Delay queue", sub: "hidden until due", at: [3.2, 1.4], since: 1, why: "Holds each message until its time, to the second. SQS allows delays up to 15 minutes, which covers a 5 minute window." },
+    { id: "w1", kind: "worker", label: "Worker A", at: [4.6, 1.4], since: 1, why: "Claims a run, executes it, records the result." },
+    { id: "w2", kind: "worker", label: "Worker B", at: [4.6, 2.6], since: 1, why: "Any worker can take any run, so add more as the rate grows." },
+    { id: "dlq", kind: "queue", label: "Dead letters", at: [2, 2.6], since: 2, why: "Runs that used up their attempts wait here for a person." }
+  ]}
+  edges={[
+    { from: "client", to: "api" },
+    { from: "api", to: "db" },
+    { from: "poller", to: "db", until: 0 },
+    { from: "loader", to: "db", since: 1 },
+    { from: "loader", to: "queue", since: 1 },
+    { from: "api", to: "queue", label: "due soon", since: 1 },
+    { from: "queue", to: "w1", since: 1 },
+    { from: "queue", to: "w2", since: 1 },
+    { from: "w1", to: "db", since: 1 },
+    { from: "w2", to: "db", since: 1 },
+    { from: "queue", to: "dlq", since: 2 }
+  ]}
+  flows={[
+    { id: "create", label: "Schedule a job", steps: [
+      { from: "client", to: "api", packet: "run at 14:03:10", say: "The client sends a task and a time." },
+      { from: "api", to: "db", packet: "job + first run", say: "Both rows are saved before anything is promised." },
+      { from: "api", to: "queue", packet: "delay 40 s", tone: "async", say: "It is due before the next sweep, so it skips the wait and goes straight to the queue." }
+    ] },
+    { id: "fire", label: "Fire on time", steps: [
+      { from: "loader", to: "db", packet: "due by 14:10?", say: "The sweeper asks each shard for runs in the next window." },
+      { from: "loader", to: "queue", packet: "run 81, +212 s", tone: "async", say: "Each run is queued with a delay equal to the time left." },
+      { from: "queue", to: "w1", packet: "run 81", say: "At the due time the message becomes visible and a worker takes it." },
+      { from: "w1", to: "db", packet: "claim 81", say: "A conditional update marks it running. A second copy of the message would find it already claimed." },
+      { from: "w1", to: "db", packet: "succeeded", say: "The handler returned. The worker records it, then deletes the message." }
+    ] },
+    { id: "dies", label: "A worker dies", steps: [
+      { from: "queue", to: "w1", packet: "run 82", say: "Worker A takes the run and the queue hides the message for 30 s." },
+      { from: "w1", to: "db", packet: "claim, 30 s", say: "The lease is recorded and renewed while the job runs." },
+      { from: "queue", to: "w1", packet: "no heartbeat", tone: "fail", down: ["w1"], say: "A crashes. Nothing renews the lease or deletes the message." },
+      { from: "queue", to: "w2", packet: "run 82 again", tone: "slow", down: ["w1"], say: "The message reappears and B takes it." },
+      { from: "w2", to: "db", packet: "attempt 2", down: ["w1"], say: "The lease has expired, so B's claim succeeds." }
+    ] }
+  ]}
+/>
+
+<Approaches
+  title="How do you find what is due?"
+  items={[
+    { name: "Scan all jobs every second", verdict: "breaks", how: "Read every job and compare its schedule with the clock. Cost grows with everything ever scheduled, not with what is due.", bad: ["Cron expressions cannot be range queried"] },
+    { name: "Poll an index on due time", verdict: "works", how: "Store the next run time on each run and ask for rows where it has passed. Claim them with `FOR UPDATE SKIP LOCKED` so pollers do not collide.", good: ["One database, little to operate"], bad: ["Every start costs a poll and a write on one hot index"], pick: "Hundreds or low thousands of runs a second." },
+    { name: "Sweep ahead, then delay", verdict: "scales", how: "Read a few minutes ahead in bulk and let a delay queue do the fine timing. The database answers large, rare queries instead of constant small ones.", good: ["Second-level timing without second-level polling"], bad: ["Late additions and cancellations need extra care"], pick: "The target is 10,000 a second within 2 s." }
+  ]}
+/>
+
+A cancelled run may already sit in the queue. Do not hunt for the message: the claim fails because the row says cancelled.
+
+For a repeating job, create the next run when the current one starts, not when it finishes, so a failure cannot end the series. A unique key on job id and due time makes that safe to repeat.
+
+</Section>
+
+<Section id="crash" title="When a worker goes quiet" eyebrow="03 · At least once">
+
+Silence is ambiguous. A quiet worker may be dead, or only paused and about to finish. If you hand the run to someone else, it can execute twice.
+
+<SequencePlayer
+  title="A slow worker wakes up late"
+  actors={[
+    { id: "a", label: "Worker A" },
+    { id: "db", label: "Run table" },
+    { id: "b", label: "Worker B" },
+    { id: "pay", label: "Payment API" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "claim run 82 (attempt 1)", state: { owner: "A", attempt: 1, charges: 0 } },
+    { from: "a", to: "pay", text: "charge, key = run-82", tone: "done", state: { owner: "A", attempt: 1, charges: 1 } },
+    { from: "a", to: "a", text: "frozen for 60 s", tone: "bad", note: "A long pause stops the heartbeats. The 30 s lease runs out." },
+    { from: "b", to: "db", text: "claim run 82 (attempt 2)", tone: "compare", state: { owner: "B", attempt: 2, charges: 1 } },
+    { from: "b", to: "pay", text: "charge, key = run-82", note: "Same key, so the payment service returns the first result and charges nothing.", tone: "compare" },
+    { from: "b", to: "db", text: "succeeded (attempt 2)", tone: "done" },
+    { from: "a", to: "db", text: "failed (attempt 1)", tone: "bad", note: "A wakes and reports. The write requires attempt 1 to still be current, so it is rejected." }
+  ]}
+/>
+
+Two guards do two different jobs. The attempt number protects **your records** from stale workers. The idempotency key protects **the outside world** from repeats. If a task cannot accept a key and must never repeat, say you would offer at-most-once for it: mark it taken first, and accept that a crash loses it.
+
+</Section>
+
+<Section id="recall" title="Likely follow-ups" eyebrow="04 · Rehearse">
+
+<FlipCards
+  cards={[
+    { front: "The scheduler was down for an hour. What now?", back: "Sweep overdue runs too, not just the future. Decide per job whether to run each missed slot, run once, or skip. Drain at a capped rate." },
+    { front: "A million jobs are all set for midnight.", back: "Spread the rows over shards, scale workers before the spike, and offer a jitter window to jobs that do not need the exact second." },
+    { front: "One customer floods the queue.", back: "Give tenants their own quotas or queues, so one backlog cannot delay everyone else's on-time starts." },
+    { front: "What goes wrong with `02:30 every day`?", back: "With daylight saving, that local time can happen twice or never. Store the time zone and define the rule, or schedule in UTC." },
+    { front: "How do you know you meet the 2 s target?", back: "Record actual start minus due time for every run. Alert on the high percentiles and on the age of the oldest overdue run." }
+  ]}
+/>
+
+</Section>

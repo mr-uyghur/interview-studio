@@ -1,0 +1,104 @@
+---
+id: "code/stack/valid-parentheses"
+subtitle: "Check that every bracket is closed by its own kind, newest first."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/stack/valid-parentheses"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "problem"
+    title: "What counts as valid"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "`([)]` has two of each bracket in matching kinds. Why is it invalid?"
+      options:
+        - "The counts are odd"
+        - "`(` closes while `[`, opened after it, is still open"
+        - "It starts with `(`"
+        - "Square brackets cannot sit inside round ones"
+      correctIndex: 1
+      explanation: "Pairs may nest or sit side by side, but they may not cross. Counting cannot see order."
+  - id: "idea"
+    title: "The newest one closes first"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The loop finished without returning false. What is still unchecked?"
+      options:
+        - "Nothing, the string is valid"
+        - "Whether any opener is still on the stack"
+        - "Whether the length is even"
+        - "Whether each closer matched"
+      correctIndex: 1
+      explanation: "A string such as `((` never fails inside the loop. Only the final empty check rejects it."
+  - id: "more"
+    title: "Follow-ups"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Writes the single pass with a closer-to-opener map."
+    - "Handles a leading closer and leftover openers."
+  senior:
+    - "Explains why a mismatch can return at once."
+    - "Explains why counters are enough for one bracket kind but not three."
+  staff:
+    - "Extends to real source text, where brackets inside strings and comments must be ignored, and reports the error position."
+---
+
+<Section id="problem" title="What counts as valid" eyebrow="01 · Understand">
+
+You are writing the bracket check for a small editor. The input holds only `()[]{}`. It is valid when every opener is closed by the **same kind**, in the **reverse order** of opening, and no closer is left without a partner.
+
+| Input | Valid? | Reason |
+| --- | --- | --- |
+| `{[()()]}` | yes | properly nested |
+| `([)]` | no | the pairs cross |
+| `(()` | no | one never closes |
+| `]()` | no | nothing to close |
+
+A first attempt is to delete `()`, `[]` and `{}` again and again until nothing changes. It works, but each pass rereads the string, so it can take `O(n²)`.
+
+</Section>
+
+<Section id="idea" title="The newest one closes first" eyebrow="02 · Idea">
+
+<TryFirst question="You read a `}`. Which earlier character do you need to look at?">
+
+Only the most recent opener that has not been closed. If it is `{`, they cancel. If it is anything else, the string is already broken.
+
+</TryFirst>
+
+"Most recent, not yet closed" is the top of a stack. Push openers. On a closer, pop and compare.
+
+Returning early is safe: the bracket on top can only be closed by the next closer, and that closer was the wrong one.
+
+Store a map from **closer to opener**. Then "is this a closer?" and "what should be on top?" are one lookup.
+
+Time is `O(n)`. Space is `O(n)`, for a string that is all openers.
+
+</Section>
+
+<Section id="more" title="Follow-ups" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    {
+      question: "What if there is only one kind of bracket?",
+      signal: "Keep a counter instead of a stack. It must never go below zero and must end at zero, which gives O(1) space.",
+      redFlag: "Checks only that the final count is zero, so `)(` passes."
+    },
+    {
+      question: "Can you reject some inputs before the loop?",
+      signal: "An odd length can never be valid. It is a small shortcut and does not change the O(n) bound."
+    },
+    {
+      question: "The text is real code with other characters. What changes?",
+      signal: "Skip anything that is not a bracket, and track whether you are inside a string or comment. Push line and column so you can point at the unclosed opener."
+    }
+  ]}
+/>
+
+</Section>

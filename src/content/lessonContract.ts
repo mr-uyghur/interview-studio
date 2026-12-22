@@ -1,4 +1,4 @@
-import type { ComponentType, ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import type {
   CurriculumNode,
   LessonFrontmatter,
@@ -37,29 +37,6 @@ export interface LiveLessonStudyCallbacks {
     passedCount: number,
     totalCount: number
   ) => Promise<void>;
-}
-
-export interface LiveLessonProps {
-  node: CurriculumNode;
-  study: LiveLessonStudyCallbacks;
-}
-
-export interface LiveModuleDefinition {
-  meta: LessonModuleMeta;
-  Component: ComponentType<LiveLessonProps>;
-}
-
-export interface SplitLessonShellProps {
-  node: CurriculumNode;
-  meta: LessonModuleMeta;
-  study: LiveLessonStudyCallbacks;
-  activeSectionId: string;
-  onActiveSectionChange: (sectionId: string) => void;
-  scrollSync: boolean;
-  onToggleScrollSync: () => void;
-  renderSectionBody: (sectionId: string) => ReactNode;
-  renderStage: () => ReactNode;
-  stageHeaderControls?: ReactNode;
 }
 
 /**

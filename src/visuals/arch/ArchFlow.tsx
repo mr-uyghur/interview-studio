@@ -1,5 +1,6 @@
 'use client';
 
+import { Inline } from '../Inline';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { checkProps } from '../checkProps';
@@ -138,7 +139,7 @@ export function ArchFlow(props: ArchFlowProps) {
               >
                 {stepIdx + 1}
               </span>
-              <p className="flex-1 font-sans text-sm leading-relaxed text-ink">{step.say}</p>
+              <p className="flex-1 font-sans text-sm leading-relaxed text-ink"><Inline>{step.say}</Inline></p>
               <div className="flex shrink-0 items-center gap-1">
                 <button type="button" aria-label="Previous step" disabled={stepIdx === 0} onClick={() => { setPlaying(false); setStepIdx((i) => i - 1); }} className="rounded-md border border-hairline p-1.5 text-ink-secondary hover:text-ink disabled:opacity-40">
                   <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -158,7 +159,7 @@ export function ArchFlow(props: ArchFlowProps) {
                 return <Icon className="mt-1 h-4 w-4 shrink-0 text-accent" aria-hidden />;
               })()}
               <span>
-                <strong className="font-semibold text-ink">{info.label}.</strong> {info.why ?? info.sub ?? ''}
+                <strong className="font-semibold text-ink">{info.label}.</strong> <Inline>{info.why ?? info.sub}</Inline>
               </span>
             </p>
           ) : added.length > 0 ? (

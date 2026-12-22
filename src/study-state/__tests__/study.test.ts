@@ -550,6 +550,25 @@ describe('/api/study route guards', () => {
     expect(prefOk.status).toBe(200);
     expect((await prefOk.json()).theme).toBe('light');
 
+    const stories = await import('@/app/api/study/stories/route');
+    const story = { title: 'Pager fire', context: 'c', action: 'a', result: 'r', learning: 'l', signalsJson: '["ownership"]', companyFitJson: '[]' };
+    expect((await stories.POST(post('/st', { ...story, title: ' ' }))).status).toBe(400);
+    expect((await stories.POST(post('/st', { ...story, signalsJson: '{"no":1}' }))).status).toBe(400);
+    const { id } = await (await stories.POST(post('/st', story))).json();
+    const edited = await (await stories.POST(post('/st', { ...story, id, title: 'Renamed' }))).json();
+    expect(edited).toMatchObject({ id, title: 'Renamed' });
+    expect((await getStudyRepository().getFullSnapshot()).stories).toHaveLength(1);
+    expect((await stories.DELETE(post('/st', { id }))).status).toBe(200);
+    expect((await getStudyRepository().getFullSnapshot()).stories).toHaveLength(0);
+
+    const practice = await import('@/app/api/study/practice/route');
+    const session = { kind: 'quiz', moduleId: null, title: 'Mixed', durationSec: 60, score: 80, detailJson: '{}' };
+    expect((await practice.POST(post('/pr', { ...session, kind: 'karaoke' }))).status).toBe(400);
+    expect((await practice.POST(post('/pr', { ...session, score: 101 }))).status).toBe(400);
+    expect((await practice.POST(post('/pr', { ...session, moduleId: 'nope/not/real' }))).status).toBe(400);
+    expect((await practice.POST(post('/pr', session))).status).toBe(200);
+    expect((await getStudyRepository().getFullSnapshot()).practice).toMatchObject([{ kind: 'quiz', score: 80 }]);
+
     getStudyRepository().close();
   });
 });

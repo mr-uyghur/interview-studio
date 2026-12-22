@@ -1,0 +1,154 @@
+---
+id: "code/depth-first-search/introduction"
+subtitle: "Follow one branch to its end, step back, try the next: one rule that solves most tree and graph questions."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "rule"
+    title: "Go deep, then back up"
+    eyebrow: "01 · The rule"
+    checkpoint:
+      prompt: "You run DFS on a graph that has a cycle, without a visited set. What happens?"
+      options:
+        - "It visits each node exactly twice"
+        - "It keeps calling itself around the cycle until the stack overflows"
+        - "It silently skips the cycle"
+        - "It turns into breadth-first order"
+      correctIndex: 1
+      explanation: "Nothing tells a call that the node was already entered, so the same loop of calls repeats and the stack grows without limit."
+  - id: "answers"
+    title: "Answers travel upward"
+    eyebrow: "02 · On trees"
+  - id: "when"
+    title: "Is it a DFS question?"
+    eyebrow: "03 · Recognise it"
+    checkpoint:
+      prompt: "You need the fewest moves from one cell of a maze to another. What do you reach for?"
+      options:
+        - "DFS, stopping at the first path found"
+        - "DFS with a visited set, keeping the shortest path"
+        - "Breadth-first search"
+        - "A preorder walk"
+      correctIndex: 2
+      explanation: "BFS reaches cells in order of distance, so the first arrival is the shortest. Plain DFS can arrive by a long route first."
+levelExpectations:
+  mid:
+    - "Writes recursive DFS on a tree and a graph without prompting, including the base case."
+    - "States O(V + E) for graphs and O(n) for trees."
+  senior:
+    - "Says what each call receives and returns before writing code."
+    - "Raises recursion depth as a risk and can switch to an explicit stack."
+  staff:
+    - "Chooses between DFS, BFS and union-find from the shape of the question and defends the choice."
+---
+
+<Section id="rule" title="Go deep, then back up" eyebrow="01 · The rule">
+
+Depth-first search (DFS) takes a neighbour, then a neighbour of that one, and keeps going until there is nowhere new to go. Then it steps back to the last place with an untried option.
+
+The computer remembers the way back for you: each recursive call sits on the **call stack** until the calls below it finish. Play this graph and watch the stack grow and shrink.
+
+<StepPlayer
+  title="DFS from A, with a cycle A–B–C"
+  frames={[
+    { title: "Start at A", note: "Mark A as visited and put its call on the stack.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "active", x: 0.1, y: 0.5 }, { id: "B", x: 0.4, y: 0.1 }, { id: "C", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B" }, { from: "B", to: "C" }, { from: "C", to: "A" }, { from: "B", to: "D" }, { from: "C", to: "E" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A", tone: "active" }] }
+    ] },
+    { title: "Go to B", note: "The first untried neighbour of A. No need to look at C yet.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.5 }, { id: "B", tone: "active", x: 0.4, y: 0.1 }, { id: "C", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "active" }, { from: "B", to: "C" }, { from: "C", to: "A" }, { from: "B", to: "D" }, { from: "C", to: "E" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B", tone: "active" }] }
+    ] },
+    { title: "Go on to C", note: "Still deeper. A and B are paused underneath.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.5 }, { id: "B", tone: "compare", x: 0.4, y: 0.1 }, { id: "C", tone: "active", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "active" }, { from: "C", to: "A" }, { from: "B", to: "D" }, { from: "C", to: "E" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B" }, { id: "C", value: "C", tone: "active" }] }
+    ] },
+    { title: "C sees A again: skip it", note: "A is already visited. Without this check the calls would loop A, B, C forever.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "bad", x: 0.1, y: 0.5 }, { id: "B", tone: "compare", x: 0.4, y: 0.1 }, { id: "C", tone: "active", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A", tone: "bad" }, { from: "B", to: "D" }, { from: "C", to: "E" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B" }, { id: "C", value: "C", tone: "active" }] }
+    ] },
+    { title: "C goes to E", note: "E has no other neighbours, so it is a dead end.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.5 }, { id: "B", tone: "compare", x: 0.4, y: 0.1 }, { id: "C", tone: "compare", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", tone: "active", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A" }, { from: "B", to: "D" }, { from: "C", to: "E", tone: "active" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B" }, { id: "C", value: "C" }, { id: "E", value: "E", tone: "active" }] }
+    ] },
+    { title: "Back up to B", note: "E returns, then C returns. B still has an untried neighbour. This stepping back is backtracking.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.5 }, { id: "B", tone: "active", x: 0.4, y: 0.1 }, { id: "C", tone: "done", x: 0.4, y: 0.9 }, { id: "D", x: 0.75, y: 0.1 }, { id: "E", tone: "done", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A" }, { from: "B", to: "D" }, { from: "C", to: "E", tone: "done" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B", tone: "active" }] }
+    ] },
+    { title: "B goes to D", note: "The last new node.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "compare", x: 0.1, y: 0.5 }, { id: "B", tone: "compare", x: 0.4, y: 0.1 }, { id: "C", tone: "done", x: 0.4, y: 0.9 }, { id: "D", tone: "active", x: 0.75, y: 0.1 }, { id: "E", tone: "done", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A" }, { from: "B", to: "D", tone: "active" }, { from: "C", to: "E", tone: "done" }] },
+      { kind: "stack", label: "Call stack", items: [{ id: "A", value: "A" }, { id: "B", value: "B" }, { id: "D", value: "D", tone: "active" }] }
+    ] },
+    { title: "Everything returns", note: "Order of first visits: A, B, C, E, D. Each node was entered once and each edge looked at from both ends.", panels: [
+      { kind: "graph", nodes: [{ id: "A", tone: "done", x: 0.1, y: 0.5 }, { id: "B", tone: "done", x: 0.4, y: 0.1 }, { id: "C", tone: "done", x: 0.4, y: 0.9 }, { id: "D", tone: "done", x: 0.75, y: 0.1 }, { id: "E", tone: "done", x: 0.75, y: 0.9 }], edges: [{ from: "A", to: "B", tone: "done" }, { from: "B", to: "C", tone: "done" }, { from: "C", to: "A" }, { from: "B", to: "D", tone: "done" }, { from: "C", to: "E", tone: "done" }] },
+      { kind: "stack", label: "Call stack", items: [] }
+    ] }
+  ]}
+/>
+
+<CodeTabs
+  title="The whole idea"
+  python={`def dfs(node):
+    if node in visited:
+        return
+    visited.add(node)
+    for nxt in graph[node]:
+        dfs(nxt)`}
+  typescript={`function dfs(node: string): void {
+  if (visited.has(node)) return;
+  visited.add(node);
+  for (const nxt of graph[node]) dfs(nxt);
+}`}
+/>
+
+</Section>
+
+<Section id="answers" title="Answers travel upward" eyebrow="02 · On trees">
+
+A binary tree has no cycles and one way into each node, so you can drop the visited set. What makes trees interesting is what comes **back**: each call returns a small fact about its subtree, and the parent combines two of them.
+
+Here the fact is "how deep am I?". Watch the badges fill from the leaves to the root.
+
+<AlgoTrace spec="code/depth-first-search/maximum-depth-of-binary-tree" title="Depth bubbling up" />
+
+</Section>
+
+<Section id="when" title="Is it a DFS question?" eyebrow="03 · Recognise it">
+
+<DecisionPath
+  title="Pick the search"
+  start="shape"
+  nodes={{
+    shape: { ask: "What does the question want?", options: [
+      { label: "Fewest steps, or level by level", to: "bfs" },
+      { label: "A fact about a tree or subtree", to: "tree" },
+      { label: "Which things are connected", to: "conn" },
+      { label: "Every way of choosing", to: "back" }
+    ] },
+    bfs: { answer: "Breadth-first search", why: "It expands in rings, so the first time you reach a node is by a shortest route when all steps cost the same." },
+    tree: { answer: "DFS with return values", why: "Ask what each child must report. Pass extra context down as arguments when a node depends on its ancestors." },
+    conn: { answer: "DFS with a visited set", why: "Start a fresh search from every unvisited node. The number of starts is the number of connected groups." },
+    back: { answer: "Backtracking", why: "DFS over partial choices: add one, recurse, undo it. It has its own module." }
+  }}
+/>
+
+<TradeoffTable
+  headers={["Shape", "Neighbours of a node", "Remember visits?", "Time"]}
+  rows={[
+    ["Binary tree", "left and right", "No", "O(n)"],
+    ["Graph", "its adjacency list", "Yes", "O(V + E)"],
+    ["Grid", "up, down, left, right", "Yes", "O(rows × cols)"]
+  ]}
+/>
+
+<Callout tone="warn" title="Deep inputs">
+
+Recursion uses one frame per level. A chain of 100,000 nodes can overflow: Python stops at about 1,000 frames by default. Say so, and offer an explicit stack.
+
+</Callout>
+
+</Section>

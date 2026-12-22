@@ -1,0 +1,98 @@
+---
+id: "code/greedy/gas-station"
+subtitle: "One failed stretch of road rules out every start inside it, so a single pass finds where to begin."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/greedy/gas-station"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "loop"
+    title: "A circular road"
+    eyebrow: "01 · Understand"
+  - id: "skip"
+    title: "Skip the whole stretch"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Starting at station 2, the tank first goes negative after station 6. Why is station 4 not worth trying?"
+      options:
+        - "Station 4 has less gas than station 2"
+        - "The drive from 2 reached 4 with zero or more fuel, so starting fresh at 4 is no better and also fails by station 6"
+        - "Only the first station of a stretch can be an answer"
+        - "The total gas is negative"
+      correctIndex: 1
+      explanation: "Arriving at 4 with leftover fuel is at least as good as starting there empty. If even that run died, the empty one dies no later."
+  - id: "proof"
+    title: "Why the survivor works"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The pass ends with start = 5. Which fact guarantees the lap can be completed past the end of the array?"
+      options:
+        - "Station 5 has the most gas"
+        - "The tank is positive at the last station"
+        - "Total gas is at least total cost"
+        - "Every earlier station has a negative net value"
+      correctIndex: 2
+      explanation: "The skipped part loses fuel, but the total is not negative, so what was saved from station 5 onward is enough to pay for it."
+levelExpectations:
+  mid:
+    - "Gets the O(n²) simulation right, then finds the single pass with a reset."
+  senior:
+    - "Proves both halves: why failed starts can be skipped and why the last candidate completes the loop."
+    - "Uses the total as the feasibility test."
+  staff:
+    - "Restates it as finding where the running sum is lowest, and discusses ties when several starts work."
+---
+
+<Section id="loop" title="A circular road" eyebrow="01 · Understand">
+
+Stations sit on a ring. At station `i` you collect `gas[i]`, then spend `cost[i]` driving to the next one. The tank starts empty and has no size limit.
+
+Return a station from which you can complete one lap, or `-1`. Assume at most one station works.
+
+Only the difference `gas[i] − cost[i]` matters. The animation shows that number for each leg. Trying every start and simulating a lap is `O(n²)`.
+
+</Section>
+
+<Section id="skip" title="Skip the whole stretch" eyebrow="02 · Idea">
+
+Two checks solve it.
+
+**Is there enough fuel at all?** If the differences add up to less than 0, no start works.
+
+**Where to start?** Drive from a candidate. The first time the tank goes negative, after station `i`, give up on the candidate **and on every station up to `i`**.
+
+That is safe because you reached each of those stations with 0 or more in the tank. Starting there with nothing can only be worse. So the next candidate is `i + 1`, and the scan never goes back.
+
+</Section>
+
+<Section id="proof" title="Why the survivor works" eyebrow="03 · Interview">
+
+The pass only checks the final candidate up to the end of the array. It never drives the wrapped part. Here is why it does not need to.
+
+<Steps
+  items={[
+    { title: "Split the road", text: "Before the candidate are failed stretches, each with a negative sum. From the candidate to the end, the running tank never drops below 0; call its final value R." },
+    { title: "Wrap around", text: "Inside a failed stretch the running sum stays at 0 or more until its last leg. So the lowest points of the earlier part are the stretch ends." },
+    { title: "Find the worst moment", text: "The lowest of those is just before the candidate, where all the losses have added up. The tank there is R minus the losses, which equals the total." },
+    { title: "Conclude", text: "The total is 0 or more, so even the worst moment is not negative. The lap completes." }
+  ]}
+/>
+
+<Callout tone="warn" title="The reset alone is not enough">
+
+Without the total check, `gas = [1, 5]` and `cost = [6, 2]` would return station 1, although the trip loses 2 units overall.
+
+</Callout>
+
+<FollowUps
+  items={[
+    { question: "What if several stations work?", signal: "The scan returns the first of them in array order: it only skips stations it has proved cannot work.", redFlag: "Claims the answer is always unique without it being given." },
+    { question: "Do it without computing the sums first.", signal: "Accumulate `total` inside the same loop and test it at the end. Same work, one pass." }
+  ]}
+/>
+
+</Section>

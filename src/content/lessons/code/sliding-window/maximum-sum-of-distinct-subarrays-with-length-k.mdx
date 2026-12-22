@@ -1,0 +1,82 @@
+---
+id: "code/sliding-window/maximum-sum-of-distinct-subarrays-with-length-k"
+subtitle: "Slide a running sum and a count map together, and only trust the sum when the map has k keys."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/sliding-window/maximum-sum-of-distinct-subarrays-with-length-k"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "ask"
+    title: "Sum, with a condition"
+    eyebrow: "01 · Understand"
+  - id: "state"
+    title: "Two things to carry"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The window has k = 4 items and the count map has 3 keys. What do you know?"
+      options:
+        - "Exactly one value appears four times"
+        - "At least one value appears more than once"
+        - "The window is not full yet"
+        - "All values are different"
+      correctIndex: 1
+      explanation: "Four items shared among three keys means some key holds two or more."
+  - id: "bugs"
+    title: "Bugs to avoid"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You lower a count to 0 but leave the key in the map. What breaks?"
+      options:
+        - "The running sum becomes wrong"
+        - "The loop never ends"
+        - "The number of keys no longer equals the number of distinct values in the window"
+        - "Nothing, a zero is harmless"
+      correctIndex: 2
+      explanation: "The size test reads keys, so a dead key can make a window with a repeat look valid."
+levelExpectations:
+  mid:
+    - "Keeps a sum and a frequency map in step and deletes empty keys."
+  senior:
+    - "States that the size test is O(1) and does not rescan the window."
+    - "Compares the fixed window with a jumping variable window and can write either."
+  staff:
+    - "Discusses memory when values come from a huge range and why the map is bounded by k."
+---
+
+<Section id="ask" title="Sum, with a condition" eyebrow="01 · Understand">
+
+A music app scores each track. A **set** is `k` tracks played back to back, and it only counts if **no score value repeats** inside it. Given positive scores `nums`, return the largest total of a valid set, or `0` if there is none.
+
+The length is fixed, so the window slides exactly as for a plain sum. The new part is knowing, cheaply, whether the current window is allowed.
+
+</Section>
+
+<Section id="state" title="Two things to carry" eyebrow="02 · Idea">
+
+- `total`, the sum of the window.
+- `counts`, how many copies of each value are inside.
+
+When a value leaves, lower its count and **delete the key at zero**. Then `len(counts)` is the number of different values. A full window is valid exactly when that number is `k`.
+
+A set alone is not enough: with `[7, 7]` inside, removing one `7` would remove the only record of the other.
+
+</Section>
+
+<Section id="bugs" title="Bugs to avoid" eyebrow="03 · Interview">
+
+<FlipCards
+  cards={[
+    { front: "Why is the sum updated even for windows with a repeat?", back: "The next window is built from this one. Skip an update and every later sum is wrong." },
+    { front: "Why can len(counts) == k not be true while the window is still filling?", back: "Fewer than k items cannot produce k different keys, so no separate fullness test is needed." },
+    { front: "What if values could be negative?", back: "Starting best at 0 would hide an all-negative answer. Keep a found flag or start at minus infinity, then map no result to 0." }
+  ]}
+/>
+
+<Callout tone="insight" title="Another route">
+You can also let the left edge jump past the previous copy of any repeated value, and record a sum whenever the window reaches length k. It is the same O(n), with the sum still reduced one item at a time.
+</Callout>
+
+</Section>

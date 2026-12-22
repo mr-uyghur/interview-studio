@@ -1,0 +1,198 @@
+---
+id: "system-design/in-the-wild/figma-multiplayer"
+subtitle: "Many people edit one design file at once, and one server per file keeps the merge rule almost embarrassingly simple."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Figma's 2019 post; we did not re-read the original."
+    - "Figma's system has changed since 2019. How it recovers documents today may differ from what is shown."
+sections:
+  - id: "problem"
+    title: "Pick the merge rule"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "What lets Figma drop the timestamps a pure CRDT register needs?"
+      options:
+        - "Design files never have concurrent edits"
+        - "Clients keep their clocks in sync"
+        - "One server sees every write, so arrival order decides"
+        - "Each object can only be edited by one person"
+      correctIndex: 2
+      explanation: "Timestamps exist so replicas can agree with no referee. With one referee, the order it receives writes is the order."
+  - id: "model"
+    title: "Last writer wins, per property"
+    eyebrow: "02 · The change"
+    checkpoint:
+      prompt: "You recolor a box red, then receive a teammate's older blue before your write is acknowledged. What should your screen do?"
+      options:
+        - "Keep red and ignore that incoming value"
+        - "Show blue until the acknowledgment arrives"
+        - "Mix the two colors"
+        - "Undo your edit and ask you to choose"
+      correctIndex: 0
+      explanation: "Your write will reach the server after the blue one, so red wins anyway. Showing blue would only flicker."
+  - id: "tree"
+    title: "Moving things in a tree"
+    eyebrow: "03 · The hard part"
+  - id: "server"
+    title: "One process per file"
+    eyebrow: "04 · Infrastructure"
+    checkpoint:
+      prompt: "What new problem does one process per document create?"
+      options:
+        - "Edits to different files must be ordered globally"
+        - "Clients must agree on a shared clock"
+        - "The merge rule becomes much harder"
+        - "A dead process must be replaced without two owners"
+      correctIndex: 3
+      explanation: "Ordering is easy only while exactly one process accepts writes. Failover has to protect that."
+levelExpectations:
+  mid:
+    - "Optimistic local edits over a WebSocket, with one server ordering them."
+    - "Explains what happens when two people change the same thing."
+  senior:
+    - "Chooses between OT, CRDT and server-ordered last-writer-wins from the data's shape."
+    - "Handles reconnect, offline edits and cycles in the tree."
+  staff:
+    - "Routes each document to exactly one owner and fences the old one on failover."
+    - "States what can be lost if the owner dies, and how a journal shrinks it."
+---
+
+<Section id="problem" title="Pick the merge rule" eyebrow="01 · The problem">
+
+Figma is a design tool in the browser. Several people work in one file, edits must show instantly, someone may be offline for hours, and in the end every screen must match.
+
+Evan Wallace's 2019 post **How Figma's multiplayer technology works** explains the choice. The three candidates:
+
+<TradeoffTable
+  headers={["Approach", "How conflicts are settled", "Cost"]}
+  rows={[
+    ["Operational transformation (OT)", "Rewrite each edit around the edits it raced with", "Very subtle to get right. Built for text."],
+    ["Pure CRDT", "Replicas merge in any order and still agree", "Extra metadata, because no one is in charge"],
+    ["Server-ordered, last writer wins", "The write that reaches the server last stays", "Needs a single server per document"]
+  ]}
+/>
+
+Figma took the third: ideas borrowed from CRDTs, with the parts that exist only for serverless merging removed.
+
+</Section>
+
+<Section id="model" title="Last writer wins, per property" eyebrow="02 · The change">
+
+A file is a tree of objects. Each object has an ID and properties such as color, width or name. The server keeps the latest value of each **(object, property)** pair.
+
+So two people changing different properties never clash. Two people changing the same one get a single winner. For shapes that is fine. For text it means concurrent typing in one field is **not** merged, a limit Figma accepted.
+
+<SequencePlayer
+  title="Why your own edit does not flicker"
+  actors={[
+    { id: "you", label: "You" },
+    { id: "s", label: "Document server" },
+    { id: "bo", label: "Teammate" }
+  ]}
+  steps={[
+    { from: "bo", to: "s", text: "fill = blue", note: "Your teammate writes first. Their change is on its way to you.", state: { server: "blue", yourScreen: "grey" } },
+    { from: "you", to: "s", text: "fill = red", note: "You apply red locally at once and send it. It is not acknowledged yet.", state: { server: "blue", yourScreen: "red" } },
+    { from: "s", to: "you", text: "fill = blue", tone: "compare", note: "Blue arrives. Your red is newer and unacknowledged, so your client ignores blue.", state: { server: "blue", yourScreen: "red" } },
+    { from: "s", to: "bo", text: "fill = red", note: "The server receives red after blue, so red wins and is relayed.", state: { server: "red", yourScreen: "red" } },
+    { from: "s", to: "you", text: "ack", tone: "done", note: "Everyone agrees on red.", state: { server: "red", yourScreen: "red" } }
+  ]}
+/>
+
+Creating an object uses an ID that includes the client's own ID, so it works offline. Deleting removes the object's data from the server; the client that deleted it keeps a copy for undo.
+
+</Section>
+
+<Section id="tree" title="Moving things in a tree" eyebrow="03 · The hard part">
+
+Implementing "move" as delete plus recreate would give the object a new ID, and a teammate's recolor of the old one would vanish. Instead, the parent is an ordinary property of the child. Sibling order is a fraction between 0 and 1, stored together with the parent.
+
+<StepPlayer
+  title="Reorder cheaply, and refuse cycles"
+  frames={[
+    { title: "Two layers, at 0.2 and 0.6", note: "Order comes from the numbers, so no list of children has to be rewritten.", panels: [{ kind: "tree", label: "file", root: "page", nodes: [
+      { id: "page", value: "Page", children: ["a", "b"] },
+      { id: "a", value: "A", badge: "0.2" },
+      { id: "b", value: "B", badge: "0.6" }
+    ] }] },
+    { title: "Drop C between them", note: "C takes a number between its neighbours. One write, and nobody else changes.", panels: [{ kind: "tree", label: "file", root: "page", nodes: [
+      { id: "page", value: "Page", children: ["a", "c", "b"] },
+      { id: "a", value: "A", badge: "0.2" },
+      { id: "c", value: "C", badge: "0.4", tone: "active" },
+      { id: "b", value: "B", badge: "0.6" }
+    ] }] },
+    { title: "You move A into B", note: "Valid: the server accepts A.parent = B.", panels: [{ kind: "tree", label: "file", root: "page", nodes: [
+      { id: "page", value: "Page", children: ["c", "b"] },
+      { id: "c", value: "C", badge: "0.4" },
+      { id: "b", value: "B", badge: "0.6", children: ["a"] },
+      { id: "a", value: "A", tone: "done" }
+    ] }] },
+    { title: "Meanwhile a teammate moved B into A", note: "Each write alone is legal, but together they make a loop cut off from the page. The server rejects the second one.", panels: [{ kind: "graph", label: "parent links", nodes: [
+      { id: "a", label: "A", tone: "bad", x: 0.25, y: 0.5 },
+      { id: "b", label: "B", tone: "bad", x: 0.75, y: 0.5 }
+    ], edges: [
+      { from: "a", to: "b", label: "parent", directed: true, tone: "done" },
+      { from: "b", to: "a", label: "rejected", directed: true, tone: "bad" }
+    ] }] }
+  ]}
+/>
+
+For a moment the teammate's client can hold both links. Figma's client hides those objects until the server's answer puts them back.
+
+</Section>
+
+<Section id="server" title="One process per file" eyebrow="04 · Infrastructure">
+
+Arrival order is only a rule if a single process receives all the writes. Each open document has its own server process, and its editors connect to it over WebSockets.
+
+<ArchFlow
+  title="One owner per document"
+  stages={["Live editing", "Survives a crash"]}
+  nodes={[
+    { id: "a", kind: "client", label: "Editor A", at: [0, 0] },
+    { id: "b", kind: "client", label: "Editor B", at: [0, 2] },
+    { id: "lb", kind: "lb", label: "Router", sub: "file → process", at: [1.5, 1], why: "Sends everyone on the same file to the same process. The exact mechanism here is our own sketch." },
+    { id: "doc", kind: "service", label: "Document process", sub: "tree in memory", at: [3, 1], why: "The single referee for this file." },
+    { id: "store", kind: "blob", label: "File storage", sub: "checkpoints", at: [4.5, 0], why: "A full copy of the file, saved periodically." },
+    { id: "journal", kind: "db", label: "Change journal", sub: "recent edits", at: [4.5, 2], since: 1, why: "Appending each recent change narrows what a crash can lose. Figma described adding one in a later post." },
+    { id: "next", kind: "service", label: "Replacement", sub: "takes over", at: [3, 2.6], since: 1 }
+  ]}
+  edges={[
+    { from: "a", to: "lb" }, { from: "b", to: "lb" }, { from: "lb", to: "doc" },
+    { from: "doc", to: "store" },
+    { from: "doc", to: "journal", since: 1 },
+    { from: "lb", to: "next", since: 1 },
+    { from: "next", to: "journal", since: 1 },
+    { from: "next", to: "store", since: 1 }
+  ]}
+  flows={[
+    { id: "edit", label: "One edit", steps: [
+      { from: "a", to: "lb", packet: "width = 240", say: "A's screen already shows it." },
+      { from: "lb", to: "doc", say: "The file's own process receives it." },
+      { from: "doc", to: "journal", packet: "append", tone: "async", say: "The change is recorded." },
+      { from: "doc", to: "lb", packet: "width = 240", say: "The winning value goes out." },
+      { from: "lb", to: "b", say: "B's screen updates." }
+    ] },
+    { id: "crash", label: "The process dies", steps: [
+      { from: "lb", to: "next", packet: "new owner", tone: "slow", down: ["doc"], say: "Something must decide the old process is gone and make sure it cannot write any more." },
+      { from: "next", to: "store", packet: "load", down: ["doc"], say: "Load the last checkpoint." },
+      { from: "next", to: "journal", packet: "replay", down: ["doc"], say: "Apply the changes recorded since then." },
+      { from: "a", to: "lb", packet: "reconnect", tone: "slow", down: ["doc"], say: "Clients reconnect, download a fresh copy and reapply their unacknowledged edits." }
+    ] }
+  ]}
+/>
+
+Offline work uses the same path: download the file again, reapply your edits on top, reconnect. There is no old session to repair. Note the risk: your stale edit now arrives last, so it beats newer changes to the same property.
+
+<FollowUps
+  items={[
+    { question: "Would you use this for a text editor?", signal: "No: one value per property loses concurrent typing. Use OT or a text CRDT for that field.", redFlag: "Claiming last-writer-wins merges text." },
+    { question: "One file gets 500 editors. Now what?", signal: "The single process is the limit: batch and throttle updates, cap editors, or make extras view-only. Splitting a file across owners brings ordering problems back." }
+  ]}
+/>
+
+</Section>

@@ -33,6 +33,8 @@ export function transpileTypeScriptFiles(files: VirtualFile[]): string {
   const chunks = ordered.map((file) => {
     const { code } = transform(file.content, {
       transforms: ['typescript'],
+      // Browsers support `?.` and `??`. Without this Sucrase puts helpers on line 1, before `export`.
+      disableESTransforms: true,
     });
 
     // Strip relative ES imports between virtual files and module export modifiers

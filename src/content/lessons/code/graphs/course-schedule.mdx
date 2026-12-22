@@ -1,0 +1,91 @@
+---
+id: "code/graphs/course-schedule"
+subtitle: "Decide whether a set of prerequisite rules can ever be satisfied, which means hunting for a directed cycle."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/graphs/course-schedule"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "rules"
+    title: "Can the rules be met?"
+    eyebrow: "01 · Understand"
+  - id: "colours"
+    title: "Three marks, not two"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is a single visited flag not enough to find a directed cycle?"
+      options:
+        - "It uses too much memory"
+        - "It cannot tell a node on the current path from one finished earlier"
+        - "It fails when the graph has separate pieces"
+        - "It only works with breadth-first search"
+      correctIndex: 1
+      explanation: "Two paths meeting at one node is fine. Only an edge back into the path you are standing on closes a loop."
+  - id: "pitfalls"
+    title: "What goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You remove the line that marks a course as cleared (state 2). What happens?"
+      options:
+        - "Valid diamonds get reported as cycles"
+        - "Real cycles are missed"
+        - "Nothing changes at all"
+        - "The search never ends"
+      correctIndex: 0
+      explanation: "The course stays marked as on the path after you leave it, so reaching it a second way looks like a loop."
+levelExpectations:
+  mid:
+    - "Models courses as nodes and rules as directed edges, and picks the edge direction on purpose."
+    - "Finds the cycle with either Kahn's algorithm or a three-state search."
+  senior:
+    - "Explains why clearing a node makes the whole search linear."
+    - "Can return the courses on the cycle, not only a yes or no."
+  staff:
+    - "Raises stack depth on long chains and switches to an explicit stack or Kahn's algorithm."
+---
+
+<Section id="rules" title="Can the rules be met?" eyebrow="01 · Understand">
+
+A training programme has courses `0` to `numCourses − 1`. A pair `[course, before]` says `before` must be done first. Can a student finish them all?
+
+Draw an arrow from `before` to `course`. The only thing that can block the student is a chain of arrows that returns to where it started. So the question is: **does this directed graph contain a cycle?**
+
+Watch the direction. The pair lists the course first, so the arrow runs from the second number to the first.
+
+</Section>
+
+<Section id="colours" title="Three marks, not two" eyebrow="02 · Idea">
+
+Walk forward from a course with depth-first search and give every course one of three marks:
+
+- **0, new:** not seen yet.
+- **1, on the path:** you are still inside its search.
+- **2, cleared:** its search finished without finding a loop.
+
+Meeting a **1** means the path has bitten its own tail. Meeting a **2** is harmless: nothing reachable from it leads to a cycle, so skip it.
+
+Play the first example and watch course 3 get reached twice. Then play the circular one.
+
+That skip is also the speed. Each course is entered once and each arrow followed once: `O(V + E)`.
+
+</Section>
+
+<Section id="pitfalls" title="What goes wrong" eyebrow="03 · Interview">
+
+<Approaches
+  title="Ways to hunt for the loop"
+  items={[
+    { name: "DFS with visited only", verdict: "breaks", how: "Report a cycle whenever the search meets a seen node.", bad: ["Flags two routes to one course as a loop"] },
+    { name: "Fresh DFS from every course", verdict: "works", how: "Track only the current path and unmark on the way out.", good: ["Correct"], bad: ["Re-walks shared parts, which can grow exponentially"] },
+    { name: "Three marks, or Kahn's algorithm", verdict: "scales", how: "Remember cleared courses, or repeatedly remove courses with no unmet prerequisite.", good: ["Linear in courses plus rules"] }
+  ]}
+/>
+
+<Callout tone="warn" title="Long chains">
+A chain of thousands of courses can exceed Python's default recursion limit of 1000. Offer Kahn's algorithm or your own stack.
+</Callout>
+
+</Section>

@@ -1,0 +1,96 @@
+---
+id: "code/breadth-first-search/level-order-sum"
+subtitle: "Total each depth of a tree by restarting a running sum every time a new level begins."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/level-order-sum"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "One total per depth"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Where the total lives"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You move `total = 0` above the outer loop. What does the output become?"
+      options:
+        - "The same answer"
+        - "Running totals: each entry includes every level above it"
+        - "Only the last level's sum"
+        - "A single number for the whole tree"
+      correctIndex: 1
+      explanation: "The append still happens once per level, but the total is never cleared, so it keeps accumulating."
+  - id: "traps"
+    title: "Same skeleton, other questions"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You must return the level with the largest sum. Values may be negative. What should `best` start as?"
+      options:
+        - "0"
+        - "The first value in the queue after the root"
+        - "Negative infinity"
+        - "The number of nodes"
+      correctIndex: 2
+      explanation: "If every level sums to less than zero, a start of 0 is never beaten and the answer is wrong."
+levelExpectations:
+  mid:
+    - "Places the reset, the accumulation and the append in the right loops."
+  senior:
+    - "Turns the same loop into average, maximum or best level with a one-line change."
+    - "Asks about negative values and very large sums."
+  staff:
+    - "Notes that sums are order independent, so a level could be split across workers and combined."
+---
+
+<Section id="problem" title="One total per depth" eyebrow="01 · Understand">
+
+Return a list where entry `d` is the sum of all node values at depth `d`.
+
+<BackOfEnvelope
+  items={[
+    { label: "Depth 0", formula: "6", result: "6" },
+    { label: "Depth 1", formula: "4 + 9", result: "13" },
+    { label: "Depth 2", formula: "2 + (−5) + 3", result: "0", note: "Zero is a real sum. It is not the same as a missing level." }
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Where the total lives" eyebrow="02 · Idea">
+
+Start from the level-order search: read the queue length, then pop that many nodes. The only design question is which loop owns each line.
+
+<Steps
+  items={[
+    { title: "Outer loop, before", text: "`total = 0`. A new depth starts clean." },
+    { title: "Inner loop", text: "Add the popped value and push its children." },
+    { title: "Outer loop, after", text: "Append `total`. No more nodes of this depth exist." }
+  ]}
+/>
+
+The total is safe to publish at that moment because children join the queue **behind** the counted nodes. Nothing at the current depth can appear later.
+
+Time is `O(n)`. The queue holds at most one level plus part of the next.
+
+</Section>
+
+<Section id="traps" title="Same skeleton, other questions" eyebrow="03 · Interview">
+
+Change what the inner loop remembers and you have solved a different problem:
+
+<FlipCards
+  cards={[
+    { front: "Average of each level", back: "Keep the sum, then divide by the saved size. The size is never 0 inside the loop." },
+    { front: "Largest value in each level", back: "Start `top` at negative infinity, or at the first popped value, and take the max." },
+    { front: "Depth with the largest sum", back: "Compare each finished total with the best so far. Use a strict comparison to keep the shallowest on ties." },
+    { front: "Sum of the deepest level only", back: "Overwrite one variable per level. Its final value is the answer." }
+  ]}
+/>
+
+In languages with 32-bit integers, a wide level of large values can overflow. Use a 64-bit total.
+
+</Section>

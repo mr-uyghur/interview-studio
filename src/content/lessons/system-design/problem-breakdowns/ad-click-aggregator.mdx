@@ -1,0 +1,198 @@
+---
+id: "system-design/problem-breakdowns/ad-click-aggregator"
+subtitle: "Count ad clicks by the minute, fast enough for dashboards and exact enough to send a bill."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic, event size and storage figures are our own worked estimates."
+sections:
+  - id: "job"
+    title: "Money rides on the count"
+    eyebrow: "01 · The job"
+  - id: "pipeline"
+    title: "From click to chart"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "The click service marks an impression ID as seen in Redis, then fails to write the click to the log. The browser retries. What happens?"
+      options:
+        - "The retry is dropped as a duplicate, so the click is lost"
+        - "The click is counted twice"
+        - "The log rejects the retry"
+        - "Nothing, because Redis and the log commit together"
+      correctIndex: 0
+      explanation: "Two separate systems do not commit together. Remembering an ID before the click is safely stored turns a failure into data loss. Deduplicate after the log, where the event already exists."
+  - id: "time"
+    title: "Which minute does a click belong to?"
+    eyebrow: "03 · Time and lateness"
+    checkpoint:
+      prompt: "A stream job restarts from its last checkpoint and replays 30 seconds of clicks. Which write keeps the minute totals right?"
+      options:
+        - "Add the recomputed count to the stored count"
+        - "Delete the whole hour and wait"
+        - "Set the row for (ad, minute) to the recomputed total"
+        - "Skip writing until the next minute"
+      correctIndex: 2
+      explanation: "Setting a value twice gives the same result as setting it once. Adding it twice does not."
+  - id: "scale"
+    title: "Hot ads and slow queries"
+    eyebrow: "04 · Scale"
+  - id: "trust"
+    title: "Proving the number"
+    eyebrow: "05 · Correctness"
+levelExpectations:
+  mid:
+    - "A redirect that records the click, a queue, an aggregation step and a query store."
+    - "Explains why raw events cannot be grouped on every dashboard load."
+  senior:
+    - "Separates deduplication, late events and replay safety, with a mechanism for each."
+    - "Sizes the stream and handles one ad that takes most of the traffic."
+  staff:
+    - "Defines when a number is final and billable, and how corrections reach it."
+    - "Reconciles the fast path against the raw archive and names who is paged on a gap."
+---
+
+<Section id="job" title="Money rides on the count" eyebrow="01 · The job">
+
+A person clicks an ad. We record it and send them to the advertiser. Later the advertiser asks, "How many clicks did ad 42 get each minute today?" They pay by that answer.
+
+<KeyIdeas
+  items={[
+    { icon: "money", title: "Never lose a click", text: "Once we redirect, the click must be stored somewhere that survives a crash." },
+    { icon: "check", title: "Count each one once", text: "Double clicks, retries and replays must not raise the bill." },
+    { icon: "gauge", title: "Charts feel live", text: "Queries answer in under a second, about clicks from a minute or so ago." }
+  ]}
+/>
+
+<Estimator
+  title="How much data is this?"
+  inputs={[
+    { id: "avg", label: "Average clicks per second", min: 100, max: 20000, value: 2000, step: 100 },
+    { id: "ads", label: "Ads with a click today", min: 10000, max: 10000000, value: 1000000, log: true },
+    { id: "size", label: "Bytes per raw click", min: 100, max: 1000, value: 300, step: 50 }
+  ]}
+  outputs={[
+    { id: "daily", label: "Clicks per day", formula: "avg * 86400" },
+    { label: "Peak, at 10× average", formula: "avg * 10", unit: "/s", note: "Size the intake for this." },
+    { label: "Raw data per day", formula: "daily * size", unit: "bytes", note: "Cheap to keep in object storage." },
+    { label: "Most rows per day after rollup", formula: "min(daily, ads * 1440)", note: "One row per ad per minute at most. Quiet ads make far fewer." }
+  ]}
+/>
+
+</Section>
+
+<Section id="pipeline" title="From click to chart" eyebrow="02 · Architecture">
+
+The ad links to us, not to the advertiser, so every click passes through our server and gets a `302`. A link straight to the advertiser, with a side request to count it, is easy to block or lose.
+
+<ArchFlow
+  title="Ad click aggregator"
+  stages={["One database", "Stream it", "Check it"]}
+  nodes={[
+    { id: "browser", kind: "client", label: "Browser", at: [0, 1] },
+    { id: "click", kind: "service", label: "Click service", sub: "record, then 302", at: [1.3, 1], copies: 3, why: "Verifies the signed impression ID, stores the click, redirects. Keeps no state." },
+    { id: "db", kind: "db", label: "Clicks table", sub: "GROUP BY on read", at: [3.9, 1], until: 0, why: "Fine for a demo. Every chart scans raw rows while clicks are still being inserted." },
+    { id: "log", kind: "stream", label: "Click log", sub: "Kafka, by ad ID", at: [2.6, 1], since: 1, why: "A durable buffer. A slow consumer falls behind here instead of dropping clicks." },
+    { id: "flink", kind: "worker", label: "Stream job", sub: "dedupe + 1 min sums", at: [3.9, 1], since: 1, copies: 2, why: "Keeps recently seen impression IDs and open minute windows, both checkpointed." },
+    { id: "olap", kind: "db", label: "Analytics store", sub: "ad, minute, clicks", at: [5.2, 1], since: 1, why: "A column store holding small rows that are already summed." },
+    { id: "api", kind: "service", label: "Query API", at: [5.2, 2.2], since: 1 },
+    { id: "adv", kind: "client", label: "Advertiser", at: [3.9, 2.2], since: 1 },
+    { id: "raw", kind: "blob", label: "Raw archive", sub: "every click", at: [2.6, 0], since: 2, why: "The evidence. Anything derived can be rebuilt from here." },
+    { id: "batch", kind: "scheduler", label: "Batch recount", sub: "hourly", at: [4.5, 0], since: 2, why: "Recounts from raw files with simple code and overwrites rows that disagree." }
+  ]}
+  edges={[
+    { from: "browser", to: "click" },
+    { from: "click", to: "db", until: 0 },
+    { from: "click", to: "log", since: 1 },
+    { from: "log", to: "flink", since: 1 },
+    { from: "flink", to: "olap", since: 1 },
+    { from: "adv", to: "api", since: 1 },
+    { from: "api", to: "olap", since: 1 },
+    { from: "log", to: "raw", label: "copy", since: 2 },
+    { from: "raw", to: "batch", since: 2 },
+    { from: "batch", to: "olap", label: "corrects", since: 2 }
+  ]}
+  flows={[
+    { id: "click", label: "One click", steps: [
+      { from: "browser", to: "click", packet: "GET /c?imp=9f3", say: "The link carries an impression ID that we signed when the ad was shown." },
+      { from: "click", to: "log", packet: "click 9f3", say: "Wait for the log to confirm the write. Only now is the click safe." },
+      { from: "click", to: "browser", packet: "302", say: "Send the person on. Nothing slow happens before this." },
+      { from: "log", to: "flink", packet: "read", tone: "async", say: "The job drops the ID if it has seen it, else adds it to that minute." },
+      { from: "flink", to: "olap", packet: "ad 42, 12:03, 812", tone: "async", say: "It writes the running total for the minute every few seconds." }
+    ] },
+    { id: "query", label: "Open a dashboard", steps: [
+      { from: "adv", to: "api", packet: "ad 42, today", say: "The advertiser asks for one ad over a time range." },
+      { from: "api", to: "olap", packet: "range scan", say: "At most 1,440 small rows for a day." },
+      { from: "api", to: "adv", packet: "series", say: "The chart draws in well under a second." }
+    ] },
+    { id: "down", label: "Stream job dies", steps: [
+      { from: "browser", to: "click", packet: "GET /c?imp=a17", down: ["flink"], say: "The counting job has crashed. People keep clicking." },
+      { from: "click", to: "log", packet: "click a17", say: "Intake does not depend on the job, so nothing is lost." },
+      { from: "click", to: "browser", packet: "302", say: "The person notices nothing. Dashboards go stale." },
+      { from: "log", to: "flink", packet: "replay", tone: "slow", say: "The restarted job loads its checkpoint and reads on from the saved position." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="time" title="Which minute does a click belong to?" eyebrow="03 · Time and lateness">
+
+Use the time the click happened, stamped by the click service, not the time the job processed it. After an outage, processing time would pile an hour of clicks into one minute.
+
+Events can arrive out of order. A **watermark** is the job's statement that it has probably seen everything up to some time. It closes a minute when the watermark passes it. Move the waiting time and watch what gets dropped.
+
+<Concept3D scene="windows" set={{ kind: "tumbling" }} title="Waiting longer catches more, but answers later" />
+
+Very late clicks go to a side output and are picked up by the recount. The other danger is replay after a crash:
+
+<SequencePlayer
+  title="Why the sink must overwrite"
+  actors={[
+    { id: "job", label: "Stream job" },
+    { id: "store", label: "Analytics store" }
+  ]}
+  steps={[
+    { from: "job", to: "store", text: "12:03 = 500", state: { stored: 500, checkpoint: "after 400" } },
+    { from: "job", to: "job", text: "crash", tone: "bad", note: "It restarts from a checkpoint taken when the count was 400.", state: { stored: 500, checkpoint: "after 400" } },
+    { from: "job", to: "job", text: "replay the next 100", state: { stored: 500, checkpoint: "after 400" } },
+    { from: "job", to: "store", text: "set 12:03 = 500", tone: "done", note: "Writing the total again changes nothing. Adding the 100 replayed clicks would have stored 600.", state: { stored: 500, checkpoint: "after 500" } }
+  ]}
+/>
+
+</Section>
+
+<Section id="scale" title="Hot ads and slow queries" eyebrow="04 · Scale">
+
+Partitioning the log by ad ID keeps one ad's clicks together. It also means a single huge campaign lands on one partition.
+
+<Steps
+  items={[
+    { title: "Split only the hot key", text: "For an ad above a threshold, partition on ad ID plus a suffix from 0 to 9. Ten workers now share it." },
+    { title: "Keep duplicates together", text: "Take the suffix from a hash of the impression ID, not at random, so a retry reaches the same worker and is still caught." },
+    { title: "Merge the pieces", text: "A second, tiny stage adds the ten partial counts into one row per ad per minute." },
+    { title: "Roll up for long ranges", text: "Also store hourly and daily rows. A year in daily rows is 365 rows instead of 525,600 minutes." }
+  ]}
+/>
+
+</Section>
+
+<Section id="trust" title="Proving the number" eyebrow="05 · Correctness">
+
+<Approaches
+  title="How sure are we of the total?"
+  items={[
+    { name: "Batch job only", verdict: "works", how: "Store raw clicks and recount every few minutes.", good: ["Simple and exact over what it read"], bad: ["Charts lag by minutes", "A spike makes the next run slower"] },
+    { name: "Stream only", verdict: "works", how: "Count continuously with checkpoints and overwriting writes.", good: ["Seconds of delay"], bad: ["A bug or very late data leaves wrong totals that nobody notices"] },
+    { name: "Stream, then recount", verdict: "scales", how: "Show the stream's numbers at once. Recount each closed hour from the raw archive and bill from that.", good: ["Fast and auditable"], bad: ["Two pieces of code must agree on the rules"], pick: "Money is involved. Label recent numbers as provisional." }
+  ]}
+/>
+
+<Callout tone="note" title="Duplicates are not fraud">
+Deduplication removes repeats of one impression. Bots that load many ads and click each once need a separate fraud filter.
+</Callout>
+
+</Section>

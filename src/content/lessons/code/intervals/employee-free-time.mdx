@@ -1,0 +1,102 @@
+---
+id: "code/intervals/employee-free-time"
+subtitle: "Find when a whole team is free by reading their sorted calendars in one merged order."
+readingMinutes: 5
+layout: "coding"
+tier: 3
+codingSpecId: "code/intervals/employee-free-time"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Find a slot for everyone"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Gaps in the union"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is it enough to compare the next start with the largest end seen so far?"
+      options:
+        - "Only the previous meeting can still be running"
+        - "Meetings from one person never overlap"
+        - "If any earlier meeting is still running, the largest end is past that start"
+        - "The heap removes overlapping meetings"
+      correctIndex: 2
+      explanation: "A long meeting read much earlier may still be running. The running maximum remembers it; the previous end does not."
+  - id: "traps"
+    title: "Why a heap, and what follows"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "There are 5 people with 1,000 meetings each. What does the heap save over flattening and sorting?"
+      options:
+        - "The sort costs about log₂(5000) per meeting, the heap about log₂(5)"
+        - "The heap skips meetings that overlap"
+        - "Nothing, both look at only 5 meetings"
+        - "The heap avoids reading the input"
+      correctIndex: 0
+      explanation: "Every meeting is still read, but the heap holds 5 entries, so each step costs about 2 comparison levels instead of about 12."
+levelExpectations:
+  mid:
+    - "Flattens, sorts, merges and reads off the gaps."
+  senior:
+    - "Uses the sorted calendars with a heap of size k for O(n log k)."
+  staff:
+    - "Discusses working hours, time zones, a minimum slot length and calendars fetched from other services."
+---
+
+<Section id="problem" title="Find a slot for everyone" eyebrow="01 · Understand">
+
+`schedule[p]` lists person `p`'s meetings, sorted and non-overlapping. Return every stretch of positive length, with a beginning and an end, when **nobody** is in a meeting.
+
+```text
+P1: [1,4] [10,12]
+P2: [2,6] [15,17]
+P3: [5,7] [11,13]     →  free: [7,10] [13,15]
+```
+
+</Section>
+
+<Section id="idea" title="Gaps in the union" eyebrow="02 · Idea">
+
+Who is busy does not matter, only whether **anyone** is. So treat all meetings as one set, walk it by start time, and keep the furthest end so far. A start beyond that point opens a gap.
+
+To get that order without re-sorting, merge the `k` calendars the way you merge `k` sorted lists: a heap holds one unread meeting per person.
+
+Watch the heap: it never holds more than one entry each.
+
+</Section>
+
+<Section id="traps" title="Why a heap, and what follows" eyebrow="03 · Interview">
+
+With `n` meetings in total across `k` people:
+
+<BarCompare
+  title="Comparison levels per meeting, n = 5000, k = 5"
+  items={[
+    { label: "Flatten and sort", value: 12.3, note: "log₂ n" },
+    { label: "Heap of calendars", value: 2.3, note: "log₂ k", tone: "done" }
+  ]}
+/>
+
+Say the simple version first. It is `O(n log n)` and hard to get wrong.
+
+- **Strict `>`.** A meeting starting exactly when the last ends leaves no free time.
+- **No open-ended slots.** Nothing before the first start or after the last end.
+- **Empty calendars** must not enter the heap.
+
+<FollowUps
+  items={[
+    {
+      question: "Only return slots of at least 30 minutes, inside working hours.",
+      signal: "Filter gaps by length, and treat time outside working hours as extra busy intervals for each person in their own zone.",
+      redFlag: "Compares local clock times from different zones."
+    },
+    {
+      question: "What if most of the team is enough?",
+      signal: "Sweep start and end events, keeping a count of busy people. Report stretches where the count is at most the allowed number."
+    }
+  ]}
+/>
+
+</Section>

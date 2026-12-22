@@ -1,0 +1,90 @@
+---
+id: "code/depth-first-search/longest-univalue-path"
+subtitle: "The diameter idea with one twist: an arm only counts while the values keep matching."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/longest-univalue-path"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "A path of twins"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Cut the arm at a mismatch"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A child reports an arm of length 4, but its value differs from the parent's. What does the parent count for that side?"
+      options:
+        - "5"
+        - "4"
+        - "0"
+        - "1"
+      correctIndex: 2
+      explanation: "The edge between them joins unequal values, so no same-value path can cross it."
+  - id: "traps"
+    title: "Easy mistakes"
+    eyebrow: "03 · Traps"
+    checkpoint:
+      prompt: "When a child's value differs, why must you still recurse into it?"
+      options:
+        - "To keep the time at O(n²)"
+        - "Its subtree may hold a longer path of some other value"
+        - "The base case requires it"
+        - "To count its edge"
+      correctIndex: 1
+      explanation: "A mismatch stops the arm from joining upward, not the search below."
+levelExpectations:
+  mid:
+    - "Adapts the diameter recursion and counts edges."
+  senior:
+    - "Separates the arm returned upward from the bent path recorded at a node."
+    - "Keeps recursing through mismatches."
+  staff:
+    - "Sees the family: diameter, maximum path sum and this differ only in when an arm is allowed to continue."
+---
+
+<Section id="problem" title="A path of twins" eyebrow="01 · Understand">
+
+Find the longest path on which **every node has the same value**, measured in edges. It may go up and then down, and need not touch the root. One node alone is a path of length 0.
+
+</Section>
+
+<Section id="idea" title="Cut the arm at a mismatch" eyebrow="02 · Idea">
+
+Define an **arm** of a node: the longest straight drop from it through children that share its value.
+
+Each call returns that arm. A parent then looks at each side separately:
+
+- child has the **same** value: `child arm + 1`
+- child differs or is missing: `0`
+
+The longest path bending at this node is the two sides added. The arm it passes up is the larger side, since a parent can continue in only one direction.
+
+<TradeoffTable
+  headers={["", "Diameter", "Same-value path"]}
+  rows={[
+    ["A side extends when", "a child exists", "a child exists and matches"],
+    ["Recorded at a node", "left + right", "left + right"],
+    ["Returned upward", "the longer side", "the longer side"]
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Easy mistakes" eyebrow="03 · Traps">
+
+<Approaches
+  title="Three versions of the same code"
+  items={[
+    { name: "Recurse only into matching children", verdict: "breaks", how: "Skips subtrees whose top differs from the parent.", bad: ["Misses a long path of another value deeper down"] },
+    { name: "Return left + right", verdict: "breaks", how: "Passes the bent path to the parent, which then adds another edge.", bad: ["Builds shapes that fork, so they are not paths"] },
+    { name: "Return the longer arm, record the sum", verdict: "scales", how: "Always recurse, zero out mismatched sides, update best with both sides and return one.", good: ["O(n) time, O(h) space", "One visit per node"] }
+  ]}
+/>
+
+Start `best` at 0 so that an empty tree and a lone node need no special case.
+
+</Section>

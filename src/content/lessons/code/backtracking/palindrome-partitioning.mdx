@@ -1,0 +1,101 @@
+---
+id: "code/backtracking/palindrome-partitioning"
+subtitle: "Cut a string into palindromes in every possible way by choosing where the next piece ends."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/backtracking/palindrome-partitioning"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled after the introduction; precomputation, complexity and follow-ups are our own."
+sections:
+  - id: "problem"
+    title: "Cutting a string"
+    eyebrow: "01 · Understand"
+  - id: "cuts"
+    title: "Choose the next cut"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "From position 0 of `abac`, the piece `ab` fails. What should the loop do?"
+      options:
+        - "Stop, since longer pieces also fail"
+        - "Try the next longer piece"
+        - "Return to the caller"
+        - "Reverse the piece and keep it"
+      correctIndex: 1
+      explanation: "`aba` is longer and is a palindrome. A failing piece says nothing about longer ones, so use `continue`, not `break`."
+  - id: "faster"
+    title: "Speed and follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What does a table of palindrome answers for every `(i, j)` change?"
+      options:
+        - "It makes the output polynomial"
+        - "It removes the need for recursion"
+        - "Each check becomes O(1), but the number of partitions is unchanged"
+        - "It finds only the longest pieces"
+      correctIndex: 2
+      explanation: "The table speeds up testing pieces. A string of one repeated letter still has `2^(n-1)` partitions to output."
+levelExpectations:
+  mid:
+    - "Recurses on the start index and prunes non palindromes."
+  senior:
+    - "Precomputes the palindrome table in O(n²) and says what it does and does not improve."
+  staff:
+    - "Turns the minimum cuts variant into a DP and explains why listing is no longer needed."
+---
+
+<Section id="problem" title="Cutting a string" eyebrow="01 · Understand">
+
+Split `s` into pieces that each read the same backwards. Return **every** such split, shortest first piece first.
+
+`aaba` has three: `a|a|b|a`, `a|aba` and `aa|b|a`.
+
+</Section>
+
+<Section id="cuts" title="Choose the next cut" eyebrow="02 · Idea">
+
+There are `n - 1` gaps, and each is cut or not. Rather than decide gap by gap, decide **where the next piece ends**:
+
+1. From `start`, try each end.
+2. If `s[start:end]` is not a palindrome, prune it.
+3. Otherwise keep the piece and partition the rest.
+
+Reaching the end of the string saves a partition.
+
+<CodeTabs
+  title="The only pruning rule"
+  python={`piece = s[start:end]
+if piece != piece[::-1]:
+    continue`}
+  typescript={`const piece = s.slice(start, end);
+if (!isPalindrome(piece)) continue;`}
+/>
+
+The check happens on a piece the moment it is made. A bad piece is never fixed by later cuts, so its whole subtree goes.
+
+</Section>
+
+<Section id="faster" title="Speed and follow-ups" eyebrow="03 · Interview">
+
+The same substrings get tested on many branches. Fill a table first: `pal[i][j]` is true when the end letters match and the inside `pal[i+1][j-1]` is true (or the length is at most 2). That is `O(n²)` once, then `O(1)` per test.
+
+<BarCompare
+  title="Partitions of a 16 letter string"
+  log={true}
+  items={[
+    { label: "All letters different", value: 1, note: "single letters only", tone: "done" },
+    { label: "All letters equal", value: 32768, note: "every gap is free: 2^15", tone: "bad" }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Return only the minimum number of cuts.", signal: "Uses DP over prefixes with the palindrome table, `O(n²)`.", redFlag: "Lists every partition and takes the shortest." },
+    { question: "Count the partitions of a long string.", signal: "Sums the counts for each palindromic first piece, memoized by start index." }
+  ]}
+/>
+
+</Section>

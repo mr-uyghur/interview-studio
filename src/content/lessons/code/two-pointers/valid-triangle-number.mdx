@@ -1,141 +1,87 @@
 ---
 id: "code/two-pointers/valid-triangle-number"
-subtitle: "Sort the side lengths, fix the longest side c, and count valid pairs (a, b) with a + b > c in O(1) bulk steps per pointer move."
-readingMinutes: 17
+subtitle: "Sort the lengths, fix the longest side, and count a whole block of triangles with one comparison."
+readingMinutes: 5
 layout: "coding"
 tier: 2
 codingSpecId: "code/two-pointers/valid-triangle-number"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
 sections:
-  - id: "triangle-inequality"
-    eyebrow: "01 · Pattern Recognition"
-    title: "Triangle Inequality & Brute-Force Baseline"
-    simPresetId: "classic"
-  - id: "fixing-longest-side"
-    eyebrow: "02 · Reduction & Proof"
-    title: "Why Fixing the Longest Side c Unlocks Bulk Counting"
-    simPresetId: "classic"
+  - id: "sticks"
+    title: "A box of sticks"
+    eyebrow: "01 · Understand"
     checkpoint:
-      prompt: "After sorting `nums` ascending and fixing the longest side at `k` (`a <= b <= c = nums[k]`), why is checking `nums[L] + nums[R] > nums[k]` sufficient for a valid triangle?"
+      prompt: "The lengths are sorted so that a ≤ b ≤ c. Which check is enough?"
       options:
-        - "Because sorting guarantees all sides are strictly positive."
-        - "Because nums[k] >= nums[R] >= nums[L] already guarantees nums[L] + nums[k] > nums[R] and nums[R] + nums[k] > nums[L] whenever nums[L] > 0."
-        - "Because the triangle inequality only requires one inequality on sorted arrays."
-        - "Because R is always equal to k - 1."
+        - "a + c > b"
+        - "a + b > c"
+        - "b + c > a"
+        - "c − a < b and a ≠ b"
       correctIndex: 1
-      explanation: "With 0 < a <= b <= c, two of the three triangle inequalities (a + c > b and b + c > a) hold automatically because c is already the largest side! Only a + b > c remains to be checked."
-  - id: "bulk-counting"
-    eyebrow: "03 · O(N²) Counting"
-    title: "Counting `(R - L)` Valid Triangles in One Step"
-    simPresetId: "duplicates"
+      explanation: "The other two hold on their own, since the side on the right of each is no longer than one already on the left. Zero lengths also fail this one check."
+  - id: "block"
+    title: "Count in blocks"
+    eyebrow: "02 · Idea"
     checkpoint:
-      prompt: "In the inner loop for fixed `k`, suppose `nums[L] + nums[R] > nums[k]`. What happens next?"
+      prompt: "Longest side 12, and nums[left] + nums[right] > 12. Why add right − left?"
       options:
-        - "Increment count by 1 and move L++."
-        - "Increment count by (R - L) and retreat R--."
-        - "Increment count by (R - L) and advance L++."
-        - "Break out of the inner loop immediately."
+        - "That is how many sticks are still unused"
+        - "Each shortest side from left to right − 1 also beats 12 with this right"
+        - "Each middle side from left + 1 to right also works with every shortest side"
+        - "It corrects for counting a pair twice"
       correctIndex: 1
-      explanation: "Because nums[L] <= nums[L+1] <= ... <= nums[R-1], if nums[L] + nums[R] > nums[k], then EVERY index m in [L .. R-1] paired with R also satisfies nums[m] + nums[R] > nums[k]. We add all (R - L) pairs at once and retreat R-- to test smaller middle sides."
-  - id: "edge-cases"
-    eyebrow: "04 · Edge Cases & Complexity"
-    title: "Zeros, Duplicates, Tradeoffs & Follow-Ups"
-    simPresetId: "zeros"
+      explanation: "Raising the shortest side only raises the sum. The middle side stays at nums[right], so there are exactly right − left choices."
+  - id: "pitfalls"
+    title: "Before you submit"
+    eyebrow: "03 · Interview"
 levelExpectations:
   mid:
-    - "Sorts `nums` ascending, loops `k` from `N - 1` down to `2`, and counts `(R - L)` pairs whenever `nums[L] + nums[R] > nums[k]`."
-    - "Avoids O(N² log N) binary search and O(N³) triple nested loops."
+    - "Sorts and reduces the three inequalities to one."
+    - "Reaches O(n²) with two pointers."
   senior:
-    - "Explains why fixing the **largest** side `k` reduces three triangle inequalities to one, whereas fixing the **smallest** side `i` breaks monotonic bulk counting."
-    - "Handles zero-length sides cleanly without false positives (since `0 + b > c` is false when `b <= c`)."
+    - "Explains why the block count misses nothing and repeats nothing."
   staff:
-    - "Connects this counting pattern to general two-pointer range counting (`count pairs with sum > target` vs `sum <= target`) and explains why enumerating triangles cannot beat O(N³) output size while counting runs in O(N²)."
+    - "Compares with the binary-search version and says when listing triangles forces O(n³)."
 ---
 
-<Section id="triangle-inequality" eyebrow="01 · Pattern Recognition" title="Triangle Inequality & Brute-Force Baseline">
+<Section id="sticks" title="A box of sticks" eyebrow="01 · Understand">
 
-Given an integer array `nums` of non-negative side lengths, return the **total number of index triplets** `(i, j, k)` with `i < j < k` that can form the sides of a non-degenerate triangle. Unlike 3-Sum, duplicate *values* at distinct indices count as distinct triangles—so `[2, 2, 2, 2]` yields `C(4, 3) = 4`, not `1`.
+You have a box of sticks with whole-number lengths. In how many ways can you choose **three sticks** that close into a triangle with some area? Two sticks of the same length are still different sticks, so choices are by position, not by value.
 
-By Euclidean geometry, three side lengths `(a, b, c)` form a valid non-degenerate triangle (strictly positive area) if and only if all three triangle inequalities hold simultaneously:
+A triangle needs every two sides to be longer together than the third. Lay them flat, `2 + 3 = 5`, and you only get a line.
 
-```text
-a + b > c,   a + c > b,   b + c > a
-```
-
-The brute-force baseline tests every triplet `0 <= i < j < k < N` in **O(N³) time** and **O(1) space**. With `N = 1,000`, `N³ / 6` exceeds 166 million iterations and blows past tight latency budgets.
-
-An intermediate step sorts `nums` in O(N log N), loops over every pair `(i, j)`, and binary-searches for the largest index `k > j` with `nums[k] < nums[i] + nums[j]`. That drops time to **O(N² log N)**—still leaving an unnecessary `log N` factor on the table that converging two pointers eliminate completely.
+From `[3, 4, 5, 7, 10, 12]` there are 9 triangles. One is `5, 10, 12`. One that fails is `3, 4, 7`.
 
 </Section>
 
-<Section id="fixing-longest-side" eyebrow="02 · Reduction & Proof" title="Why Fixing the Longest Side c Unlocks Bulk Counting">
+<Section id="block" title="Count in blocks" eyebrow="02 · Idea">
 
-Sort `nums` in non-decreasing order so `nums[0] <= nums[1] <= ... <= nums[N - 1]`. For any three chosen indices `L < R < k`, their values satisfy `a <= b <= c` where `a = nums[L]`, `b = nums[R]`, and `c = nums[k]`.
+Sort, then let each stick take a turn as the **longest side** `c`. Among the sticks before it, put `left` on the shortest and `right` on the longest.
 
-Notice what sorting immediately guarantees when `a > 0`:
-- Since `c >= b`, adding `a > 0` gives `a + c > b` automatically.
-- Since `c >= a`, adding `b > 0` gives `b + c > a` automatically.
-- And what if `a === 0`? Then `a + b = b <= c`, so the single remaining check `a + b > c` evaluates to `false` anyway!
+- **`left + right` beats `c`:** so does every longer shortest side between them. Add them all at once, then move `right` down.
+- **It does not:** the `left` stick failed with the best partner it had. Move `left` up.
 
-Thus **sorting reduces three triangle inequalities down to one single condition: `nums[L] + nums[R] > nums[k]`**.
-
-<Callout tone="warn" title="Fix the LARGEST side k, never the smallest side i">
-A frequent interview misstep is copying 3-Sum's outer loop (`i` from `0` to `N - 3`) and setting `L = i + 1, R = N - 1` to check `nums[i] + nums[L] > nums[R]`. That breaks monotonicity! When `nums[i] + nums[L] <= nums[R]`, you could fix it EITHER by increasing `L++` (raising the left sum) OR by decreasing `R--` (lowering the upper bound `c`)—two conflicting directions. Fixing the **largest** side `k` keeps the target `nums[k]` constant during the inner sweep, putting both addends `nums[L] + nums[R]` on the left side of `> nums[k]`.
+<Callout tone="insight" title="Why the longest side, not the shortest">
+With the longest side fixed, a longer pair only helps, and the two pointers pull the sum in opposite directions. With the shortest fixed, you need `b + a > c`: raising `b` helps and raising `c` hurts, which calls for pointers moving the same way. That also works, but it is easier to get wrong.
 </Callout>
 
 </Section>
 
-<Section id="bulk-counting" eyebrow="03 · O(N²) Counting" title="Counting `(R - L)` Valid Triangles in One Step">
+<Section id="pitfalls" title="Before you submit" eyebrow="03 · Interview">
 
-Loop the longest side index `k` downward from `N - 1` to `2`. For each fixed `k`, initialize converging pointers `L = 0` and `R = k - 1` over the prefix `[0 .. k - 1]`:
-
-- **Case 1 (`nums[L] + nums[R] > nums[k]`)**:
-  Because `nums` is sorted non-decreasing, every index `m` in `[L .. R - 1]` satisfies `nums[m] >= nums[L]`. Adding `nums[R]` to both sides yields:
-  `nums[m] + nums[R] >= nums[L] + nums[R] > nums[k]`.
-  Every single pair `(m, R)` for `L <= m < R` forms a valid triangle with `nums[k]`! Instead of incrementing `count` one by one, add all **`R - L`** pairs in O(1) and retreat `R -= 1` to test smaller middle sides.
-- **Case 2 (`nums[L] + nums[R] <= nums[k]`)**:
-  Even paired with `nums[R]`—the largest candidate left in `[L .. R]`—`nums[L]` fails to exceed `nums[k]`. No pair `(L, m)` with `m <= R` can pass, so advance `L += 1`.
-
-Each iteration shrinks `R - L` by `1`, so the inner loop takes at most `k - 1` steps. Summing `k = 2 .. N - 1` gives `N(N - 1) / 2` total steps—strictly **O(N²) time** and **O(1) auxiliary space** (excluding the sort stack).
-
-Trace `nums = [2, 2, 3, 4]`:
-1. `k = 3` (`c = 4`), `L = 0 (2), R = 2 (3)`: `2 + 3 = 5 > 4` -> add `2 - 0 = 2` (`(0,2,3)` and `(1,2,3)`), `R -> 1`.
-2. `k = 3` (`c = 4`), `L = 0 (2), R = 1 (2)`: `2 + 2 = 4 <= 4` -> advance `L -> 1`. Now `L === R`, inner loop ends.
-3. `k = 2` (`c = 3`), `L = 0 (2), R = 1 (2)`: `2 + 2 = 4 > 3` -> add `1 - 0 = 1` (`(0,1,2)`), `R -> 0`. Inner loop ends.
-Total valid triangles = **`3`**.
-
-</Section>
-
-<Section id="edge-cases" eyebrow="04 · Edge Cases & Complexity" title="Zeros, Duplicates, Tradeoffs & Follow-Ups">
-
-Verify these boundary cases before running tests:
-
-- **Zero side lengths (`[0, 0, 0]`, `[0, 2, 3, 4]`)**: A zero side can never form a non-degenerate triangle because `0 + b > c` contradicts `b <= c`. The strict `>` comparison rejects `0` naturally with zero extra `if` checks.
-- **Short arrays (`N < 3`, e.g. `[3, 5]`)**: The outer loop `k = N - 1` down to `2` performs zero iterations and returns `0`.
-- **Duplicate values (`[2, 2, 2, 2]`)**: Never skip duplicate values—counting index triplets naturally produces `4`.
-- **Collinear triplets (`[1, 2, 3, 10]`)**: `1 + 2 = 3` is *not* strictly greater than `3`, so strict `>` rejects degenerate zero-area triangles.
-
-<TradeoffTable
-  headers={["Approach", "Time Complexity", "Extra Space", "Notes"]}
-  rows={[
-    ["Brute Force (3 loops)", "O(N³)", "O(1)", "Checks all three inequalities on every triplet."],
-    ["Sort + Binary Search", "O(N² log N)", "O(1) – O(N) sort", "Fixes (i, j) and binary-searches upper bound on k."],
-    ["Sort + Fix Largest + Two Pointers", "O(N²)", "O(1) – O(N) sort", "Optimal; adds (R - L) valid pairs in O(1) whenever nums[L] + nums[R] > nums[k]."]
+<Estimator
+  inputs={[{ id: "n", label: "Number of sticks", min: 10, max: 10000, value: 1000, log: true }]}
+  outputs={[
+    { label: "Triples to check one by one", formula: "n * (n - 1) * (n - 2) / 6" },
+    { label: "Pointer steps, at most", formula: "(n - 1) * (n - 2) / 2" }
   ]}
 />
 
-<FollowUps
-  items={[
-    {
-      question: "How would you count ACUTE triangles (`a² + b² > c²`) or OBTUSE triangles (`a² + b² < c²` with `a + b > c`)?",
-      signal: "Square every sorted element first (assuming non-negative side lengths). Acute triangles use the exact same fixed-c bulk count with `sq[L] + sq[R] > sq[k]`. Obtuse triangles satisfy `validTriangles - rightTriangles - acuteTriangles` (or track the window between `a + b > c` and `a² + b² < c²`).",
-      redFlag: "Squaring elements that might be negative before sorting, or conflating collinear invalidity with obtuse triangles."
-    },
-    {
-      question: "What if the prompt asked to RETURN all valid triplets instead of just counting them?",
-      signal: "Enumerating all valid triplets can emit O(N³) output (e.g., all equal lengths [5, 5, ..., 5]), so no algorithm can run faster than O(N³) in the worst case. Counting runs in O(N²) specifically because `(R - L)` aggregates pairs in O(1).",
-      redFlag: "Claiming you can materialize and return every valid triangle in O(N²) time."
-    }
-  ]}
-/>
+- **Strictly greater.** `>=` counts flat triangles.
+- **Zeros** need no filter. A zero shortest side never makes the sum exceed the longest.
+- **Do not remove duplicates.** This counts positions, unlike 3-Sum, which reports distinct values.
+- **Sorting mutates** the input. Say so, or sort a copy.
 
 </Section>

@@ -1,0 +1,95 @@
+---
+id: "code/stack/largest-rectangle-in-histogram"
+subtitle: "Find the biggest rectangle under a bar chart by closing each bar when a shorter one appears."
+readingMinutes: 6
+layout: "coding"
+tier: 3
+codingSpecId: "code/stack/largest-rectangle-in-histogram"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "shape"
+    title: "Under the skyline"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "In `[4, 1, 4]`, what is the largest area?"
+      options:
+        - "8"
+        - "4"
+        - "3"
+        - "12"
+      correctIndex: 1
+      explanation: "A rectangle spanning both tall bars must fit under the 1, giving 1 × 3 = 3. One tall bar alone gives 4."
+  - id: "limit"
+    title: "Each bar as the ceiling"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A bar is popped by a shorter bar at index `i`, and the new top is index `L`. How wide is its rectangle?"
+      options:
+        - "`i - L`"
+        - "`i - L - 1`"
+        - "`i`"
+        - "`i - top + 1`"
+      correctIndex: 1
+      explanation: "Both `L` and `i` are too short to include, so the width is the gap strictly between them."
+  - id: "traps"
+    title: "Traps"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "States the brute force and the idea of one rectangle per limiting bar."
+    - "Implements the stack with help on the width formula."
+  senior:
+    - "Writes the single pass with a clean end condition and correct widths."
+    - "Justifies equal heights and O(n) time."
+  staff:
+    - "Reuses it for the largest all-ones rectangle in a binary grid, treating each row as a histogram, in O(rows × cols)."
+---
+
+<Section id="shape" title="Under the skyline" eyebrow="01 · Understand">
+
+Bars of width 1 stand side by side. Find the largest rectangle that fits entirely under them.
+
+For `[2, 5, 6, 5, 1, 4]` the answer is **15**: height 5 across three bars. The tallest bar gives only 6, and the widest rectangle, height 1, also gives 6.
+
+Every rectangle worth considering is as tall as the **shortest bar inside it**. So take each bar as that ceiling and stretch left and right until a shorter bar blocks you. The best of those `n` rectangles is the answer.
+
+<StepPlayer
+  title="Stretching one bar"
+  frames={[
+    { title: "Take the bar of height 5 at index 1", note: "What is the widest rectangle of height 5 around it?", panels: [{ kind: "array", as: "bars", values: [2, 5, 6, 5, 1, 4], tones: { "1": "active" } }] },
+    { title: "Left neighbour is 2: blocked", note: "A shorter bar ends the stretch.", panels: [{ kind: "array", as: "bars", values: [2, 5, 6, 5, 1, 4], tones: { "0": "bad", "1": "active" } }] },
+    { title: "Right reaches until the 1", note: "Bars 6 and 5 are tall enough. Width 3, area 15.", panels: [{ kind: "array", as: "bars", values: [2, 5, 6, 5, 1, 4], tones: { "0": "bad", "1": "active", "2": "done", "3": "done", "4": "bad" } }] }
+  ]}
+/>
+
+Doing that stretch separately for each bar costs `O(n²)`.
+
+</Section>
+
+<Section id="limit" title="Each bar as the ceiling" eyebrow="02 · Idea">
+
+Each bar needs the nearest shorter bar on both sides. One stack finds both.
+
+Keep indexes whose heights **rise** from bottom to top. When a new bar is not taller than the top, the top can grow no further:
+
+- its right blocker is the new index `i`
+- its left blocker is whatever lies beneath it, `L`, or `-1` if nothing does
+
+Pop it and score `height × (i - L - 1)`. Repeat, then push the new bar.
+
+Bars still open at the end have no right blocker. A pretend bar of height `0` at index `n` closes them all with the same code.
+
+</Section>
+
+<Section id="traps" title="Traps" eyebrow="03 · Interview">
+
+- **Width comes from the new top,** not from the popped index. The popped bar may stretch left over taller bars that were removed earlier.
+- **Equal heights.** Popping on `>=` scores the earlier twin too narrow. The later twin inherits its left edge and scores the full width, so the maximum is still right.
+- **Big inputs:** area may not fit in 32 bits in some languages.
+
+Time is `O(n)`: one push and at most one pop per index. Space is `O(n)`.
+
+</Section>

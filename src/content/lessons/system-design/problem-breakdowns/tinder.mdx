@@ -1,0 +1,211 @@
+---
+id: "system-design/problem-breakdowns/tinder"
+subtitle: "Serve a stack of nearby profiles instantly, and notice a mutual like every single time."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "User counts, swipe volumes and stack sizes are our own example numbers."
+    - "This is an interview design, not a description of Tinder's real system."
+sections:
+  - id: "brief"
+    title: "What the app has to get right"
+    eyebrow: "01 · Requirements"
+  - id: "match"
+    title: "Two thumbs, one match"
+    eyebrow: "02 · Consistency"
+    checkpoint:
+      prompt: "Each server first reads the other person's swipe, then writes its own. Both users like each other at the same moment. What can happen?"
+      options:
+        - "Two matches are always created"
+        - "One write is rejected by the database"
+        - "Both reads find nothing, and the match is missed for good"
+        - "The later swipe wins and notifies both"
+      correctIndex: 2
+      explanation: "Read-then-write leaves a gap. Writing and checking must be one atomic step on the same record, so whoever goes second sees the first."
+  - id: "design"
+    title: "The whole app"
+    eyebrow: "03 · Architecture"
+  - id: "stack"
+    title: "A stack with no reruns"
+    eyebrow: "04 · Feed"
+    checkpoint:
+      prompt: "You record swiped profiles in a Bloom filter and skip any it reports. What is the possible mistake?"
+      options:
+        - "A person never swiped on is sometimes hidden"
+        - "A person already swiped on is sometimes shown"
+        - "Both kinds of error, equally often"
+        - "The filter returns the wrong person's profile"
+      correctIndex: 0
+      explanation: "A Bloom filter has false positives but no false negatives. Here that means a few candidates are lost, which nobody notices, and no reruns."
+levelExpectations:
+  mid:
+    - "Profile, stack and swipe endpoints with a match on mutual likes."
+    - "An index that can filter by location, age and preference."
+    - "Does not show the same person again."
+  senior:
+    - "Makes match detection atomic and safe to retry."
+    - "Precomputes stacks and knows when they go stale."
+    - "Sizes swipe writes and picks a store for them."
+  staff:
+    - "Protects users' locations from being worked out."
+    - "Rebuilds fast state from the durable swipe log after a failure."
+    - "Balances freshness, compute cost and fairness of exposure."
+---
+
+<Section id="brief" title="What the app has to get right" eyebrow="01 · Requirements">
+
+A person sets a profile and preferences (age range, distance), sees a stack of candidates one at a time, and swipes right for yes or left for no. Two rights make a match, and both are told. Chat and photo uploads are left out.
+
+<Estimator
+  title="Swipes are the heavy write"
+  inputs={[
+    { id: "dau", label: "Daily users", min: 1000000, max: 100000000, value: 20000000, log: true },
+    { id: "per", label: "Swipes per user per day", min: 10, max: 500, value: 100, step: 10 },
+    { id: "size", label: "Bytes per stored swipe", min: 20, max: 500, value: 100, step: 10 }
+  ]}
+  outputs={[
+    { id: "day", label: "Swipes per day", formula: "dau * per" },
+    { label: "Average write rate", formula: "day / 86400", unit: "/s", note: "Evenings peak several times higher." },
+    { label: "New data per day", formula: "day * size", unit: "bytes", note: "It piles up, so archive old history." }
+  ]}
+/>
+
+Three promises shape everything: a match is never missed, the next card appears at once (under 300 ms), and people you already judged do not come back.
+
+</Section>
+
+<Section id="match" title="Two thumbs, one match" eyebrow="02 · Consistency">
+
+The dangerous moment is when two people like each other within milliseconds.
+
+<SequencePlayer
+  title="The missed match"
+  actors={[
+    { id: "a", label: "Server for Ana" },
+    { id: "db", label: "Swipe store" },
+    { id: "b", label: "Server for Bo" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "did Bo like Ana? no", state: { "Ana→Bo": "none", "Bo→Ana": "none" } },
+    { from: "b", to: "db", text: "did Ana like Bo? no", state: { "Ana→Bo": "none", "Bo→Ana": "none" } },
+    { from: "a", to: "db", text: "save Ana likes Bo", state: { "Ana→Bo": "like", "Bo→Ana": "none" } },
+    { from: "b", to: "db", text: "save Bo likes Ana", tone: "bad", state: { "Ana→Bo": "like", "Bo→Ana": "like" }, note: "Both like each other and neither server noticed. Nothing will ever check again." }
+  ]}
+/>
+
+Make the pair one record. Sort the two user ids, so both directions land on the same key and the same shard.
+
+<Approaches
+  title="Detecting the second like"
+  items={[
+    { name: "Read, then write", verdict: "breaks", how: "Look for the other person's like, then store yours. Two requests can interleave as above.", bad: ["Loses matches silently"] },
+    { name: "A batch job pairs them later", verdict: "works", how: "Store swipes anywhere and join them every few minutes. Nothing is missed, but the excitement of an instant match is gone.", good: ["Simple, cheap writes"], bad: ["Users wait minutes"] },
+    { name: "One atomic step on the pair", verdict: "scales", how: "In SQL, insert or update the pair row and return both flags. The row lock makes the second swipe see the first. In Redis, a short script sets one field and reads the other without interruption.", good: ["Instant and exact"], bad: ["Redis alone can lose recent writes, so also keep a durable copy"], pick: "Choose this. Create the match with a unique pair key so a retry cannot make two." }
+  ]}
+/>
+
+<CodeTabs
+  title="The pair row"
+  python={`low, high = sorted([me, them])
+column = "low_likes" if me == low else "high_likes"
+row = db.execute(f"""
+  INSERT INTO pairs (low, high, {column}) VALUES (%s, %s, %s)
+  ON CONFLICT (low, high) DO UPDATE SET {column} = EXCLUDED.{column}
+  RETURNING low_likes, high_likes
+""", (low, high, liked)).fetchone()
+matched = row == (True, True)`}
+  typescript={`const [low, high] = [me, them].sort();
+const column = me === low ? 'low_likes' : 'high_likes';
+const { rows } = await db.query(
+  \`INSERT INTO pairs (low, high, \${column}) VALUES ($1, $2, $3)
+   ON CONFLICT (low, high) DO UPDATE SET \${column} = EXCLUDED.\${column}
+   RETURNING low_likes, high_likes\`,
+  [low, high, liked]);
+const matched = Boolean(rows[0].low_likes && rows[0].high_likes);`}
+/>
+
+</Section>
+
+<Section id="design" title="The whole app" eyebrow="03 · Architecture">
+
+The calls are `PUT /profile`, `GET /stack` and `POST /swipes` with a target id and yes or no. The swiper's identity comes from the login token, never from the body.
+
+<ArchFlow
+  title="Swipe and match"
+  stages={["Query on demand", "Ready-made stacks"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Phone", sub: "holds a few cards", at: [0, 2], why: "Prefetches the next photos and remembers its latest swipes to filter repeats." },
+    { id: "gw", kind: "gateway", label: "Gateway", at: [1.3, 2] },
+    { id: "profile", kind: "service", label: "Stack service", at: [2.7, 0.8], copies: 3, why: "Returns a batch of candidates that fit both people's preferences." },
+    { id: "swipe", kind: "service", label: "Swipe service", at: [2.7, 3.2], copies: 3, why: "Records the decision and detects the match in one step." },
+    { id: "db", kind: "db", label: "Profiles DB", at: [5.6, 0], why: "The source of truth for profiles and preferences." },
+    { id: "search", kind: "search", label: "Geo search index", sub: "location, age, gender", at: [4.2, 0.8], since: 1, why: "Answers combined filters quickly. It is updated from the database and may lag a little." },
+    { id: "stacks", kind: "cache", label: "Stack cache", sub: "next ~200 ids", at: [4.2, 1.9], since: 1, why: "Built ahead for active users. Expires within an hour or when filters or location change." },
+    { id: "pairs", kind: "db", label: "Pair store", sub: "shard by pair key", at: [4.2, 3.2], why: "One record per pair of users, so the match check touches one shard." },
+    { id: "log", kind: "stream", label: "Swipe stream", at: [2.7, 4.4], since: 1, why: "Feeds the seen-filters and history storage without slowing the swipe." },
+    { id: "seen", kind: "cache", label: "Seen filters", sub: "per user", at: [5.6, 2.6], since: 1, why: "A compact record of whom each user has already judged." },
+    { id: "push", kind: "notify", label: "Push service", at: [1.3, 4.4], why: "Tells the person who is not looking at the screen." }
+  ]}
+  edges={[
+    { from: "app", to: "gw" },
+    { from: "gw", to: "profile" },
+    { from: "gw", to: "swipe" },
+    { from: "profile", to: "db", until: 0 },
+    { from: "db", to: "search", since: 1, dashed: true, label: "changes" },
+    { from: "profile", to: "stacks", since: 1 },
+    { from: "profile", to: "search", since: 1 },
+    { from: "profile", to: "seen", since: 1 },
+    { from: "swipe", to: "pairs" },
+    { from: "swipe", to: "log", since: 1, dashed: true },
+    { from: "log", to: "seen", since: 1, dashed: true },
+    { from: "swipe", to: "push" }
+  ]}
+  flows={[
+    { id: "open", label: "Open the app", steps: [
+      { from: "app", to: "gw", packet: "GET /stack", say: "The user opens the app." },
+      { from: "gw", to: "profile", say: "The request reaches a stack server." },
+      { from: "profile", to: "stacks", packet: "my next cards", say: "The list was prepared earlier, so this is one lookup." },
+      { from: "profile", to: "seen", packet: "drop seen", say: "Anyone judged since the list was built is removed." },
+      { from: "profile", to: "app", packet: "20 profiles", say: "The phone preloads the photos." }
+    ] },
+    { id: "like", label: "A like that matches", steps: [
+      { from: "app", to: "gw", packet: "yes to Bo", say: "Ana swipes right." },
+      { from: "gw", to: "swipe", say: "Ana's id is taken from her session." },
+      { from: "swipe", to: "pairs", packet: "upsert (ana, bo)", say: "The returned row shows Bo had already said yes." },
+      { from: "swipe", to: "app", packet: "match!", say: "Ana learns at once, in the reply." },
+      { from: "swipe", to: "push", packet: "tell Bo", tone: "async", say: "Bo gets a notification." },
+      { from: "swipe", to: "log", packet: "event", tone: "async", say: "The swipe is also queued for filters and history." }
+    ] },
+    { id: "cold", label: "Stack cache is down", steps: [
+      { from: "app", to: "gw", packet: "GET /stack", say: "A normal request." },
+      { from: "gw", to: "profile", say: "The stack server looks for the prepared list." },
+      { from: "profile", to: "stacks", packet: "no answer", tone: "fail", down: ["stacks"], say: "The cache is unavailable." },
+      { from: "profile", to: "search", packet: "live query", tone: "slow", down: ["stacks"], say: "It asks the index directly for a small batch. Slower, but the app keeps working. Swiping is unaffected." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="stack" title="A stack with no reruns" eyebrow="04 · Feed">
+
+Filtering millions of people by distance, age and mutual preference on every open is slow. Precompute for people likely to return, and query live when a stack runs low. Ask for more while a few cards remain, so the user never waits.
+
+Excluding seen profiles gets costly as history grows. Small histories fit in a set. For heavy swipers a Bloom filter needs about 10 bits per profile for a 1% error rate, so 10,000 swipes take about 12 KB. Add items and watch false positives rise.
+
+<Concept3D scene="sketch" set={{ kind: "bloom", items: 12, width: 16 }} title="Probably seen, or certainly not" />
+
+<FollowUps
+  items={[
+    { question: "Someone moved across the city, or changed the age range.", signal: "Discards their cached stack and rebuilds. Also re-checks filters when serving, since candidates move too." },
+    { question: "Could a user find where another person lives from the distance shown?", signal: "Yes, by measuring from three spoofed places. Show coarse distance bands computed from snapped locations, and never send coordinates.", redFlag: "Sends exact latitude and longitude for the client to format." },
+    { question: "A few profiles fill everyone's stacks.", signal: "Ranking mixes popularity with freshness and caps how often one profile is shown, so new users are seen too." },
+    { question: "The Redis holding recent likes restarts empty.", signal: "Reloads pairs from the durable log. Accept that a match may appear late, and reconcile rather than lose it." }
+  ]}
+/>
+
+</Section>

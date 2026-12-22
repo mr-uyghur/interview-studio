@@ -1,0 +1,172 @@
+---
+id: "system-design/deep-dives/api-gateway"
+subtitle: "One public front door for many services: what it should do, what it should leave alone, and how it fails."
+readingMinutes: 6
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Latency and capacity figures are illustrative assumptions of our own."
+sections:
+  - id: "door"
+    title: "Why put a door there?"
+    eyebrow: "01 · Purpose"
+  - id: "request"
+    title: "One request, start to finish"
+    eyebrow: "02 · Pipeline"
+    checkpoint:
+      prompt: "A user with a valid token asks for someone else's invoice. Where must this be refused?"
+      options:
+        - "In the gateway, which verified the token"
+        - "In the load balancer, by client address"
+        - "In the invoice service, which knows who owns it"
+        - "In the client app, by hiding the button"
+      correctIndex: 2
+      explanation: "The gateway can prove who is calling. Whether that person may see this record depends on data only the owning service has."
+  - id: "fail"
+    title: "When a backend gets slow"
+    eyebrow: "03 · Failure"
+    checkpoint:
+      prompt: "A payment call times out at the gateway. Is it safe to retry it automatically?"
+      options:
+        - "Only if the request carries an idempotency key the service honours"
+        - "Yes, a timeout means nothing happened"
+        - "Yes, if a different server instance takes the retry"
+        - "No request should ever be retried"
+      correctIndex: 0
+      explanation: "A timeout says nothing about whether the work was done. A retry is safe only if repeating it has no extra effect."
+  - id: "fit"
+    title: "Do you need one?"
+    eyebrow: "04 · Judgment"
+levelExpectations:
+  mid:
+    - "Uses the gateway for routing, authentication and rate limiting, and moves on."
+  senior:
+    - "Keeps business rules and record-level permissions in the services."
+    - "Sets timeouts and limits retries so one slow service cannot take down the rest."
+  staff:
+    - "Treats gateway config as a high-blast-radius deploy with canaries and fast rollback."
+    - "Decides between one shared gateway and one per client type, with team ownership in mind."
+---
+
+<Section id="door" title="Why put a door there?" eyebrow="01 · Purpose">
+
+A shop app starts as one server. Later, users, orders and payments become separate services. Now the phone must know three addresses, and each service must check logins, limit abusive callers and handle TLS in its own way.
+
+An **API gateway** is a reverse proxy that takes all of that to one place. Clients see one API; you can split or move services behind it.
+
+<KeyIdeas
+  items={[
+    { icon: "branch", title: "Routing is the job", text: "Match path and method to a service. Everything else is a shared chore added on the way through." },
+    { icon: "lock", title: "Check identity once", text: "Verify the token at the edge and pass a trusted identity inward. Services still decide what that identity may do." },
+    { icon: "layers", title: "Stay thin", text: "No business rules. A gateway that knows about discounts becomes a monolith every team must queue to change." }
+  ]}
+/>
+
+</Section>
+
+<Section id="request" title="One request, start to finish" eyebrow="02 · Pipeline">
+
+<ArchFlow
+  title="Shop API"
+  stages={["Direct calls", "One gateway", "Many copies"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Phone app", at: [0, 1] },
+    { id: "lb", kind: "lb", label: "Load balancer", at: [1.3, 1], since: 2, why: "Spreads connections over gateway copies and drops unhealthy ones." },
+    { id: "gw", kind: "gateway", label: "API gateway", sub: "auth, limits, routes", at: [2.6, 1], since: 1, copies: 3, why: "Keeps no session state, so any copy can serve any request." },
+    { id: "rl", kind: "cache", label: "Rate counters", sub: "shared", at: [2.6, 0], since: 2, why: "Copies need a shared count, or each would allow the full limit on its own." },
+    { id: "users", kind: "service", label: "User service", at: [4.4, 0] },
+    { id: "orders", kind: "service", label: "Order service", at: [4.4, 1] },
+    { id: "pay", kind: "service", label: "Payment service", at: [4.4, 2] }
+  ]}
+  edges={[
+    { from: "app", to: "users", until: 0 },
+    { from: "app", to: "orders", until: 0 },
+    { from: "app", to: "pay", until: 0 },
+    { from: "app", to: "gw", since: 1, until: 1 },
+    { from: "app", to: "lb", since: 2 },
+    { from: "lb", to: "gw", since: 2 },
+    { from: "gw", to: "rl", since: 2 },
+    { from: "gw", to: "users", since: 1 },
+    { from: "gw", to: "orders", since: 1 },
+    { from: "gw", to: "pay", since: 1 }
+  ]}
+  flows={[
+    { id: "ok", label: "A good request", steps: [
+      { from: "app", to: "lb", packet: "GET /orders/81", say: "An encrypted request with a signed token." },
+      { from: "lb", to: "gw", say: "The gateway checks the shape and size, then the token's signature and expiry. No database call is needed for that." },
+      { from: "gw", to: "rl", packet: "count user 7", say: "Under the limit, so it continues." },
+      { from: "gw", to: "orders", packet: "user = 7", say: "The path picks the service. The gateway strips any identity header the client sent and adds its own." },
+      { from: "orders", to: "gw", packet: "order 81", say: "The service confirms that order 81 belongs to user 7." },
+      { from: "gw", to: "app", packet: "200", say: "The gateway logs the status and timing and returns the reply." }
+    ] },
+    { id: "reject", label: "Turned away early", steps: [
+      { from: "app", to: "lb", packet: "POST /payments", say: "This token expired an hour ago." },
+      { from: "lb", to: "gw", say: "The gateway checks it." },
+      { from: "gw", to: "app", packet: "401", tone: "fail", say: "Refused at the door. The payment service never sees it. Over the rate limit would be a 429." }
+    ] },
+    { id: "slow", label: "Payments are down", steps: [
+      { from: "app", to: "lb", packet: "POST /payments", down: ["pay"], say: "The payment service has stopped answering." },
+      { from: "lb", to: "gw", down: ["pay"], say: "The gateway accepts the request as usual." },
+      { from: "gw", to: "pay", packet: "wait 2 s", tone: "slow", down: ["pay"], say: "A timeout bounds the wait. Without it, stuck requests pile up and use every connection." },
+      { from: "gw", to: "app", packet: "503", tone: "fail", down: ["pay"], say: "Fail fast and say so." },
+      { from: "gw", to: "orders", packet: "other traffic", down: ["pay"], say: "Orders still work, because payments can use only its own capped share of connections." }
+    ] }
+  ]}
+/>
+
+The order matters: cheap rejections come first. Signed tokens are quick to verify but stay valid until they expire, so keep lifetimes short or check a revocation list for risky actions. A gateway can also cache public responses and translate HTTP to gRPC. Cache per-user data only with the user in the cache key, or one person will see another's.
+
+</Section>
+
+<Section id="fail" title="When a backend gets slow" eyebrow="03 · Failure">
+
+Retries feel helpful and can finish off a struggling service: three attempts at each of three layers can turn one request into 27. Retry in one place, only for safe or idempotent requests, with backoff and jitter. A **circuit breaker** stops calling a service that keeps failing.
+
+<StateFlow
+  start="closed"
+  states={[
+    { id: "closed", label: "Closed", at: [0, 1], tone: "done", note: "Normal. Requests pass and failures are counted." },
+    { id: "open", label: "Open", at: [2, 0], tone: "bad", note: "Requests fail at once without reaching the service, which gets room to recover." },
+    { id: "half", label: "Half open", at: [4, 1], tone: "compare", note: "A few trial requests are let through." }
+  ]}
+  moves={[
+    { from: "closed", to: "open", label: "too many failures" },
+    { from: "open", to: "half", label: "cool-down over" },
+    { from: "half", to: "closed", label: "trials succeed" },
+    { from: "half", to: "open", label: "trial fails" }
+  ]}
+/>
+
+The gateway is also on every request path. Run several copies across zones, and roll out route changes gradually: one bad rule can break every service at once.
+
+</Section>
+
+<Section id="fit" title="Do you need one?" eyebrow="04 · Judgment">
+
+<TradeoffTable
+  headers={["Piece", "Main job", "Reach for it when"]}
+  rows={[
+    ["Load balancer", "Spread load over identical copies", "Any service has more than one copy"],
+    ["API gateway", "Route and police outside traffic", "Several services face clients"],
+    ["Backend for frontend", "Shape responses for one client type", "Phone and web need very different data"],
+    ["Service mesh", "Secure and observe service-to-service calls", "Many services call each other"]
+  ]}
+/>
+
+With one service behind it, a gateway adds a hop and another thing to operate. A load balancer or your web framework covers it.
+
+<FollowUps
+  items={[
+    { question: "Is the gateway a bottleneck?", signal: "Says it is stateless and scales out, then names the shared pieces: rate counters and config.", redFlag: "Draws one box and never says it can run as several." },
+    { question: "How do you serve users on two continents?", signal: "Deploys gateways per region with location-based routing, and notes that data location still limits latency." },
+    { question: "Rate counter store is unreachable. Block or allow?", signal: "Chooses per route: usually allow with a local limit for reads, and block for login or costly actions." },
+    { question: "Where do WebSockets fit?", signal: "Notes that long-lived connections tie a client to one copy, so draining and reconnects need planning." }
+  ]}
+/>
+
+In an interview, one sentence is usually enough: "A gateway handles routing, authentication and rate limiting." Then spend the time on the hard part of the problem.
+
+</Section>

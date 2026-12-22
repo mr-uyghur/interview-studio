@@ -1,0 +1,96 @@
+---
+id: "code/breadth-first-search/bus-routes"
+subtitle: "Minimise buses, not stops, by letting each BFS level mean one more boarding."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/bus-routes"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Fewest buses"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "What is one step?"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why not connect consecutive stops with edges and run ordinary BFS?"
+      options:
+        - "Routes cannot be stored as edges"
+        - "That counts stops travelled, while the question counts buses boarded"
+        - "BFS cannot handle loops"
+        - "It would need negative weights"
+      correctIndex: 1
+      explanation: "A 50-stop ride is one bus. The unit of distance has to match what you are minimising."
+  - id: "traps"
+    title: "Keep it linear"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A seen set covers stops. What does the extra `ridden` set for routes prevent?"
+      options:
+        - "Wrong answers on circular routes"
+        - "Rescanning a long route once for each of its stops"
+        - "Visiting the source twice"
+        - "Pushing the target"
+      correctIndex: 1
+      explanation: "Without it, a route with L stops can be scanned L times, costing L squared."
+levelExpectations:
+  mid:
+    - "Gets BFS right with each level equal to one bus, and handles source equal to target."
+  senior:
+    - "Marks routes as used and states cost in terms of total route length."
+  staff:
+    - "Compares the models (routes as nodes against stops as nodes) and discusses adding transfer or waiting times."
+---
+
+<Section id="problem" title="Fewest buses" eyebrow="01 · Understand">
+
+Each bus loops forever over its own list of stops. You start on foot at stop `source`. Return the fewest buses you must board to get to stop `target`, or -1.
+
+<Steps
+  items={[
+    { title: "Bus 0: stops 3 · 8 · 12", text: "You start at stop 3 and can reach 8 and 12." },
+    { title: "Change at 12 to bus 1: 12 · 15", text: "Stop 15 costs two buses." },
+    { title: "Change at 15 to bus 3: 15 · 27 · 31", text: "Stop 27 costs three buses." }
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="What is one step?" eyebrow="02 · Idea">
+
+Riding three stops or thirty costs the same. So one step of the search is **boarding a bus**, which reaches every stop on its route at once.
+
+Build a map from stop to the buses that call there. Then, for each level:
+
+- pop a stop
+- board each unused bus at that stop
+- push every new stop it visits, all one level deeper
+
+The queue holds stops. A level holds everywhere you can reach with that many buses.
+
+</Section>
+
+<Section id="traps" title="Keep it linear" eyebrow="03 · Interview">
+
+<BarCompare
+  title="Stop reads for one bus with 1,000 stops"
+  log={true}
+  items={[
+    { label: "Rescan at every stop", value: 1000000, tone: "bad" },
+    { label: "Mark the bus as used", value: 1000, tone: "done" }
+  ]}
+/>
+
+With used buses skipped, each route is read once: time and space are linear in the total length of all routes.
+
+<FollowUps
+  items={[
+    { question: "Could the nodes be buses instead?", signal: "Yes. Link two buses that share a stop and search from every bus at the source. Building the links compares pairs of routes, which hurts when there are many." },
+    { question: "Minimise minutes, including waiting?", signal: "Edges then have different costs: use Dijkstra over stop and time states.", redFlag: "Keeps plain BFS with weighted rides." }
+  ]}
+/>
+
+</Section>

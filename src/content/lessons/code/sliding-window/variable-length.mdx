@@ -1,0 +1,113 @@
+---
+id: "code/sliding-window/variable-length"
+subtitle: "Grow the window on the right, shrink it on the left when the rule breaks, and never move either edge back."
+readingMinutes: 6
+layout: "coding"
+tier: 1
+codingSpecId: "code/sliding-window/variable-length"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "stretch"
+    title: "A window that breathes"
+    eyebrow: "01 · Idea"
+    checkpoint:
+      prompt: "There is a loop inside a loop. Why is the time still O(n)?"
+      options:
+        - "The inner loop runs at most once per step"
+        - "left only moves forward, so all inner iterations together number at most n"
+        - "The array is sorted"
+        - "The inner loop halves the window each time"
+      correctIndex: 1
+      explanation: "One step may shrink a lot, but each item can be removed only once over the whole run."
+  - id: "safe"
+    title: "When shrinking is safe"
+    eyebrow: "02 · Condition"
+    checkpoint:
+      prompt: "Which problem breaks this method?"
+      options:
+        - "Longest run with at most 2 distinct values"
+        - "Longest run of positive numbers with sum at most 50"
+        - "Longest run with sum at most 50, where values may be negative"
+        - "Longest run with no repeated letter"
+      correctIndex: 2
+      explanation: "With negatives, adding an item can repair a broken window, so discarding left edges can throw away the answer."
+  - id: "shortest"
+    title: "Longest or shortest"
+    eyebrow: "03 · Adapt"
+levelExpectations:
+  mid:
+    - "Codes grow and shrink with the right state and reads the answer at the right moment."
+  senior:
+    - "Explains why left never needs to move back, and names the property that allows it."
+    - "Switches cleanly between longest, shortest and counting forms."
+  staff:
+    - "Recognises when the property fails and reaches for prefix sums with a map or a monotonic deque."
+---
+
+<Section id="stretch" title="A window that breathes" eyebrow="01 · Idea">
+
+The template problem: each number is the hours a task takes. Find the most **neighbouring** tasks that fit in a budget.
+
+Now nobody tells you the window size. So let the rule decide it:
+
+1. Move `right` forward and add the new item.
+2. While the window breaks the rule, remove items from `left`.
+3. The window is valid again. Record its length.
+
+Why is it safe to forget a left edge? If tasks `left..right` are already too long, adding more on the right only makes them longer. That start can never work again.
+
+</Section>
+
+<Section id="safe" title="When shrinking is safe" eyebrow="02 · Condition">
+
+The method needs one property: **every piece of a valid window is valid too.** Removing items can only help; adding them can only hurt.
+
+<DecisionPath
+  start="size"
+  nodes={{
+    size: { ask: "Must the answer be a contiguous run?", options: [{ label: "Yes", to: "fixed" }, { label: "No", to: "other" }] },
+    fixed: { ask: "Is the length given?", options: [{ label: "Yes", to: "fx" }, { label: "No", to: "mono" }] },
+    mono: { ask: "If a run passes the rule, does every shorter piece of it pass too?", options: [{ label: "Yes", to: "longest" }, { label: "The reverse: growing keeps it passing", to: "short" }, { label: "Neither", to: "prefix" }] },
+    fx: { answer: "Fixed-length window", why: "Add one, drop one, compare." },
+    longest: { answer: "Grow, shrink while broken", why: "Longest window: distinct letters, limited kinds, sum at most a budget of non-negative values." },
+    short: { answer: "Grow, shrink while passing", why: "Shortest window: sum at least a target, contains all needed letters. Record inside the inner loop." },
+    prefix: { answer: "Prefix sums, not a window", why: "Exact sums with negative values need a map of earlier prefixes." },
+    other: { answer: "Not a window problem", why: "Gaps allowed points to sorting, a heap or dynamic programming." }
+  }}
+/>
+
+</Section>
+
+<Section id="shortest" title="Longest or shortest" eyebrow="03 · Adapt">
+
+For a **shortest** window the roles flip. Shrink while the window is still good, and record before each removal. Here it is for "sum at least `target`", with positive values:
+
+<CodeTabs
+  python={`def shortest_reaching(nums, target):
+    left = total = 0
+    best = len(nums) + 1
+    for right, x in enumerate(nums):
+        total += x
+        while total >= target:
+            best = min(best, right - left + 1)
+            total -= nums[left]
+            left += 1
+    return best if best <= len(nums) else 0`}
+  typescript={`function shortestReaching(nums: number[], target: number): number {
+  let left = 0, total = 0, best = nums.length + 1;
+  for (let right = 0; right < nums.length; right++) {
+    total += nums[right];
+    while (total >= target) {
+      best = Math.min(best, right - left + 1);
+      total -= nums[left++];
+    }
+  }
+  return best <= nums.length ? best : 0;
+}`}
+/>
+
+This assumes `target` is positive.
+
+</Section>

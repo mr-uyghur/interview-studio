@@ -1,0 +1,180 @@
+---
+id: "system-design/problem-breakdowns/strava"
+subtitle: "Track runs and rides with no signal: let the phone do the work, then sync, share and rank."
+readingMinutes: 8
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public source page stops at its headings part way, so its design and deep dives could not be compared. Ours come from general engineering knowledge."
+    - "Sampling rates, point sizes, activity counts and GPS thresholds are our own assumptions."
+sections:
+  - id: "phone"
+    title: "Where should the brain live?"
+    eyebrow: "01 · The key move"
+    checkpoint:
+      prompt: "A runner spends 40 minutes in a valley with no signal. Which design still shows live distance?"
+      options:
+        - "The phone streams each point and the server returns the total"
+        - "The phone computes distance from its own GPS and stores every point"
+        - "The server estimates the missing stretch from the last known speed"
+        - "The app queues screen updates until the network returns"
+      correctIndex: 1
+      explanation: "GPS works without a data connection. If the phone does the maths and keeps the points, the network is only needed to sync later."
+  - id: "track"
+    title: "Turning dots into distance"
+    eyebrow: "02 · On the device"
+  - id: "sync"
+    title: "Save, share, follow along"
+    eyebrow: "03 · The backend"
+    checkpoint:
+      prompt: "The upload succeeds but the reply is lost, so the phone sends the activity again. What stops a duplicate run?"
+      options:
+        - "The server compares start times and guesses"
+        - "The phone waits longer before retrying"
+        - "The phone made the activity id when recording began, and the server saves by that id"
+        - "A lock on the user's account during uploads"
+      correctIndex: 2
+      explanation: "An id chosen before the first attempt makes every retry refer to the same activity, so saving it twice changes nothing."
+  - id: "rank"
+    title: "Who is fastest?"
+    eyebrow: "04 · Leaderboards"
+levelExpectations:
+  mid:
+    - "Start, pause, stop and save, with a sensible activity and route model."
+    - "Records on the phone and uploads when online."
+    - "A friends feed built from completed activities."
+  senior:
+    - "Sizes the point stream and shows why batching removes most of the load."
+    - "Makes uploads resumable and safe to repeat."
+    - "Uses a sorted set for rankings and explains how to rebuild it."
+  staff:
+    - "Handles live following as a small opt-in path, separate from saving."
+    - "Addresses privacy: hidden start areas and who can see a live position."
+    - "Deals with cheating and recomputes rankings when an activity is edited or removed."
+---
+
+<Section id="phone" title="Where should the brain live?" eyebrow="01 · The key move">
+
+Athletes start, pause, stop and save an activity, watch their distance and time while moving, and see what friends did. They often do this far from any signal.
+
+<TryFirst question="10 million people are exercising at once. Should the server hear about every GPS point as it happens?">
+
+It does not have to. The phone already has the GPS, a clock and storage. It can run the whole activity alone and send it when it can. The server becomes a place to keep and share results.
+
+</TryFirst>
+
+<Estimator
+  title="Stream, or batch?"
+  inputs={[
+    { id: "active", label: "Activities running at once", min: 100000, max: 20000000, value: 10000000, log: true },
+    { id: "every", label: "Seconds between GPS points", min: 1, max: 10, value: 2, step: 1, unit: " s" },
+    { id: "batch", label: "Seconds between uploads", min: 1, max: 600, value: 60, log: true, unit: " s" },
+    { id: "size", label: "Bytes per point", min: 16, max: 200, value: 30, step: 1 }
+  ]}
+  outputs={[
+    { label: "Requests if every point is sent", formula: "active / every", unit: " req/s" },
+    { label: "Requests if points are batched", formula: "active / batch", unit: " req/s" },
+    { label: "One hour of one route", formula: "3600 / every * size", unit: "bytes", note: "Tiny. A phone can hold thousands of these." }
+  ]}
+/>
+
+</Section>
+
+<Section id="track" title="Turning dots into distance" eyebrow="02 · On the device">
+
+Distance is the sum of the short hops between good points. Time is the sum of the running stretches, computed from saved start, pause and resume timestamps, so a restarted app gets the same answer.
+
+<StepPlayer
+  title="Filtering a messy track"
+  caption="Each cell is a reading: metres from the last good point."
+  frames={[
+    { title: "First hop: 8 m in 2 s", note: "A normal running speed, so it counts.", panels: [{ kind: "array", values: [8, "?", "?", "?", "?", "?"], tones: { 0: "done" }, hideIndex: true }], vars: { distance: 8 } },
+    { title: "Second hop: 9 m in 2 s", note: "Also plausible.", panels: [{ kind: "array", values: [8, 9, "?", "?", "?", "?"], tones: { 0: "done", 1: "done" }, hideIndex: true }], vars: { distance: 17 } },
+    { title: "62 m in 2 s: rejected", note: "That is 31 metres a second. A signal bounced off a building. Do not add it, and keep the previous good point as the anchor.", panels: [{ kind: "array", values: [8, 9, 62, "?", "?", "?"], tones: { 0: "done", 1: "done", 2: "bad" }, hideIndex: true }], vars: { distance: 17 } },
+    { title: "17 m since the last good point, 4 s", note: "Measured from before the glitch, so the real movement is not lost.", panels: [{ kind: "array", values: [8, 9, 62, 17, "?", "?"], tones: { 0: "done", 1: "done", 2: "bad", 3: "done" }, hideIndex: true }], vars: { distance: 34 } },
+    { title: "Paused, then moved 240 m", note: "The runner took a lift. Nothing counts while paused, and on resume the next point becomes the new anchor.", panels: [{ kind: "array", values: [8, 9, 62, 17, 240, "?"], tones: { 0: "done", 1: "done", 2: "bad", 3: "done", 4: "mute" }, hideIndex: true }], vars: { distance: 34 } },
+    { title: "Resumed: 8 m in 2 s", note: "Counting again from the new anchor. The total is 42 m, not the 344 m a naive sum would give.", panels: [{ kind: "array", values: [8, 9, 62, 17, 240, 8], tones: { 0: "done", 1: "done", 2: "bad", 3: "done", 4: "mute", 5: "done" }, hideIndex: true }], vars: { distance: 42 } }
+  ]}
+/>
+
+Write points to the phone's disk every few seconds. A flat battery then loses seconds, not the whole ride.
+
+</Section>
+
+<Section id="sync" title="Save, share, follow along" eyebrow="03 · The backend">
+
+Keep the small summary (owner, type, distance, time) in a database and the long route as a file in object storage. The feed reads summaries only.
+
+<ArchFlow
+  title="Activity tracking"
+  stages={["Save and view", "Follow live", "Rankings"]}
+  nodes={[
+    { id: "phone", kind: "mobile", label: "Athlete's phone", sub: "records locally", at: [0, 1], why: "Source of truth until the upload is confirmed." },
+    { id: "friend", kind: "mobile", label: "Friend's phone", at: [0, 2.4] },
+    { id: "api", kind: "service", label: "Activity service", at: [1.7, 1], copies: 3, why: "Accepts uploads in chunks and serves feeds and details." },
+    { id: "db", kind: "db", label: "Activity database", sub: "shard by user", at: [3.4, 1], why: "Summaries, indexed by athlete and start time." },
+    { id: "blob", kind: "blob", label: "Route files", at: [3.4, 0], why: "Cheap storage for data read only on the detail page." },
+    { id: "live", kind: "cache", label: "Live positions", sub: "short expiry", at: [3.4, 2.4], since: 1, why: "Only the recent path of people who chose to share. It may vanish without harm." },
+    { id: "q", kind: "queue", label: "Saved activities", at: [5, 1], since: 2, why: "Ranking work happens after the save, so a slow ranker never blocks an upload." },
+    { id: "ranker", kind: "worker", label: "Ranking worker", at: [5, 2.4], since: 2 },
+    { id: "board", kind: "cache", label: "Leaderboards", sub: "sorted sets", at: [3.4, 3.6], since: 2 }
+  ]}
+  edges={[
+    { from: "phone", to: "api" },
+    { from: "friend", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "blob" },
+    { from: "api", to: "live", since: 1 },
+    { from: "api", to: "q", since: 2 },
+    { from: "q", to: "ranker", since: 2 },
+    { from: "ranker", to: "board", since: 2 },
+    { from: "api", to: "board", since: 2 }
+  ]}
+  flows={[
+    { id: "save", label: "Finish and save", steps: [
+      { from: "phone", to: "api", packet: "activity a7, chunk 1", say: "The run is over. Upload in chunks, under an id the phone created at the start." },
+      { from: "api", to: "blob", packet: "route", say: "The full path goes to object storage." },
+      { from: "api", to: "db", packet: "summary", say: "Then the row. Its presence means the activity is complete." },
+      { from: "api", to: "phone", packet: "saved", tone: "ok", say: "Only now may the phone delete its copy." },
+      { from: "api", to: "q", packet: "a7 saved", tone: "async", say: "Rankings are updated later." },
+      { from: "q", to: "ranker", say: "The worker picks up the event." },
+      { from: "ranker", to: "board", packet: "add score", say: "The athlete appears in the ranking." }
+    ] },
+    { id: "watch", label: "Watch a friend live", steps: [
+      { from: "phone", to: "api", packet: "last 10 points", say: "A sharing athlete sends a small batch every 10 seconds or so." },
+      { from: "api", to: "live", say: "Kept briefly, with an expiry." },
+      { from: "friend", to: "api", packet: "where are they?", say: "The viewer asks every few seconds. A short delay is fine, so polling is enough." },
+      { from: "api", to: "live", say: "Read the latest points." },
+      { from: "api", to: "friend", packet: "recent path", say: "The dot moves on the map." }
+    ] },
+    { id: "offline", label: "No signal at the finish", steps: [
+      { from: "phone", to: "api", packet: "upload a7", tone: "fail", down: ["api"], say: "The request cannot get through. The activity stays on the phone, marked as not synced." },
+      { from: "phone", to: "api", packet: "retry a7", say: "When the network returns, it resumes from the last confirmed chunk." },
+      { from: "api", to: "db", packet: "save if new", tone: "ok", say: "Saving by id a7 means repeats are harmless." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="rank" title="Who is fastest?" eyebrow="04 · Leaderboards">
+
+The question is a top 10 and "where do I stand", for a distance or a route, per time period.
+
+<Approaches
+  title="Ranking athletes"
+  items={[
+    { name: "Sort on every request", verdict: "breaks", how: "Sum and order all matching activities each time someone opens the page.", bad: ["Reads millions of rows to show ten", "Repeats identical work for every viewer"] },
+    { name: "Precompute hourly", verdict: "works", how: "A job totals the period and writes the ranked result to a table.", good: ["Simple and cheap to read"], bad: ["Up to an hour stale", "Your own new result is missing"], pick: "Slow-moving boards, such as yearly totals." },
+    { name: "Sorted set, updated on save", verdict: "scales", how: "One in-memory sorted set per board and period. Each saved activity updates the athlete's score, and rank and top N are fast lookups.", good: ["Fresh within seconds", "Rank of any athlete is cheap"], bad: ["Lives in memory, so keep the database able to rebuild it", "A repeated event can add twice if you increment"], pick: "Live boards. Recompute the athlete's total from the database and set it, so replays do no harm." }
+  ]}
+/>
+
+<Callout tone="note" title="Privacy is part of the design">
+A route reveals where someone lives. Offer hidden zones around home, private activities and live sharing that is off by default.
+</Callout>
+
+</Section>

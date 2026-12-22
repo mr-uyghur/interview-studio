@@ -1,0 +1,85 @@
+---
+id: "code/greedy/jump-game"
+subtitle: "You never need to choose a route: one number, the furthest square you can reach, answers the question."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/greedy/jump-game"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "board"
+    title: "A row of springboards"
+    eyebrow: "01 · Understand"
+  - id: "reach"
+    title: "Track the edge"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why can one number describe every square you can reach?"
+      options:
+        - "The array is sorted"
+        - "Every square holds a positive number"
+        - "A jump may be any length up to the maximum, so the reachable squares have no gaps"
+        - "You always take the longest jump"
+      correctIndex: 2
+      explanation: "Anything that lets you land on square r also lets you land on every square between its takeoff and r. The reachable set is always 0 to some edge."
+  - id: "traps"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The rule changes: from square i you must jump exactly nums[i] squares forward. Does tracking the furthest reach still work?"
+      options:
+        - "No, reachable squares can now have gaps, so you must record which ones"
+        - "Yes, the code is unchanged"
+        - "Yes, if you take the longest jump first"
+        - "No, the problem becomes unsolvable"
+      correctIndex: 0
+      explanation: "Without shorter jumps the no-gap property is gone. With one forced move per square, just follow the chain from square 0."
+levelExpectations:
+  mid:
+    - "Writes the linear scan and returns false as soon as the scan passes the reach."
+  senior:
+    - "States that reachable squares form an unbroken prefix, and uses that as the proof."
+    - "Mentions the DP alternative and why it does extra work."
+  staff:
+    - "Names which rule changes break the prefix property, and what search replaces it."
+---
+
+<Section id="board" title="A row of springboards" eyebrow="01 · Understand">
+
+You stand on square 0. `nums[i]` is the **longest** jump the springboard on square `i` allows. Shorter jumps are fine, and 0 means it is broken. Can you get to the last square?
+
+Trying every route branches at every square and repeats itself constantly. Dynamic programming fixes the repeats but still checks up to `O(n²)` jumps.
+
+</Section>
+
+<Section id="reach" title="Track the edge" eyebrow="02 · Idea">
+
+The question is only **whether**, not **how**. Keep `reach`, the furthest square you can stand on.
+
+Why is that enough? If you can jump 5 squares, you can also jump 4, 3, 2 or 1. So reachable squares never have holes: they are always `0..reach`.
+
+Scan left to right. A square inside the stretch can push the edge to `i + nums[i]`. A square beyond the edge means nothing can ever get you there.
+
+Nothing is given up by being greedy. We never pick a route, so no choice can turn out wrong: a larger `reach` contains everything a smaller one did.
+
+</Section>
+
+<Section id="traps" title="Where it goes wrong" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three ideas that come up"
+  items={[
+    { name: "Always jump as far as allowed", verdict: "breaks", how: "Land on the furthest square and repeat.", bad: ["On `[2, 3, 0, 0]` it lands on a zero, although going through square 1 works."] },
+    { name: "DP over squares", verdict: "works", how: "Mark each square that can reach the end, from right to left.", good: ["Survives many rule changes"], bad: ["`O(n²)` in the worst case"] },
+    { name: "Furthest reach", verdict: "scales", how: "One pass, one number.", good: ["`O(n)` time, `O(1)` space"], pick: "Use it whenever any shorter jump is also allowed." }
+  ]}
+/>
+
+- Check `i > reach` **before** using `nums[i]`. A square you cannot stand on must not extend the edge.
+- A zero is harmless if some earlier jump clears it.
+- An array of length 1 is already solved, whatever it holds.
+
+</Section>

@@ -1,5 +1,6 @@
 'use client';
 
+import { Inline } from '../Inline';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { checkProps } from '../checkProps';
@@ -104,7 +105,7 @@ export function Estimator(props: EstimatorProps) {
                   {hot && <span aria-hidden>▲ </span>}
                   {formatQuantity(results[k], o.unit)}
                 </dd>
-                {o.note && <dd className="font-sans text-xs leading-relaxed text-ink-muted">{o.note}</dd>}
+                {o.note && <dd className="font-sans text-xs leading-relaxed text-ink-muted"><Inline>{o.note}</Inline></dd>}
               </div>
             );
           })}
@@ -124,7 +125,7 @@ const BarCompareSchema = z.object({
     label: z.string(),
     value: z.number().min(0),
     note: z.string().optional(),
-    tone: z.enum(['active', 'compare', 'done', 'bad', 'alt']).optional(),
+    tone: z.enum(['idle', 'active', 'compare', 'done', 'bad', 'alt', 'mute']).optional(),
   })).min(2).max(12),
 });
 
@@ -143,7 +144,7 @@ export function BarCompare(props: z.infer<typeof BarCompareSchema>) {
           <li key={i.label} title={`${i.label}: ${formatQuantity(i.value, unit)}`} className="grid grid-cols-[minmax(7rem,12rem)_1fr] items-center gap-4">
             <span className="font-sans text-sm leading-snug text-ink">
               {i.label}
-              {i.note && <span className="block text-xs text-ink-muted">{i.note}</span>}
+              {i.note && <span className="block text-xs text-ink-muted"><Inline>{i.note}</Inline></span>}
             </span>
             <span className="flex items-center gap-2">
               <span className="h-4 rounded-r-[4px]" style={{ width: `${Math.max(0.6, w(i.value) * 0.8)}%`, background: `var(--viz-${i.tone ?? 'active'})` }} />

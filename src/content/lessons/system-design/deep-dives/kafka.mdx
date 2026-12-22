@@ -1,0 +1,228 @@
+---
+id: "system-design/deep-dives/kafka"
+subtitle: "A replicated log that many readers can follow at their own pace, and the handful of settings that decide whether you lose data."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Throughput and sizing figures are rough planning numbers of our own. Measure on your own hardware."
+sections:
+  - id: "log"
+    title: "One idea: an append-only log"
+    eyebrow: "01 · Model"
+    checkpoint:
+      prompt: "A topic has 4 partitions. You start 7 consumers in one group to drain a backlog faster. What happens?"
+      options:
+        - "All 7 share the records evenly"
+        - "4 get a partition each and 3 sit idle"
+        - "Each record is handled 7 times"
+        - "Kafka adds 3 partitions to match"
+      correctIndex: 1
+      explanation: "Within a classic consumer group a partition has exactly one owner, so the partition count caps the parallelism."
+  - id: "path"
+    title: "Where a record goes"
+    eyebrow: "02 · Cluster"
+  - id: "promises"
+    title: "What you can promise"
+    eyebrow: "03 · Delivery"
+    checkpoint:
+      prompt: "A consumer charges a card, then commits its offset. It crashes between the two. What protects the customer?"
+      options:
+        - "Turning on the idempotent producer"
+        - "Committing more often on a timer"
+        - "A unique payment key that the payment side checks"
+        - "Raising the replication factor to 5"
+      correctIndex: 2
+      explanation: "The record will be delivered again. Only the system doing the charge can recognise the repeat, using a key that stays the same across retries."
+  - id: "scale"
+    title: "Partitions, keys and hot spots"
+    eyebrow: "04 · Scale"
+  - id: "room"
+    title: "Use it, or not"
+    eyebrow: "05 · Interview"
+levelExpectations:
+  mid:
+    - "Explains topics, partitions, offsets and consumer groups."
+    - "Picks a partition key and says what order it preserves."
+  senior:
+    - "Sets replication factor, acks and min.insync.replicas and says what survives a broker loss."
+    - "Handles duplicates with an idempotent consumer, and poison records with a dead letter topic."
+  staff:
+    - "Plans partition count ahead, knowing that adding partitions moves keys."
+    - "Handles a hot key while keeping the ordering the product really needs."
+    - "Argues when a plain queue or a database table is the better tool."
+---
+
+<Section id="log" title="One idea: an append-only log" eyebrow="01 · Model">
+
+Picture a food delivery app. Orders are placed, paid, cooked and dropped off. Many services care, and none should have to wait for the others.
+
+Kafka stores each event as a **record** at the end of a log. A **topic** is a named stream, such as `order-events`. It is split into **partitions**, each its own log, and every record gets an increasing number called an **offset**.
+
+Reading does not delete. A reader remembers the offset it has reached, so another reader can start from the beginning tomorrow. Records leave when retention expires (7 days by default), or when **compaction** keeps only the latest value per key.
+
+Add consumers below, then add one too many.
+
+<Concept3D scene="log" set={{ partitions: 4, consumers: 2 }} title="Partitions and a consumer group" />
+
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "Order is per partition", text: "Records with the same key land in the same partition and are read in order. Across partitions there is no order." },
+    { icon: "users", title: "Groups split, groups copy", text: "Members of one group divide the partitions. A second group gets every record again, independently." },
+    { icon: "refresh", title: "Replay is free", text: "Fix a bug, rewind the offset, process again. This needs the data still to be retained." }
+  ]}
+/>
+
+</Section>
+
+<Section id="path" title="Where a record goes" eyebrow="02 · Cluster">
+
+Servers in the cluster are **brokers**. Each partition has one **leader** that takes the writes and **followers** that copy it. The followers that are caught up form the **in-sync replica set** (ISR). A controller elects new leaders; current versions do this with Kafka's own consensus (KRaft), not ZooKeeper.
+
+<ArchFlow
+  title="Order events"
+  stages={["One broker", "Replicated", "More readers"]}
+  nodes={[
+    { id: "prod", kind: "service", label: "Order service", sub: "producer", at: [0, 1], why: "Hashes the order id to choose a partition, then sends straight to that partition's leader." },
+    { id: "lead", kind: "stream", label: "Broker 1", sub: "leader of partition 0", at: [1.6, 1], why: "All writes for partition 0 go here. Other brokers lead other partitions, which spreads the load." },
+    { id: "f1", kind: "stream", label: "Broker 2", sub: "follower", at: [3.2, 0], since: 1, why: "Pulls new records from the leader. If it stays caught up it may be elected leader." },
+    { id: "f2", kind: "stream", label: "Broker 3", sub: "follower", at: [3.2, 1], since: 1, why: "A third copy, so one broker can be down and writes still have two copies." },
+    { id: "kitchen", kind: "worker", label: "Kitchen group", sub: "consumers", at: [1.6, 2.2], copies: 3, why: "Pulls records at its own speed. A slow group falls behind but does not slow the producer." },
+    { id: "db", kind: "db", label: "Kitchen DB", at: [3.2, 2.2], why: "Where the effect of a record lands. It is also where duplicates must be caught." },
+    { id: "stats", kind: "worker", label: "Analytics group", sub: "own offsets", at: [0, 2.2], since: 2, why: "A new reader of the same log. The producer and the kitchen need no change." }
+  ]}
+  edges={[
+    { from: "prod", to: "lead", label: "key: order id" },
+    { from: "lead", to: "f1", since: 1 },
+    { from: "lead", to: "f2", since: 1 },
+    { from: "lead", to: "kitchen" },
+    { from: "kitchen", to: "db" },
+    { from: "lead", to: "stats", since: 2 },
+    { from: "prod", to: "f1", label: "after failover", since: 1 }
+  ]}
+  flows={[
+    { id: "write", label: "Publish an order", steps: [
+      { from: "prod", to: "lead", packet: "order 81 paid", say: "The producer asks for acks=all: tell me only when the write is safe." },
+      { from: "lead", to: "f1", packet: "offset 5120", tone: "async", say: "Followers fetch the new record." },
+      { from: "lead", to: "f2", packet: "offset 5120", tone: "async", say: "Once every in-sync replica has it, the record is committed and consumers may see it." },
+      { from: "lead", to: "prod", packet: "ack", say: "Now the producer can tell the customer." }
+    ] },
+    { id: "read", label: "Consume and commit", steps: [
+      { from: "kitchen", to: "lead", packet: "fetch from 5120", say: "Consumers pull. Nothing is pushed at them." },
+      { from: "lead", to: "kitchen", packet: "batch", say: "Records arrive in offset order for this partition." },
+      { from: "kitchen", to: "db", packet: "upsert 81", say: "Do the work first. Upsert by order id so a repeat changes nothing." },
+      { from: "kitchen", to: "lead", packet: "commit 5121", tone: "async", say: "Then record the next offset to read. Kafka stores commits in an internal topic." }
+    ] },
+    { id: "fail", label: "The leader dies", steps: [
+      { from: "prod", to: "lead", packet: "order 82 paid", tone: "fail", down: ["lead"], say: "Broker 1 crashes before acknowledging. The producer does not know whether the write landed." },
+      { from: "prod", to: "f1", packet: "retry order 82", down: ["lead"], say: "An in-sync follower becomes leader and the producer retries against it. The idempotent producer stops the retry appearing twice." },
+      { from: "f1", to: "f2", packet: "replicate", down: ["lead"], tone: "async", say: "Two copies remain. With min.insync.replicas=2, writes continue." },
+      { from: "f1", to: "prod", packet: "ack", down: ["lead"], say: "Acknowledged writes survived, because they were on every in-sync replica." }
+    ] }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["Setting", "Safe choice", "What the other choice risks"]}
+  rows={[
+    ["Replication factor", "3", "With 1, a dead disk loses the partition"],
+    ["Producer acks", "all", "With 1, an ack can precede a leader crash and the record vanishes"],
+    ["min.insync.replicas", "2 (default is 1)", "With 1, `all` can mean only the leader"],
+    ["Unclean leader election", "off", "On, a stale replica may lead and drop committed records"]
+  ]}
+/>
+
+The price of the safe column: if two of the three replicas are gone, the partition refuses writes. That is consistency chosen over availability.
+
+</Section>
+
+<Section id="promises" title="What you can promise" eyebrow="03 · Delivery">
+
+The order of "work" and "commit" picks your guarantee. Commit first and a crash skips the record (**at most once**). Work first and a crash repeats it (**at least once**). Most systems want the second, plus a harmless repeat.
+
+<SequencePlayer
+  title="A crash between work and commit"
+  actors={[
+    { id: "k", label: "Kafka" },
+    { id: "a", label: "Consumer A" },
+    { id: "b", label: "Consumer B" },
+    { id: "pay", label: "Payment API" }
+  ]}
+  steps={[
+    { from: "k", to: "a", text: "offset 40: charge $30", state: { committed: 40, charges: 0 } },
+    { from: "a", to: "pay", text: "charge, key = order-81", note: "The key comes from the record, so every attempt sends the same one.", state: { committed: 40, charges: 1 } },
+    { from: "a", to: "a", text: "crash before commit", tone: "bad", note: "Kafka only knows offset 40 was never committed.", state: { committed: 40, charges: 1 } },
+    { from: "k", to: "b", text: "offset 40 again", tone: "compare", note: "The group rebalances and B takes over the partition.", state: { committed: 40, charges: 1 } },
+    { from: "b", to: "pay", text: "charge, key = order-81", note: "The payment side has seen this key and returns the first result.", tone: "done", state: { committed: 40, charges: 1 } },
+    { from: "b", to: "k", text: "commit 41", tone: "done", state: { committed: 41, charges: 1 } }
+  ]}
+/>
+
+<Callout tone="warn" title="'Exactly once' has a boundary">
+Idempotent producers stop duplicates from their own retries. Transactions make "read, process, write back to Kafka" atomic, for consumers that read only committed data. Neither covers an email, a card charge or a row in your database.
+</Callout>
+
+A record that always fails would block its partition. Retry a few times, move it to a retry topic with a delay, and finally to a **dead letter topic** for a person to inspect. You build this yourself (or with a framework), and retried records lose their place in line.
+
+</Section>
+
+<Section id="scale" title="Partitions, keys and hot spots" eyebrow="04 · Scale">
+
+The partition is `hash(key) % partitions`. So changing the count sends some keys somewhere new and breaks their order for a while, and you cannot reduce it. Start with room to grow.
+
+<Estimator
+  title="How big is this topic?"
+  inputs={[
+    { id: "rate", label: "Records per second, peak", min: 1000, max: 5000000, value: 100000, log: true },
+    { id: "size", label: "Bytes per record", min: 100, max: 100000, value: 1000, log: true },
+    { id: "one", label: "Records per second one consumer handles", min: 100, max: 100000, value: 2000, log: true },
+    { id: "days", label: "Days retained", min: 1, max: 30, value: 7, step: 1 }
+  ]}
+  outputs={[
+    { id: "in", label: "Write rate", formula: "rate * size", unit: "bytes/s" },
+    { label: "Partitions needed for consumers", formula: "ceil(rate / one)", note: "Add headroom. Slow consumers, not brokers, usually set this number." },
+    { label: "Disk at peak all week, 3 copies", formula: "in * 86400 * days * 3", unit: "bytes", note: "An upper bound. Use the average rate for a budget." }
+  ]}
+/>
+
+When one key is far busier than the rest, more partitions do not help: the key still maps to one.
+
+<Approaches
+  title="One restaurant gets a flood of orders"
+  items={[
+    { name: "Drop the key", verdict: "breaks", how: "Spread records over all partitions.", bad: ["A cancel can be processed before the order it cancels"] },
+    { name: "Use a finer key", verdict: "works", how: "Key by order id, not restaurant id. Each order stays in order and the load spreads.", good: ["No extra machinery"], bad: ["No order across one restaurant's orders"], pick: "Order only matters within one entity. Check this first." },
+    { name: "Split just the hot key", verdict: "works", how: "Append a small random suffix for keys known to be hot, then combine the partial results downstream.", good: ["Normal keys are untouched"], bad: ["Readers must merge", "Order within that key is gone"], pick: "Counting and summing, where order does not matter." }
+  ]}
+/>
+
+Records should stay small (the default limit is about 1 MB). Put a photo or video in object storage and send its address. Batching and compression raise throughput for a few milliseconds of delay.
+
+</Section>
+
+<Section id="room" title="Use it, or not" eyebrow="05 · Interview">
+
+<DecisionPath
+  start="many"
+  nodes={{
+    many: { ask: "Do several independent services need the same events, or might you replay them?", options: [{ label: "Yes", to: "kafka" }, { label: "No", to: "jobs" }] },
+    jobs: { ask: "Are these separate jobs that need their own retries, delays or priorities?", options: [{ label: "Yes", to: "queue" }, { label: "No", to: "order" }] },
+    order: { ask: "Is it a very high rate, or must events for one entity stay in order?", options: [{ label: "Yes", to: "kafka" }, { label: "No", to: "simple" }] },
+    kafka: { answer: "Kafka or another partitioned log", why: "Retention, replay, many consumer groups and ordering per key are what you are paying for." },
+    queue: { answer: "A task queue such as SQS or RabbitMQ", why: "Per-message acknowledgement, redelivery and dead letter queues come built in. Newer Kafka releases add share groups for this style of work." },
+    simple: { answer: "Call the service, or use a small queue", why: "A cluster you do not need is one more thing to run and explain." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    { question: "Consumers are falling behind. What do you do?", signal: "Watches lag, speeds up processing, adds consumers up to the partition count, and knows the next step is more partitions or parallel work inside a consumer.", redFlag: "Adds consumers without limit." },
+    { question: "Can a lost cluster be handled?", signal: "Says replication inside a cluster covers brokers, not a region, and describes asynchronous mirroring with some possible loss." },
+    { question: "You write to your database and then publish. What can go wrong?", signal: "Names the dual write and fixes it with an outbox table or change data capture." }
+  ]}
+/>
+
+</Section>

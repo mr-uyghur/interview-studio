@@ -1,0 +1,182 @@
+---
+id: "system-design/problem-breakdowns/camelcamelcamel"
+subtitle: "Track prices on a shop you do not control, draw their history, and email people when one drops."
+readingMinutes: 9
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source could be read; the design and deep dives are our own."
+    - "Crawl limits, watch counts and storage sizes are our own assumptions, not facts about Amazon or any tracker."
+sections:
+  - id: "problem"
+    title: "You cannot ask for every price"
+    eyebrow: "01 · The constraint"
+    checkpoint:
+      prompt: "You may fetch about 900 product pages a second and there are 400 million products. What follows?"
+      options:
+        - "Add servers until every product is checked hourly"
+        - "Checks must be rationed, so popular and watched products are visited far more often"
+        - "Only track products that someone watches, and show no history for others"
+        - "Cache the pages so each is fetched once"
+      correctIndex: 1
+      explanation: "Hourly checks would need over 100,000 fetches a second. The shop sets that limit, not your server count, so spend the fetches where a change matters to someone."
+  - id: "design"
+    title: "Three jobs, one price feed"
+    eyebrow: "02 · Architecture"
+  - id: "alerts"
+    title: "Alert once, not on every check"
+    eyebrow: "03 · Notifications"
+    checkpoint:
+      prompt: "A user wants to know when a lamp drops below 30. It is 28 on five checks in a row. How many emails should go out?"
+      options:
+        - "Five, one per check"
+        - "None until it changes again"
+        - "One, then nothing until the price has risen back to 30 or more"
+        - "One per day while it stays low"
+      correctIndex: 2
+      explanation: "The news is the crossing of the threshold. Remember that the watch has fired, and re-arm it only when the price goes back up."
+  - id: "trust"
+    title: "Free data from strangers"
+    eyebrow: "04 · The extension"
+levelExpectations:
+  mid:
+    - "A crawler, a price history table, watches, and a job that sends emails."
+    - "Sees that the whole catalogue cannot be checked often."
+  senior:
+    - "Prioritises crawling with a budget and justifies it with arithmetic."
+    - "Matches price changes to watches by index, and prevents repeat emails."
+  staff:
+    - "Treats browser-extension reports as untrusted input with a verification path."
+    - "Defines freshness targets per product tier and what degrades when fetches are blocked."
+---
+
+<Section id="problem" title="You cannot ask for every price" eyebrow="01 · The constraint">
+
+The service shows a product's price over time and emails you when it falls below your number. A browser extension shows the same chart on the shop's own pages.
+
+The shop does not push changes to us. We must go and look, politely, within whatever rate and terms it allows. That budget shapes everything.
+
+<Estimator
+  title="Spend the fetch budget"
+  inputs={[
+    { id: "hot", label: "Watched products, checked often", min: 100000, max: 20000000, value: 1000000, log: true },
+    { id: "hotmin", label: "Minutes between their checks", min: 10, max: 240, value: 30, step: 10 },
+    { id: "warm", label: "Viewed lately, checked daily", min: 1000000, max: 100000000, value: 20000000, log: true },
+    { id: "cold", label: "Everything else, checked monthly", min: 10000000, max: 500000000, value: 380000000, log: true }
+  ]}
+  outputs={[
+    { id: "h", label: "Fetches for watched", formula: "hot / (hotmin * 60)", unit: "/s" },
+    { id: "w", label: "Fetches for viewed", formula: "warm / 86400", unit: "/s" },
+    { id: "c", label: "Fetches for the rest", formula: "cold / (30 * 86400)", unit: "/s" },
+    { label: "Total", formula: "h + w + c", unit: "/s", note: "Raise the watched set or shorten its interval and watch this jump.", warnAbove: 2000 }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Three jobs, one price feed" eyebrow="02 · Architecture">
+
+Collect prices, show history, send alerts. Keep them apart with a stream of **price changes**: a check that finds the same price records only "checked at". That keeps history small.
+
+<ArchFlow
+  title="Price tracker"
+  stages={["It works", "Alerts that keep up", "Extension helps"]}
+  nodes={[
+    { id: "web", kind: "client", label: "Website + extension", at: [0, 0] },
+    { id: "api", kind: "service", label: "API", sub: "charts, watches", at: [1.5, 0], copies: 3 },
+    { id: "cache", kind: "cache", label: "Chart cache", at: [3, 0], since: 1, why: "A popular product's chart is read thousands of times between changes." },
+    { id: "db", kind: "db", label: "History + watches", sub: "by product ID", at: [4.5, 0], why: "Price points as (product, time, price). Watches indexed by (product, threshold)." },
+    { id: "plan", kind: "scheduler", label: "Crawl planner", sub: "next check time", at: [4.5, 2], why: "A priority queue ordered by when each product is due. Interest shortens the interval." },
+    { id: "crawl", kind: "worker", label: "Fetchers", sub: "rate limited", at: [3, 2], copies: 3, why: "Share one budget. Back off when the shop returns errors." },
+    { id: "shop", kind: "external", label: "Shop", at: [3, 3.2] },
+    { id: "feed", kind: "stream", label: "Price changes", at: [3, 1], since: 1, why: "History writing, cache refresh and alerting consume it at their own pace." },
+    { id: "alert", kind: "worker", label: "Alert matcher", at: [1.5, 1], since: 1, why: "For each change, asks only for watches on that product whose threshold was just crossed." },
+    { id: "mail", kind: "notify", label: "Email / push", at: [0, 1], since: 1 }
+  ]}
+  edges={[
+    { from: "web", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "cache", since: 1 },
+    { from: "plan", to: "crawl" },
+    { from: "crawl", to: "shop" },
+    { from: "crawl", to: "db", until: 0 },
+    { from: "crawl", to: "feed", since: 1 },
+    { from: "feed", to: "db", since: 1 },
+    { from: "feed", to: "alert", since: 1 },
+    { from: "alert", to: "db", since: 1 },
+    { from: "alert", to: "mail", since: 1 },
+    { from: "api", to: "plan", label: "hint", since: 2 }
+  ]}
+  flows={[
+    { id: "drop", label: "A price drops", steps: [
+      { from: "plan", to: "crawl", packet: "check lamp", say: "The lamp is watched, so it came due after 30 minutes." },
+      { from: "crawl", to: "shop", packet: "GET page", tone: "slow", say: "One unit of the budget is spent." },
+      { from: "crawl", to: "feed", packet: "35 → 28", say: "The price differs from the last one, so a change is published." },
+      { from: "feed", to: "db", packet: "new point", tone: "async", say: "History gains one point." },
+      { from: "feed", to: "alert", packet: "35 → 28", tone: "async", say: "The matcher looks for armed watches with a threshold above 28." },
+      { from: "alert", to: "mail", packet: "lamp is 28", say: "Each match is marked as fired, then sent." }
+    ] },
+    { id: "chart", label: "Open a chart", steps: [
+      { from: "web", to: "api", packet: "history: lamp", say: "The extension asks while the user is on the product page." },
+      { from: "api", to: "cache", packet: "lamp, 1 year", say: "A ready, downsampled series is returned in milliseconds." },
+      { from: "api", to: "web", packet: "points", say: "A few hundred points are enough to draw a year." }
+    ] },
+    { id: "blocked", label: "Shop blocks us", steps: [
+      { from: "plan", to: "crawl", packet: "check lamp", say: "Business as usual on our side." },
+      { from: "crawl", to: "shop", packet: "429", tone: "fail", down: ["shop"], say: "The shop refuses. Slow down with growing delays instead of retrying at once." },
+      { from: "web", to: "api", packet: "history: lamp", down: ["shop"], say: "Users still ask for charts." },
+      { from: "api", to: "cache", packet: "lamp", down: ["shop"], say: "History is served as usual, with the time of the last check shown honestly." }
+    ] }
+  ]}
+/>
+
+<BarCompare
+  title="Why store only changes (points per product per year)"
+  items={[
+    { label: "Every 30-minute check", value: 17520, tone: "bad" },
+    { label: "Only changes, about twice a week", value: 100, tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="alerts" title="Alert once, not on every check" eyebrow="03 · Notifications">
+
+Never loop over all watches on a timer. Start from the change and use the index: this product, threshold above the new price, state armed.
+
+<StateFlow
+  start="armed"
+  states={[
+    { id: "armed", label: "Armed", at: [0, 1], note: "Waiting for the price to go under the threshold.", tone: "active" },
+    { id: "fired", label: "Fired", at: [2, 0], note: "Matched and queued. The state change and an outbox row are written in one transaction.", tone: "compare" },
+    { id: "sent", label: "Sent", at: [4, 1], note: "The provider accepted it. Stays quiet while the price remains low.", tone: "done" }
+  ]}
+  moves={[
+    { from: "armed", to: "fired", label: "price goes under" },
+    { from: "fired", to: "sent", label: "email accepted" },
+    { from: "fired", to: "fired", label: "send failed, retry" },
+    { from: "sent", to: "armed", label: "price back up" }
+  ]}
+/>
+
+If the change is delivered twice, the second attempt finds no armed watch. A crash between sending and marking as sent can still send one duplicate, which is acceptable for a price alert.
+
+</Section>
+
+<Section id="trust" title="Free data from strangers" eyebrow="04 · The extension">
+
+The extension sees real prices on real users' screens, exactly for the products people care about. It is tempting to trust it. Anyone can also send our API a fake request.
+
+<Approaches
+  title="What to do with a reported price"
+  items={[
+    { name: "Write it straight to history", verdict: "breaks", how: "Whatever the client says becomes the price.", bad: ["One script can fake a 90% drop and email thousands"] },
+    { name: "Wait for several users to agree", verdict: "works", how: "Accept a price once enough separate accounts report it.", good: ["No extra fetches"], bad: ["Fake accounts can agree", "Rarely viewed products never reach the count"] },
+    { name: "Treat it as a tip to check", verdict: "scales", how: "A differing report moves the product to the front of the crawl queue. Only our own fetch changes history or alerts.", good: ["Lies cost one fetch at most", "Real changes are found within minutes"], bad: ["Still spends budget, so limit reports per client"], pick: "Default. Regional or signed-in prices may differ from what our fetcher sees, so store which view was checked." }
+  ]}
+/>
+
+</Section>

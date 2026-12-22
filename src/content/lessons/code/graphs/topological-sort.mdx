@@ -1,0 +1,92 @@
+---
+id: "code/graphs/topological-sort"
+subtitle: "Put dependent work in a legal order by repeatedly taking whatever is no longer waiting on anything."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/graphs/topological-sort"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "when"
+    title: "Order from dependencies"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "When is there no valid order at all?"
+      options:
+        - "When two tasks have no dependency between them"
+        - "When the dependencies form a directed cycle"
+        - "When the graph is split into separate pieces"
+        - "When one task has many prerequisites"
+      correctIndex: 1
+      explanation: "Every task on a cycle waits for another task on the same cycle, so none of them can ever go first."
+  - id: "peel"
+    title: "Peel off what is ready"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The loop ends with 7 tasks placed out of 10. What do you know about the other 3?"
+      options:
+        - "They are unreachable and can be appended at the end"
+        - "Each is on a cycle or waits on one"
+        - "All 3 form a single cycle"
+        - "Their counts were never initialised"
+      correctIndex: 1
+      explanation: "A count stays above zero only if some prerequisite never ran. Tasks downstream of a cycle are stuck too, so not all 3 need be on it."
+  - id: "uses"
+    title: "Where it shows up"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Builds the adjacency list and in-degree counts in the right direction."
+    - "Detects a cycle by comparing the number placed with the total."
+  senior:
+    - "Explains why the output is valid and why leftovers prove a cycle."
+    - "Extends to waves to answer how many rounds are needed with unlimited workers."
+  staff:
+    - "Discusses what a real scheduler adds: limited workers, retries, and reporting the cycle itself."
+---
+
+<Section id="when" title="Order from dependencies" eyebrow="01 · Understand">
+
+You have tasks `0` to `n − 1` and pairs `[a, b]` meaning **a must finish before b**. With unlimited workers, group the tasks into **waves**: everything in a wave runs at once. Return the waves, each sorted, or `[]` if the work can never finish.
+
+A **topological order** is a line-up of the nodes of a directed graph where every arrow points forward. It exists only when the graph is a **DAG**: directed, with no cycle.
+
+Read the problem for words like *prerequisite*, *depends on*, *before* or *build order*.
+
+</Section>
+
+<Section id="peel" title="Peel off what is ready" eyebrow="02 · Idea">
+
+Give each task a count of unfinished prerequisites, its **in-degree**. A task at 0 is safe to run. Running it lowers the count of everything that waited for it, which may free more tasks.
+
+This is **Kahn's algorithm**: a breadth-first search that starts from every free node at once.
+
+<KeyIdeas
+  items={[
+    { icon: "check", title: "Why the order is valid", text: "A task is taken only after its count hits 0, which means every arrow into it starts at a task already taken." },
+    { icon: "alert", title: "Why leftovers mean a cycle", text: "Each leftover waits on another leftover. Follow those backwards in a finite set and you must repeat one." }
+  ]}
+/>
+
+Each node is taken once and each edge lowers a count once. That is `O(V + E)`, plus the sorting this version does inside waves.
+
+</Section>
+
+<Section id="uses" title="Where it shows up" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Question asked", "What to change"]}
+  rows={[
+    ["Any legal order", "One queue, append each node as you pop it"],
+    ["Fewest rounds", "Process the queue in waves and count them"],
+    ["Is the order unique?", "Check that only one node is ever ready"],
+    ["Smallest order by label", "Replace the queue with a min-heap"],
+    ["Longest chain of work", "Carry the longest finish time along each edge"]
+  ]}
+/>
+
+The other route is depth-first search: finish a node after all its successors, then reverse the finishing order. It needs an explicit "on the current path" mark to catch cycles, which Course Schedule shows.
+
+</Section>

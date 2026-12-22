@@ -1,257 +1,172 @@
 ---
 id: "system-design/patterns/scaling-reads"
-subtitle: "How to serve far more reads than one database can handle: fix the query, copy the data, then cache it, and know what each step costs you in freshness."
-readingMinutes: 14
+subtitle: "Make each read cheaper, then make more copies of the answer, and pay for every copy with staleness."
+readingMinutes: 9
 layout: "editorial"
 tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be read. Cache races, stampede and hot key material is our own."
+    - "Capacity figures are rough estimates; measure your own system."
 sections:
-  - id: "the-problem"
-    title: "Why Reads Break First"
-    eyebrow: "01 · Recognizing the Pattern"
-  - id: "optimize-the-database"
-    title: "Get More From the Database You Have"
-    eyebrow: "02 · Indexes & Denormalization"
-  - id: "replicas-and-shards"
-    title: "Read Replicas and the Lag They Bring"
-    eyebrow: "03 · Copying the Data"
+  - id: "cheaper"
+    title: "First, do less work"
+    eyebrow: "01 · Index"
+  - id: "copies"
+    title: "Then add copies"
+    eyebrow: "02 · Replicas and caches"
     checkpoint:
-      prompt: "A user edits their profile, the page reloads, and the old name appears. A refresh a second later shows the new one. Reads go to asynchronous replicas. What is the most targeted fix?"
+      prompt: "A user renames their profile, reloads, and sees the old name. Reads go to asynchronous replicas. What is the most targeted fix?"
       options:
-        - "Send all reads for all users to the primary"
         - "Make every replica synchronous"
-        - "For a short time after a user writes, send that user's reads to the primary"
-        - "Add more replicas so that each one is less busy"
-      correctIndex: 2
-      explanation: "This is a read-your-own-writes problem. Only the person who made the change notices the lag, so only their reads need the primary, and only briefly. Sending everyone there gives up the benefit of replicas, and fully synchronous replication slows every write."
-  - id: "caching-layers"
-    title: "Caching in the Application and at the Edge"
-    eyebrow: "04 · Skipping the Database"
-  - id: "cache-failures"
-    title: "Hot Keys and Stampedes"
-    eyebrow: "05 · When the Cache Hurts You"
-    checkpoint:
-      prompt: "A homepage feed takes 2 seconds to compute and is cached for 60 seconds. It gets 5,000 requests per second. What happens at the moment the entry expires if you do nothing special?"
-      options:
-        - "One request recomputes it and the rest wait automatically"
-        - "Around 10,000 requests miss and all start the same 2-second computation"
-        - "Redis keeps serving the old value until a new one is written"
-        - "Nothing noticeable, because 60 seconds is a long TTL"
+        - "Read that user's own recent changes from the primary"
+        - "Add more replicas"
+        - "Lengthen the cache lifetime"
       correctIndex: 1
-      explanation: "Until the first recomputation finishes, every arriving request also misses: 5,000 per second for 2 seconds is about 10,000 identical expensive queries. Let one request rebuild while others wait or get the stale value, or refresh the entry before it expires."
-  - id: "invalidation"
-    title: "Keeping Cached Data Fresh Enough"
-    eyebrow: "06 · Invalidation"
-  - id: "in-the-interview"
-    title: "Using This in an Interview"
-    eyebrow: "07 · Delivery & Follow-Ups"
+      explanation: "Only the writer notices the lag. Sending their reads to the primary for a short while gives read-your-writes without slowing everyone."
+  - id: "stale"
+    title: "Keeping copies honest"
+    eyebrow: "03 · Invalidation"
+    checkpoint:
+      prompt: "You use cache-aside and delete the key after each write. Why still set an expiry?"
+      options:
+        - "To make reads faster"
+        - "Because deletes are slower than expiry"
+        - "A slow reader can put an old value back after the delete"
+        - "Caches refuse keys without one"
+      correctIndex: 2
+      explanation: "A read that fetched before the write may store its result after the delete. Expiry caps how long that wrong value lives."
+  - id: "crowd"
+    title: "When everyone wants one key"
+    eyebrow: "04 · Stampede"
 levelExpectations:
   mid:
-    - "Add the right index before reaching for new infrastructure."
-    - "Explain cache-aside with a TTL, and what a user sees when cached data is stale."
-    - "Know that read replicas add read capacity but do not help with writes."
+    - "Adds indexes, a cache and read replicas in a sensible order."
   senior:
-    - "Handle replication lag explicitly, including read-your-own-writes."
-    - "Prevent stampedes and spread hot keys, and justify each TTL from a product requirement."
-    - "Estimate the hit rate needed and the database load that remains."
+    - "Estimates the read to write ratio and the hit rate needed."
+    - "Explains replica lag, invalidation and stampedes."
   staff:
-    - "Plan for the cache being empty or down, so that a cache failure does not take the database with it."
-    - "Choose different freshness guarantees for different data in the same product."
-    - "Explain the race that can leave stale data in a cache after an update, and how to close it."
+    - "Precomputes read models and plans for a cold cache or a lost cache cluster."
+    - "Chooses freshness per feature rather than one rule for all."
 ---
 
-<Section id="the-problem" title="Why Reads Break First" eyebrow="01 · Recognizing the Pattern">
+<Section id="cheaper" title="First, do less work" eyebrow="01 · Index">
 
-Think about opening a social app. One launch loads a feed, dozens of profile pictures, like counts, and comments: easily a hundred reads. You might post once a week. Most consumer products look like this, with **10 to 1,000 reads for every write**, so the read path is usually the first to run out of room.
+Read-heavy systems often see 100 reads or more per write. Before adding machines, check what one read costs. Without an index, the database looks at every row. Grow the table and compare.
 
-Listen for phrases like "millions of users browse", "view", "search", or "feed". Then work through the fixes in order, from cheapest to most complex:
+<Concept3D scene="btree" set={{ rows: 7, mode: "index" }} title="Index lookup against full scan" caption="Raise the row count, then switch to scan." />
 
-```text
-1. Fix the query        indexes, denormalized data, a bigger machine
-2. Copy the data        read replicas, then shards if needed
-3. Skip the database    application cache, then CDN
-```
+Index what you filter and sort by; every index adds work to writes. Next come fewer queries (no one-query-per-item loops), precomputed columns such as a comment count, and a bigger machine.
 
-The order matters because each step adds something new that can go wrong. An index costs a little write speed. A replica adds lag. A cache adds a second copy of the truth that you now have to keep honest.
+</Section>
 
-<BackOfEnvelope
-  title="How much does the cache have to absorb?"
-  items={[
-    {
-      label: "Average read load",
-      formula: "100M daily users * 50 reads / 86,400 s",
-      result: "~58K reads/s",
-      note: "Traffic is not even across the day, so plan for the peak rather than the average."
-    },
-    {
-      label: "Peak (3x average)",
-      formula: "58K * 3",
-      result: "~174K reads/s",
-      note: "Well past what one relational primary should be asked to serve."
-    },
-    {
-      label: "Database load at a 95% hit rate",
-      formula: "174K * 5%",
-      result: "~8.7K reads/s",
-      note: "Comfortable for a primary and a few replicas."
-    },
-    {
-      label: "Database load at a 90% hit rate",
-      formula: "174K * 10%",
-      result: "~17.4K reads/s",
-      note: "Losing 5 points of hit rate doubles the database load. Watch the miss rate, not the hit rate."
-    }
+<Section id="copies" title="Then add copies" eyebrow="02 · Replicas and caches">
+
+<ArchFlow
+  title="Product page reads"
+  stages={["One database", "Replicas", "Cache", "Edge"]}
+  nodes={[
+    { id: "user", kind: "client", label: "Shoppers", at: [0, 1] },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "public pages", at: [1.2, 0], since: 3, why: "Answers near the user. Only for content that is the same for everyone." },
+    { id: "app", kind: "service", label: "App servers", at: [2.4, 1], copies: 3, why: "Stateless, so these are the easy part to multiply." },
+    { id: "cache", kind: "cache", label: "Cache", sub: "cache-aside", at: [3.8, 0], since: 2, why: "Keeps hot answers in memory so most reads never reach the database." },
+    { id: "db", kind: "db", label: "Primary", sub: "all writes", at: [3.8, 2], why: "The one source of truth." },
+    { id: "rep", kind: "db", label: "Read replicas", at: [5.4, 1], since: 1, copies: 2, why: "Copies that serve reads. They trail the primary a little and do not help writes." }
+  ]}
+  edges={[
+    { from: "user", to: "app", until: 2 },
+    { from: "user", to: "cdn", since: 3 },
+    { from: "cdn", to: "app", since: 3 },
+    { from: "app", to: "cache", since: 2 },
+    { from: "app", to: "db" },
+    { from: "app", to: "rep", since: 1 },
+    { from: "db", to: "rep", label: "copy", since: 1 }
+  ]}
+  flows={[
+    { id: "read", label: "Read a product", steps: [
+      { from: "user", to: "cdn", packet: "GET /item/9", say: "The edge has no copy this time." },
+      { from: "cdn", to: "app", tone: "slow", say: "It asks the app." },
+      { from: "app", to: "cache", packet: "item 9?", say: "Check memory first." },
+      { from: "app", to: "rep", packet: "miss, query", tone: "slow", say: "On a miss, read a replica." },
+      { from: "app", to: "cache", packet: "store 60 s", tone: "async", say: "Save it for the next shopper." },
+      { from: "app", to: "cdn", packet: "page", tone: "ok", say: "The edge may keep it too." }
+    ] },
+    { id: "write", label: "Change a price", steps: [
+      { from: "app", to: "db", packet: "price = 12", say: "Writes go to the primary." },
+      { from: "app", to: "cache", packet: "delete", tone: "async", say: "Drop the cached copy." },
+      { from: "db", to: "rep", packet: "change", tone: "async", say: "Replicas catch up shortly after. Until then they are stale." }
+    ] },
+    { id: "cold", label: "Cache is lost", steps: [
+      { from: "user", to: "cdn", packet: "many reads", say: "Normal traffic arrives." },
+      { from: "cdn", to: "app", say: "Some of it passes the edge." },
+      { from: "app", to: "cache", packet: "item?", tone: "fail", down: ["cache"], say: "The cache is down." },
+      { from: "app", to: "rep", packet: "everything", tone: "fail", down: ["cache"], say: "The database suddenly gets all of it. Limit concurrency and serve errors or old data before it collapses." }
+    ] }
   ]}
 />
 
-</Section>
+Hit rate is what counts. At 95% the database sees 1 read in 20. Drop to 90% and its load **doubles**.
 
-<Section id="optimize-the-database" title="Get More From the Database You Have" eyebrow="02 · Indexes & Denormalization">
+<Estimator
+  title="What reaches the database"
+  inputs={[
+    { id: "qps", label: "Reads per second", min: 1000, max: 1000000, value: 100000, log: true },
+    { id: "hit", label: "Cache hit rate", min: 0, max: 99.9, value: 95, step: 0.1, unit: "%" },
+    { id: "cap", label: "Reads one database node handles", min: 1000, max: 50000, value: 5000, log: true }
+  ]}
+  outputs={[
+    { id: "miss", label: "Database reads", formula: "qps * (1 - hit / 100)", unit: "/s" },
+    { label: "Nodes needed to serve them", formula: "max(1, ceil(miss / cap))", note: "Add spares so losing one node is survivable." }
+  ]}
+/>
 
-**Start with indexes.** Without one, finding a user by email means reading the whole table, so the query slows down as the product grows. With one, it takes a few page reads at any size. When an interviewer says "this query got slower over the past year", a missing or unusable index is the first suspect. Match composite indexes to the actual filter and sort: a query for one user's recent orders wants `(user_id, created_at DESC)`.
-
-Do not hold back for fear of slowing writes. Each index does add work to every insert, but for a read-heavy table that is a good trade.
-
-**Then consider the hardware.** More memory is often the biggest win, because data that fits in memory never waits for disk. It is a legitimate answer, and it buys time. It also has a ceiling, so do not stop there.
-
-**Then reduce the work per read.** Normalized data avoids duplication but needs joins. If every order page joins orders, users, products, and shipments, you repeat that work on every view. Two ways out:
-
-- **Denormalize:** copy the few fields you need into the row you read. Storing `author_name` on each post removes a join, but renaming an author now means updating many rows.
-- **Precompute:** store the answer rather than the inputs. Keep a `like_count` instead of counting rows, or use a **materialized view** for an expensive aggregate and refresh it on a schedule.
-
-Both move work from reads to writes. That is a good trade when reads dominate and the copied data rarely changes, and a bad one when it changes constantly.
-
-</Section>
-
-<Section id="replicas-and-shards" title="Read Replicas and the Lag They Bring" eyebrow="03 · Copying the Data">
-
-A **read replica** is a copy of the database that follows the primary. Writes go to the primary, reads spread across the copies. Three replicas roughly triple read capacity, and a replica can be promoted if the primary dies.
-
-```text
-             writes            replication
-   App  ------------> Primary ------------> Replica 1
-    |                         ------------> Replica 2
-    |                         ------------> Replica 3
-    +-------------------- reads -------------------^
-```
-
-Replication is normally **asynchronous**: the primary confirms a write before the copies have it. The gap is usually milliseconds, but it can stretch to seconds or minutes under heavy writes. That causes two bugs users notice:
-
-- **"My change disappeared."** They saved, then read from a replica that had not caught up. Send that user's reads to the primary for a few seconds after a write, or have the client carry the position of its last write and only use replicas that have reached it.
-- **"It went back in time."** One request hits a fresh replica and the next hits a stale one. Keep each user on the same replica.
-
-Synchronous replication removes the lag, but every write then waits for another machine. A common middle ground is **one synchronous replica** for safe failover, with the rest asynchronous.
-
-**What about sharding?** It splits the data so each machine holds a slice, which helps when the data no longer fits or writes are the bottleneck. For reads alone it is rarely the first choice, because it complicates every query that spans slices. Replicas and caching get you further for less effort.
-
-A gentler alternative is to split by **feature**: put users, orders, and catalog in separate databases so a busy catalog cannot slow down checkout.
+Sharding splits data across primaries. Use it when size or writes force it, not for reads alone.
 
 </Section>
 
-<Section id="caching-layers" title="Caching in the Application and at the Edge" eyebrow="04 · Skipping the Database">
+<Section id="stale" title="Keeping copies honest" eyebrow="03 · Invalidation">
 
-Popularity is uneven. A small share of posts, products, and profiles gets most of the views, so keeping that share in memory removes most of the database load.
-
-**Application cache (Redis).** The standard approach is **cache-aside**: look in the cache; on a miss, read the database, store the result with an expiry, and return it. Reads take about a millisecond instead of tens.
-
-**CDN.** A CDN stores responses in locations near users, so the request never reaches your servers. Use it for images, video, and scripts, and also for **API responses that are the same for everyone**: a public product page, an event listing, a trending list. Even a 10-second CDN lifetime on a page getting 50,000 requests per second turns that into a trickle at your origin.
+<SequencePlayer
+  title="A stale value sneaks back in"
+  actors={[
+    { id: "r", label: "Reader" },
+    { id: "c", label: "Cache" },
+    { id: "d", label: "Database" },
+    { id: "w", label: "Writer" }
+  ]}
+  steps={[
+    { from: "r", to: "d", text: "miss, so read price", note: "Gets 10.", state: { db: 10, cache: "empty" } },
+    { from: "w", to: "d", text: "set price 12", state: { db: 12, cache: "empty" } },
+    { from: "w", to: "c", text: "delete key", note: "Nothing to delete yet.", state: { db: 12, cache: "empty" } },
+    { from: "r", to: "c", text: "store 10", tone: "bad", note: "The slow reader stores the old value after the delete. It stays until expiry.", state: { db: 12, cache: 10 } }
+  ]}
+/>
 
 <TradeoffTable
-  headers={["Layer", "Good for", "Not for", "Typical lifetime"]}
+  headers={["Method", "Good", "Cost"]}
   rows={[
-    ["Browser or app", "Files that never change under the same name, such as app.8f2a1.js", "Anything you may need to take back", "Up to a year"],
-    ["CDN", "Public content shared by many people", "Per-user data, unless the cache key and access rules are designed for it", "Seconds to days"],
-    ["In-process memory", "The few hottest keys, configuration", "Large datasets; each server keeps its own copy", "1-30 seconds"],
-    ["Redis", "Shared hot objects, sessions, computed feeds", "The only copy of important data", "Minutes to hours"]
+    ["Expiry only", "Nothing to wire up", "Stale for up to the lifetime"],
+    ["Delete on write", "Fresh almost at once", "Every writer must remember; races remain"],
+    ["Follow the database's change log", "Catches all writes", "A pipeline to run, slightly delayed"],
+    ["Versioned keys (item:9:v4)", "Old entries are never read", "You must know the current version cheaply"]
   ]}
 />
 
-Two rules help you decide what to cache. **Is it read by many people, or many times?** A result used once wastes memory. **Can it be a little old?** A like count can. A bank balance at the moment of a transfer cannot.
+Never serve a checkout price or a permission from a copy you cannot bound.
 
 </Section>
 
-<Section id="cache-failures" title="Hot Keys and Stampedes" eyebrow="05 · When the Cache Hurts You">
+<Section id="crowd" title="When everyone wants one key" eyebrow="04 · Stampede">
 
-### One Key Gets Too Popular
+A popular key expires and thousands of requests miss together, each running the same heavy query.
 
-A cluster spreads **keys** across nodes, not traffic. If a celebrity's profile gets 500,000 reads per second, all of them hit the one node holding that key while the others sit idle. Adding nodes does not help. Options, simplest first:
-
-1. **Cache it in each app server** for a few seconds. With 200 servers and a 5-second lifetime, Redis sees about 40 reads per second for that key instead of 500,000.
-2. **Store copies under several names**, such as `profile:123:0` to `profile:123:9`, and have readers pick one at random. Updates must then touch every copy.
-3. **Combine identical requests.** If 1,000 requests on one server want the same key at once, make one call and share the answer.
-
-### Everyone Rebuilds at Once
-
-When a popular entry expires, every request misses until someone finishes rebuilding it. This is a **cache stampede**, and it can take down a database that was healthy a second earlier.
-
-- **Let one request rebuild.** It takes a short lock on the key. The others wait briefly or get the old value.
-- **Serve stale while refreshing.** Keep the entry past its "fresh until" time, return the old value immediately, and refresh in the background. This is often the best experience: nobody waits.
-- **Refresh hot entries before they expire,** with a background job. It suits a handful of known keys, such as the homepage.
-- **Add randomness to expiry times,** so thousands of entries written together do not all expire together.
-
-<Callout tone="warn" title="Plan for an empty cache">
-If the cache absorbs 95% of reads, losing it multiplies database load by 20. Run it with replicas, limit how many requests may fall through to the database at once, and warm up a new cluster before sending it full traffic. "What happens when Redis goes down?" is a favorite follow-up.
-</Callout>
-
-</Section>
-
-<Section id="invalidation" title="Keeping Cached Data Fresh Enough" eyebrow="06 · Invalidation">
-
-Start from the product: **how old may this be?** The answer picks the technique.
-
-<TradeoffTable
-  headers={["Technique", "How it works", "Staleness", "Choose it when"]}
-  rows={[
-    ["Expiry only", "Set a TTL and wait.", "Up to the TTL", "A little staleness is fine: counts, recommendations, listings."],
-    ["Delete on write", "Update the database, then delete the cached entry; the next read reloads it.", "Usually milliseconds", "People expect to see edits: profiles, settings, product details."],
-    ["Versioned keys", "Put a version in the key, such as event:123:v42. A change makes a new key.", "As fresh as the version you look up", "The data is cached in places you cannot easily purge."],
-    ["Skip the cache", "Read from the primary.", "None", "Money, inventory at checkout, permissions."]
-  ]}
-/>
-
-**Delete rather than update.** If two writers each update the cache, their updates can arrive in the wrong order and leave the older value behind. Deleting is safe to repeat and lets the next reader load the truth.
-
-Deleting still leaves a small race:
-
-1. Reader A misses and reads the **old** value from the database.
-2. Writer B commits the **new** value and deletes the cache entry.
-3. Reader A, running slowly, now stores the **old** value.
-
-The stale entry stays until it expires. This is why you **keep a TTL even when you delete on write**: it caps how long any mistake lasts. If that is not good enough, store a version with each entry and refuse to overwrite a newer version with an older one.
-
-CDN copies are harder to control. Purging takes time to reach every location, and you cannot purge a browser at all. For files, change the name whenever the content changes, and the problem goes away.
-
-</Section>
-
-<Section id="in-the-interview" title="Using This in an Interview" eyebrow="07 · Delivery & Follow-Ups">
-
-Raise it while presenting the high-level design, as soon as you draw a path that many people read: "Event pages are viewed far more than they are edited, so I will index by event ID, cache event details in Redis with a five-minute TTL, and put the public page behind a CDN. I will come back to hot events in the deep dive."
-
-Where it shows up:
-
-- **Bitly:** a link almost never changes after creation, so it caches extremely well.
-- **Ticketmaster:** event details cache well; seat availability does not. Treat them separately.
-- **News feed:** precompute feeds for most people, and merge in celebrity posts at read time.
-- **YouTube:** cache video metadata, and serve the video itself from a CDN.
-
-**When not to use it:** a write-heavy system, an internal tool with 500 users, or data that must be exact, such as the balance check inside a payment. Adding Redis there costs you complexity and gains nothing.
-
-<FollowUps
+<KeyIdeas
   items={[
-    {
-      question: "Your cache cluster fails completely. What happens next?",
-      signal: "Works out the multiplied database load, then describes protection: replicas for the cache, a cap on concurrent database reads, short in-process caches, and serving a reduced page. Warms the cache before restoring full traffic.",
-      redFlag: "Says the database will simply handle the misses."
-    },
-    {
-      question: "Should you add a read replica or a cache?",
-      signal: "Ties the choice to the workload: a cache for repeated reads of the same items, a replica for varied queries that rarely repeat or for reporting. Notes that both can return stale data.",
-      redFlag: "Always answers Redis, without asking whether requests repeat."
-    },
-    {
-      question: "A post must vanish everywhere as soon as it is deleted for legal reasons. How?",
-      signal: "Checks a small, always-current list of removed IDs at read time, purges the caches and CDN in the background, and keeps CDN lifetimes short for user content.",
-      redFlag: "Relies on the TTL, or assumes a CDN purge reaches browsers."
-    }
+    { icon: "lock", title: "Let one rebuild", text: "The first miss takes a short lock. Others wait briefly or get the old value." },
+    { icon: "refresh", title: "Refresh before expiry", text: "Renew hot keys early in the background, and add randomness to lifetimes so they do not expire together." },
+    { icon: "layers", title: "Copy the hottest keys", text: "One key lives on one cache node. Keep copies under several names, or in each app server's memory." }
   ]}
 />
 

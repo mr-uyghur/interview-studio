@@ -1,0 +1,94 @@
+---
+id: "code/breadth-first-search/minimum-knight-moves"
+subtitle: "Count the fewest knight jumps on an endless board by searching outward and using symmetry to stay small."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/minimum-knight-moves"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "A board with no edges"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Fold the board"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why allow coordinates down to -2 after mirroring the target into the positive quadrant?"
+      options:
+        - "Shortest paths to squares near the origin sometimes step slightly outside the quadrant"
+        - "A knight can only move in even steps"
+        - "To keep the visited set symmetric"
+        - "Negative squares are cheaper to store"
+      correctIndex: 0
+      explanation: "Reaching (1, 1) in two moves goes through a square such as (2, -1). Forbidding negatives would report a longer route."
+  - id: "traps"
+    title: "Going faster"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The target is about `d` moves away. Roughly how does the number of squares BFS visits grow?"
+      options:
+        - "Like 8 to the power d, one per move sequence"
+        - "Like d"
+        - "Like d squared, because reached squares form an expanding area"
+        - "It does not depend on d"
+      correctIndex: 2
+      explanation: "The visited set removes repeats. Distinct squares within d moves fit in an area with side proportional to d."
+levelExpectations:
+  mid:
+    - "Models squares as graph nodes and runs BFS with a visited set."
+  senior:
+    - "Uses symmetry to cut the search, and justifies the margin below zero."
+  staff:
+    - "Raises bidirectional search and the known closed form, and says when each is worth it."
+---
+
+<Section id="problem" title="A board with no edges" eyebrow="01 · Understand">
+
+A knight starts at (0, 0) on an infinite chessboard. It moves two squares along one axis and one along the other. Return the fewest moves to reach (x, y).
+
+Squares are nodes, the eight jumps are edges, and every move costs 1. That is a shortest path in an unweighted graph, built as you go.
+
+</Section>
+
+<Section id="idea" title="Fold the board" eyebrow="02 · Idea">
+
+The eight jumps look the same in a mirror. So (-4, 1), (4, -1) and (4, 1) all need the same number of moves. Replace x and y with their absolute values.
+
+Now there is no reason to roam the other three quadrants. Allow only a thin margin:
+
+<StepPlayer
+  title="Why the margin exists"
+  frames={[
+    { title: "Level 0", note: "Target (1, 1). The knight is at (0, 0).", panels: [
+      { kind: "queue", label: "Queue · level 0", items: [{ value: "0,0", tone: "alt" }] }
+    ] },
+    { title: "Level 1 includes (2, -1)", note: "This square has a negative coordinate.", panels: [
+      { kind: "queue", label: "Queue · level 1", items: [{ value: "1,2" }, { value: "2,1" }, { value: "2,-1", tone: "active" }, { value: "-1,2" }] }
+    ] },
+    { title: "Level 2 reaches (1, 1)", note: "From (2, -1), jump (-1, +2). Without the margin, this route would be lost.", panels: [
+      { kind: "queue", label: "Queue · part of level 2", items: [{ value: "1,1", tone: "done" }] }
+    ] }
+  ]}
+/>
+
+The solution accepts coordinates of -2 and above. Time and space are `O(max(|x|, |y|)²)`.
+
+</Section>
+
+<Section id="traps" title="Going faster" eyebrow="03 · Interview">
+
+<Approaches
+  title="Options, slowest first"
+  items={[
+    { name: "Try every move sequence", verdict: "breaks", how: "DFS or BFS without memory.", bad: ["About 8 to the power of the move count"] },
+    { name: "BFS with a visited set", verdict: "works", how: "Fold into one quadrant and search by levels.", good: ["Easy to prove"], bad: ["Memory grows with the square of the distance"] },
+    { name: "Search from both ends", verdict: "scales", how: "Grow one level at a time from the start and the target until the areas meet.", good: ["Two small discs instead of one large one"], bad: ["Stopping rule is easy to get wrong"] }
+  ]}
+/>
+
+A constant-time formula also exists, with special cases for (1, 0) and (2, 2). Mention it, but derive BFS unless asked.
+
+</Section>

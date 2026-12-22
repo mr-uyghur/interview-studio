@@ -1,0 +1,87 @@
+---
+id: "code/depth-first-search/path-sum"
+subtitle: "Carry the amount still needed down the tree and check it only at the leaves."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/path-sum"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Does any route add up?"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Spend the target on the way down"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A call reaches zero at a node that still has one child. What should it do?"
+      options:
+        - "Return true at once"
+        - "Return false at once"
+        - "Keep going into the child, because a path must end at a leaf"
+        - "Restart from the root"
+      correctIndex: 2
+      explanation: "The node is not a leaf, so the path is not finished. The child may still lead to a leaf that lands on zero, for example through 2 then -2."
+  - id: "traps"
+    title: "Three ways to fail a test"
+    eyebrow: "03 · Traps"
+    checkpoint:
+      prompt: "Why can you not stop early once the remaining amount goes below zero?"
+      options:
+        - "Recursion cannot return early"
+        - "Negative values further down can bring the sum back"
+        - "It would change the space cost"
+        - "The leaf test would never run"
+      correctIndex: 1
+      explanation: "Without a guarantee that all values are non-negative, overshooting proves nothing."
+levelExpectations:
+  mid:
+    - "Defines a leaf as both children missing and handles the empty tree."
+  senior:
+    - "Explains why no pruning is safe with negative values."
+    - "Notes that the or short-circuits, without claiming a better worst case."
+  staff:
+    - "Extends to paths that start anywhere, using prefix sums along the current path."
+---
+
+<Section id="problem" title="Does any route add up?" eyebrow="01 · Understand">
+
+Given a tree and a number `target`, answer yes or no: can you start at the **root**, walk down to a **leaf**, and collect values summing to exactly `target`?
+
+Both ends are fixed kinds of node. A path that stops halfway does not count.
+
+</Section>
+
+<Section id="idea" title="Spend the target on the way down" eyebrow="02 · Idea">
+
+Think of the target as a budget. Each node takes its value out and hands the remainder to both children. A **leaf** answers the only question left: is the remainder exactly zero?
+
+Every other node answers with `or`: one good child is enough.
+
+That gives a clean two-way traffic. The remainder travels down as an argument, and `true` or `false` travels back up. No shared variable and no list of values.
+
+Play the first preset: once a `true` appears, `or` never calls the right side of the tree.
+
+</Section>
+
+<Section id="traps" title="Three ways to fail a test" eyebrow="03 · Traps">
+
+<Callout tone="danger" title="Testing zero at a missing child">
+
+`if node is None: return remaining == 0` looks neat and is wrong. A node with one child has an empty side, and that side would accept a path that ends at a non-leaf.
+
+</Callout>
+
+- **Empty tree, target 0:** the answer is no, because there is no path at all.
+- **Pruning on overshoot:** unsafe when values can be negative.
+
+<FollowUps
+  items={[
+    { question: "Return the paths themselves.", signal: "Keep one list for the current path, append on entry, pop on exit, copy it at matching leaves. That is Path Sum II." },
+    { question: "What if a path may start and end anywhere going downward?", signal: "Track running sums from the root in a map of counts; a subpath sums to target when an earlier prefix equals current minus target.", redFlag: "Restarts a full search at every node without mentioning the O(n²) cost." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,104 @@
+---
+id: "code/stack/decode-string"
+subtitle: "Expand nested repeat codes such as `2[ab3[c]]` by saving the outer work on a stack."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/stack/decode-string"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "format"
+    title: "The compressed format"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "What does `2[a2[b]]c` expand to?"
+      options:
+        - "abbabbc"
+        - "abbc"
+        - "aabbbbc"
+        - "abbabbcc"
+      correctIndex: 0
+      explanation: "The inner group gives `bb`, so the outer group is `abb`, repeated twice. `c` is outside."
+  - id: "frames"
+    title: "Pause, build, resume"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "At a `[`, what has to be saved to finish the job later?"
+      options:
+        - "Only the repeat count"
+        - "The position of the `[`"
+        - "The text built so far and the count for the new group"
+        - "The whole output of every earlier group, separately"
+      correctIndex: 2
+      explanation: "After the matching `]` you need both: how many copies of the inner text, and what to put them after."
+  - id: "edges"
+    title: "Where it breaks"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Parses multi-digit counts and handles nesting with a stack."
+    - "Traces one nested example by hand."
+  senior:
+    - "States the cost in terms of output length, which can be far larger than the input."
+    - "Can also write it recursively and compare the two."
+  staff:
+    - "Raises output limits for untrusted input and suggests streaming instead of building the whole string."
+---
+
+<Section id="format" title="The compressed format" eyebrow="01 · Understand">
+
+A log shipper squeezes repeated text: `3[ab]` means `ab` three times. Groups can contain letters and other groups.
+
+```text
+2[x3[y]z]w  →  xyyyz xyyyz w
+```
+
+(The spaces are only there to show the copies.) Assume the input is well formed and digits appear only as repeat counts.
+
+The inner group has to be finished before the outer one can be repeated. The group opened last completes first, so this is a stack problem.
+
+</Section>
+
+<Section id="frames" title="Pause, build, resume" eyebrow="02 · Idea">
+
+Keep two things for the group you are inside: the text built so far and the number being read. Then each character has one job.
+
+<Steps
+  items={[
+    { title: "Digit", text: "Add it to the number: `count * 10 + digit`." },
+    { title: "Open bracket", text: "Push the current text and the count. Reset both, because a new group starts." },
+    { title: "Close bracket", text: "Pop. The new current text is the saved text plus the finished group repeated." },
+    { title: "Letter", text: "Append it to the current text." }
+  ]}
+/>
+
+In the animation, watch the stack grow on each `[` and the text unfold on each `]`.
+
+**Cost.** Let `m` be the output length and `d` the nesting depth. Text can be copied once per level, so time is `O(n + d·m)` in the worst case. Space is `O(n + m)`.
+
+</Section>
+
+<Section id="edges" title="Where it breaks" eyebrow="03 · Interview">
+
+- **`12[a]` is twelve copies.** Reading only the last digit gives two.
+- **Reset the count after `[`,** or the inner group inherits it.
+- **Output explodes.** `99[99[99[a]]]` is 13 characters and expands to 970,299. Cap the size if users control the input.
+
+<FollowUps
+  items={[
+    {
+      question: "Can you solve it recursively?",
+      signal: "A function reads until its `]` and returns the text plus the position reached. The call stack replaces your stack.",
+      redFlag: "Rescans for the matching bracket at every level."
+    },
+    {
+      question: "You only need the k-th character of the output. Do you expand it?",
+      signal: "No. Compute each group's length, then walk down into the group that contains position k, using k modulo the length of one copy."
+    }
+  ]}
+/>
+
+</Section>

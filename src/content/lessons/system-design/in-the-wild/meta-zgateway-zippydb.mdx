@@ -1,0 +1,201 @@
+---
+id: "system-design/in-the-wild/meta-zgateway-zippydb"
+subtitle: "Meta put a proxy between a huge fleet of clients and its key-value store, so shared work is done once."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Meta's September 2026 post; we did not read the original."
+    - "Fleet sizes and rates in the calculator are our own example values."
+sections:
+  - id: "why"
+    title: "Too many callers"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "Every app already uses a connection pool. Why can the database still drown in connections?"
+      options:
+        - "Pools close connections after each query"
+        - "Each client host keeps its own pool, so totals grow with the fleet"
+        - "Pooling only works for writes"
+        - "Pools are shared, and sharing needs locks"
+      correctIndex: 1
+      explanation: "A pool reuses connections inside one process. A million hosts still means a very large number of pools all pointing at the database."
+  - id: "gate"
+    title: "Put a gateway in the middle"
+    eyebrow: "02 · The change"
+  - id: "tools"
+    title: "Five tools, five different costs"
+    eyebrow: "03 · Choose"
+    checkpoint:
+      prompt: "A thousand callers ask for one key, one after another, a second apart. Which technique helps?"
+      options:
+        - "Request coalescing"
+        - "Batching"
+        - "Caching"
+        - "Connection pooling"
+      correctIndex: 2
+      explanation: "Their requests never overlap, so there is no running lookup to join and nothing to batch. Only a stored result saves the read."
+  - id: "protect"
+    title: "When it is still too much"
+    eyebrow: "04 · Overload"
+    checkpoint:
+      prompt: "Why give each use case its own bounded queue?"
+      options:
+        - "One team's burst fills only its own queue"
+        - "It makes every request faster"
+        - "It guarantees that nothing is ever rejected"
+        - "It removes the need for client retries"
+      correctIndex: 0
+      explanation: "Isolation is the goal. The noisy caller gets errors while others keep their turn."
+levelExpectations:
+  mid:
+    - "Places a proxy between services and the database for pooling and caching."
+    - "Separates a cache hit from a trip to the database."
+  senior:
+    - "Matches each technique to the resource it saves, and names its cost."
+    - "Handles cache invalidation and the stampede on a popular key."
+  staff:
+    - "Isolates tenants with per-use-case queues and priorities."
+    - "Treats the proxy as a new failure point and plans retries, capacity and rollout."
+---
+
+<Section id="why" title="Too many callers" eyebrow="01 · The problem">
+
+ZippyDB is Meta's shared key-value store. Meta Engineering's September 2026 post about **ZGateway** describes more than a million client hosts, where a single database server could hold tens of thousands of inbound connections.
+
+Each connection costs memory even when idle, and setting one up costs CPU. A mass restart reconnects everything at once. On top of that, many callers ask for the same thing.
+
+<Estimator
+  title="Connections, with and without a middle tier"
+  inputs={[
+    { id: "clients", label: "Client hosts", min: 1000, max: 2000000, value: 1000000, log: true },
+    { id: "perClient", label: "Database hosts each client talks to", min: 1, max: 1000, value: 200, log: true },
+    { id: "dbs", label: "Database hosts", min: 100, max: 50000, value: 5000, log: true },
+    { id: "gws", label: "Gateway hosts", min: 10, max: 10000, value: 1000, log: true }
+  ]}
+  outputs={[
+    { id: "direct", label: "Incoming per database host, direct", formula: "clients * perClient / dbs", note: "One connection per pair, at least." },
+    { id: "proxied", label: "Incoming per database host, via gateway", formula: "gws", note: "At most one per gateway host here." },
+    { label: "Reduction", formula: "max(direct / proxied, 1)", unit: "×" }
+  ]}
+/>
+
+</Section>
+
+<Section id="gate" title="Put a gateway in the middle" eyebrow="02 · The change">
+
+A reverse proxy now receives the requests and owns the database connections. Because traffic from many applications passes through it, it can do things no single client could.
+
+<ArchFlow
+  title="ZGateway, simplified"
+  stages={["Direct", "Gateway", "Cache and limits"]}
+  nodes={[
+    { id: "apps", kind: "service", label: "Applications", sub: "huge fleet", at: [0, 1], copies: 3, why: "Hundreds of teams, each with its own traffic pattern." },
+    { id: "gw", kind: "gateway", label: "ZGateway", sub: "shared connections", at: [1.8, 1], since: 1, copies: 3, why: "Pools connections, batches, merges identical reads." },
+    { id: "cache", kind: "cache", label: "In-memory cache", sub: "inside gateway", at: [1.8, 0], since: 2, why: "Answers repeat reads without touching storage." },
+    { id: "db", kind: "db", label: "ZippyDB", sub: "sharded", at: [3.8, 1], copies: 3 },
+    { id: "cdc", kind: "stream", label: "Change stream", sub: "CDC", at: [3.8, 0], since: 2, why: "Change data capture: the database publishes its writes, and caches update or drop their entries." }
+  ]}
+  edges={[
+    { from: "apps", to: "db", until: 0 },
+    { from: "apps", to: "gw", since: 1 },
+    { from: "gw", to: "db", since: 1 },
+    { from: "gw", to: "cache", since: 2 },
+    { from: "db", to: "cdc", since: 2 },
+    { from: "cdc", to: "cache", since: 2 }
+  ]}
+  flows={[
+    { id: "miss", label: "A popular read, cold", steps: [
+      { from: "apps", to: "gw", packet: "get user:73 ×3", say: "Three callers want the same key." },
+      { from: "gw", to: "cache", packet: "miss", tone: "slow", say: "Nothing cached yet. One caller takes a fill lock for this key." },
+      { from: "gw", to: "db", packet: "one read", say: "The others wait for that single lookup." },
+      { from: "db", to: "gw", packet: "value", say: "The answer returns." },
+      { from: "gw", to: "cache", packet: "store", tone: "async", say: "Kept for later callers." },
+      { from: "gw", to: "apps", packet: "value ×3", say: "All three are answered." }
+    ] },
+    { id: "write", label: "A value changes", steps: [
+      { from: "apps", to: "gw", packet: "set user:73", say: "A write goes through to storage." },
+      { from: "gw", to: "db", say: "The database is the source of truth." },
+      { from: "db", to: "cdc", packet: "changed", tone: "async", say: "The change is published." },
+      { from: "cdc", to: "cache", packet: "refresh", tone: "async", say: "Cached copies are updated or dropped. Until then they can be slightly stale." }
+    ] },
+    { id: "over", label: "Storage slows down", steps: [
+      { from: "apps", to: "gw", packet: "burst", say: "One team's traffic spikes while storage is struggling." },
+      { from: "gw", to: "db", packet: "slow", tone: "slow", say: "Backend requests pile up, so the gateway limits how many are in flight." },
+      { from: "gw", to: "apps", packet: "rejected", tone: "fail", say: "The bursting team's queue is full. Its extra requests fail fast and it must back off." }
+    ] }
+  ]}
+/>
+
+The price: one more network hop, and a tier that must be highly available, because every request now depends on it.
+
+</Section>
+
+<Section id="tools" title="Five tools, five different costs" eyebrow="03 · Choose">
+
+<TradeoffTable
+  headers={["Technique", "What it saves", "What it costs"]}
+  rows={[
+    ["Connection pooling", "Connections held by the database", "A shared tier to run"],
+    ["Batching", "Per-request overhead", "Waiting for a batch to fill"],
+    ["Coalescing", "Duplicate reads that overlap", "Memory for waiters"],
+    ["Read-through caching", "Repeat reads over time", "Staleness and invalidation"],
+    ["Admission control", "Capacity under overload", "Some callers get errors"]
+  ]}
+/>
+
+Batching and coalescing are easy to mix up. A batch of three **different** keys still costs three lookups but one backend request. Coalescing three calls for the **same** key costs one lookup. ZGateway sends a batch when a timer fires or a size or count limit is reached, so waiting is bounded.
+
+Coalescing only works within one gateway host: two hosts can each have a lookup running for the same key.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What is the database running out of?", options: [
+      { label: "Connections and memory for them", to: "pool" },
+      { label: "CPU on many tiny requests", to: "batch" },
+      { label: "Reads of the same keys", to: "same" },
+      { label: "Everything, during spikes", to: "admit" }
+    ] },
+    same: { ask: "Do the duplicate reads arrive at the same time?", options: [
+      { label: "Yes, in bursts", to: "coalesce" },
+      { label: "No, spread out", to: "cache" }
+    ] },
+    pool: { answer: "Share connections in a proxy", why: "Clients talk to a few proxy hosts, and the database sees only the proxy's connections." },
+    batch: { answer: "Batch by destination shard", why: "Cap both the wait and the batch size to protect latency." },
+    coalesce: { answer: "Coalesce in-flight reads", why: "No stale data is stored. Route the same key to the same host for best effect." },
+    cache: { answer: "Cache, with a plan for staleness", why: "Decide how entries are invalidated and how stale is acceptable." },
+    admit: { answer: "Admission control", why: "Bounded queues per caller and priority. Reject early rather than time out late." }
+  }}
+/>
+
+</Section>
+
+<Section id="protect" title="When it is still too much" eyebrow="04 · Overload">
+
+Saving work does not create capacity. ZGateway keeps bounded queues per use case and priority, serves them in turns, and accepts less when its own CPU or memory is strained.
+
+<SequencePlayer
+  title="One noisy team, one quiet team"
+  actors={[
+    { id: "a", label: "Team A (spiking)" },
+    { id: "b", label: "Team B" },
+    { id: "g", label: "Gateway" },
+    { id: "db", label: "Database" }
+  ]}
+  steps={[
+    { from: "a", to: "g", text: "1,000 requests", note: "A's queue starts filling.", state: { queueA: "filling", queueB: "empty" } },
+    { from: "b", to: "g", text: "10 requests", note: "B has its own queue.", state: { queueA: "full", queueB: 10 } },
+    { from: "g", to: "a", text: "overloaded", tone: "bad", note: "A's extra requests are refused at once. Clients should retry later, with growing random delays.", state: { queueA: "full", queueB: 10 } },
+    { from: "g", to: "db", text: "B's 10, then some of A's", tone: "done", note: "The scheduler alternates, so B is not stuck behind A.", state: { queueA: "full", queueB: 0 } }
+  ]}
+/>
+
+<Callout tone="note" title="In the interview">
+Say which resource is running out before you name a technique. "Add a cache" does not fix a connection limit, and pooling does not fix a hot key.
+</Callout>
+
+</Section>

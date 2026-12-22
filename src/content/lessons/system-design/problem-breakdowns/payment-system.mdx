@@ -1,0 +1,219 @@
+---
+id: "system-design/problem-breakdowns/payment-system"
+subtitle: "Charge a card exactly once, even when the bank goes quiet halfway through and everyone starts retrying."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public source page stops at its headings part way, so its design and deep dives could not be compared. Ours come from general engineering knowledge."
+    - "Record sizes, event counts and storage figures are our own estimates, built around a 10,000 per second peak."
+    - "What a card network offers for status lookups and duplicate detection varies by network and processor."
+sections:
+  - id: "promise"
+    title: "Money has rules"
+    eyebrow: "01 · The job"
+  - id: "build"
+    title: "Wire up one charge"
+    eyebrow: "02 · Architecture"
+  - id: "once"
+    title: "The silent bank"
+    eyebrow: "03 · Exactly once"
+    checkpoint:
+      prompt: "Your call to the card network times out. What should the payment's status become?"
+      options:
+        - "Failed, so the merchant can try again"
+        - "Succeeded, because most charges go through"
+        - "Unknown, until you learn what the network did"
+        - "Deleted, so the retry starts clean"
+      correctIndex: 2
+      explanation: "A timeout tells you nothing about whether money moved. Record that you do not know, then ask the network or wait for its settlement report."
+  - id: "record"
+    title: "Never lose a line"
+    eyebrow: "04 · Audit and scale"
+    checkpoint:
+      prompt: "Why feed the audit trail from the database's change log instead of having the payment service publish an event after each write?"
+      options:
+        - "The change log holds every committed write, even if the service crashes right after"
+        - "The change log is faster to read than a queue"
+        - "It lets the service skip the database transaction"
+        - "It guarantees each event arrives only once"
+      correctIndex: 0
+      explanation: "Write then publish can crash between the two and lose the event. The change log cannot miss a committed row. Delivery is still at least once, so consumers must drop repeats."
+levelExpectations:
+  mid:
+    - "A create call, a charge call and a status check with a clear table behind them."
+    - "Idempotency keys, and why retries need them."
+    - "Raw card numbers never touch the merchant or your general database."
+  senior:
+    - "Treats a network timeout as unknown and resolves it with lookups and reconciliation."
+    - "Keeps an immutable history that survives application bugs."
+    - "Delivers signed webhooks with retries, and tells merchants to expect repeats."
+  staff:
+    - "Separates the card-data zone from everything else and explains what that saves in compliance work."
+    - "Defines which failures lose availability and which would lose money, and chooses the first."
+    - "Shards around uneven merchants and plans ledger checks that must balance."
+---
+
+<Section id="promise" title="Money has rules" eyebrow="01 · The job">
+
+A shop wants to charge a buyer's card without running card infrastructure itself. You build the service in the middle. It takes the shop's request, talks to the card networks, and reports what happened.
+
+The hard part is that the last word belongs to a system you do not control, and it may answer late or not at all.
+
+<KeyIdeas
+  items={[
+    { icon: "money", title: "Once, not twice", text: "A retry must never become a second charge. This beats low latency and beats availability." },
+    { icon: "database", title: "Nothing is erased", text: "You add new facts. You do not overwrite old ones. A refund is a new entry, never an edit." },
+    { icon: "lock", title: "Card numbers stay boxed in", text: "Only one small, locked-down service ever stores them. Everything else sees a token." }
+  ]}
+/>
+
+Scope it: create a payment, pay by card, check the status. Leave saved cards, subscriptions and payouts for later. Plan for a peak of 10,000 payments a second.
+
+</Section>
+
+<Section id="build" title="Wire up one charge" eyebrow="02 · Architecture">
+
+The shop creates a payment with an amount. The buyer types card details into a form served by you, so the shop's servers never see them. You hand back a **token**, a stand-in that is useless to a thief elsewhere.
+
+The network first **authorises** the charge (holds the money). **Capture** takes it later, often when goods ship.
+
+<ArchFlow
+  title="Payment processing"
+  stages={["Charge a card", "Keep history", "Tell the merchant"]}
+  nodes={[
+    { id: "buyer", kind: "client", label: "Buyer", sub: "card form", at: [0, 0], why: "The card fields are a frame served by us, inside the shop's page." },
+    { id: "shop", kind: "external", label: "Shop server", at: [0, 1.3], why: "Holds an API key and a token, never a card number." },
+    { id: "vault", kind: "service", label: "Card vault", sub: "isolated, encrypted", at: [1.4, 0], why: "The only place card numbers are stored. A small zone is far easier to secure and audit." },
+    { id: "gw", kind: "gateway", label: "API gateway", sub: "auth, limits", at: [1.4, 1.3] },
+    { id: "pay", kind: "service", label: "Payment service", at: [2.8, 1.3], copies: 3, why: "Stateless. All truth lives in the database." },
+    { id: "adapter", kind: "service", label: "Network adapter", at: [4.2, 0], why: "Speaks each network's protocol and records every attempt before sending it." },
+    { id: "net", kind: "external", label: "Card network", at: [5.6, 0], why: "Outside our control: slow, sometimes silent." },
+    { id: "db", kind: "db", label: "Payments database", sub: "sharded", at: [4.2, 1.3], why: "Payments and attempts, with a unique constraint on merchant and idempotency key." },
+    { id: "log", kind: "stream", label: "Change stream", sub: "from the WAL", at: [4.2, 2.6], since: 1, why: "Every committed change, in order per payment, kept for audit and for other services." },
+    { id: "recon", kind: "worker", label: "Reconciler", at: [5.6, 1.9], since: 1, why: "Compares our records with the network's settlement files and settles anything left unknown." },
+    { id: "hook", kind: "worker", label: "Webhook sender", at: [1.4, 2.6], since: 2, why: "Calls the shop when a status changes, and retries while the shop is down." }
+  ]}
+  edges={[
+    { from: "buyer", to: "vault", label: "card number" },
+    { from: "buyer", to: "shop" },
+    { from: "shop", to: "gw" },
+    { from: "gw", to: "pay" },
+    { from: "pay", to: "db" },
+    { from: "pay", to: "adapter" },
+    { from: "adapter", to: "vault" },
+    { from: "adapter", to: "net" },
+    { from: "db", to: "log", since: 1 },
+    { from: "net", to: "recon", label: "settlement file", since: 1 },
+    { from: "recon", to: "db", since: 1 },
+    { from: "log", to: "hook", since: 2 },
+    { from: "hook", to: "shop", label: "signed event", since: 2 }
+  ]}
+  flows={[
+    { id: "charge", label: "A charge succeeds", steps: [
+      { from: "buyer", to: "vault", packet: "card details", say: "The card goes straight to the vault, skipping the shop." },
+      { from: "vault", to: "buyer", packet: "tok_91c", say: "A token comes back." },
+      { from: "buyer", to: "shop", packet: "tok_91c", say: "The page sends the token to the shop." },
+      { from: "shop", to: "gw", packet: "POST charge + key", say: "The shop asks to charge 40 euros and attaches an idempotency key." },
+      { from: "gw", to: "pay", say: "The API key identifies the merchant." },
+      { from: "pay", to: "db", packet: "processing", say: "Write the intent first. If we crash now, we still know a charge was attempted." },
+      { from: "pay", to: "adapter", say: "Hand over the attempt." },
+      { from: "adapter", to: "vault", packet: "open tok_91c", say: "Only here is the token turned back into a card number." },
+      { from: "adapter", to: "net", packet: "authorise 40 €", say: "The network asks the buyer's bank." },
+      { from: "net", to: "adapter", packet: "approved", say: "The bank holds the money." },
+      { from: "adapter", to: "pay", say: "The result travels back." },
+      { from: "pay", to: "db", packet: "authorised", say: "Save the outcome, then answer the shop." }
+    ] },
+    { id: "silent", label: "The network goes quiet", steps: [
+      { from: "pay", to: "adapter", packet: "attempt 1", say: "An attempt is recorded and sent." },
+      { from: "adapter", to: "net", packet: "authorise", tone: "slow", say: "The request leaves. Did it arrive?" },
+      { from: "adapter", to: "pay", packet: "timeout", tone: "fail", down: ["net"], say: "No answer. The money may or may not be held." },
+      { from: "pay", to: "db", packet: "unknown", tone: "slow", say: "Store exactly that. Do not charge again and do not report failure." },
+      { from: "net", to: "recon", packet: "settlement file", tone: "async", say: "Later, a status query or the settlement file shows what happened." },
+      { from: "recon", to: "db", packet: "resolved", tone: "ok", say: "The payment moves to its true state." }
+    ] },
+    { id: "notify", label: "Tell the shop", steps: [
+      { from: "db", to: "log", packet: "status changed", tone: "async", say: "The committed row appears in the stream." },
+      { from: "log", to: "hook", packet: "evt_55", say: "The sender picks it up." },
+      { from: "hook", to: "shop", packet: "POST evt_55", tone: "fail", down: ["shop"], say: "The shop is deploying. The delivery fails." },
+      { from: "hook", to: "shop", packet: "retry evt_55", say: "Retry with growing gaps. The shop drops events it has already handled, using the id." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="once" title="The silent bank" eyebrow="03 · Exactly once">
+
+Networks cannot promise a message arrives exactly once. You get the same effect by letting callers retry and making repeats harmless.
+
+<SequencePlayer
+  title="A retry with the same key"
+  actors={[
+    { id: "s", label: "Shop" },
+    { id: "p", label: "Payments" },
+    { id: "n", label: "Card network" }
+  ]}
+  steps={[
+    { from: "s", to: "p", text: "charge, key order-812", note: "A unique constraint on merchant plus key lets only one request create the row.", state: { row: "processing", charges: 0 } },
+    { from: "p", to: "n", text: "authorise, ref pay_7", note: "We send our own reference so the attempt can be looked up later.", state: { row: "processing", charges: 1 } },
+    { from: "p", to: "s", text: "reply lost", tone: "bad", dashed: true, note: "The charge worked, but the shop's connection dropped.", state: { row: "authorised", charges: 1 } },
+    { from: "s", to: "p", text: "charge again, key order-812", tone: "compare", note: "The shop retries with the same key.", state: { row: "authorised", charges: 1 } },
+    { from: "p", to: "s", text: "same result as before", tone: "done", note: "The key already exists, so we return the stored answer and never call the network.", state: { row: "authorised", charges: 1 } }
+  ]}
+/>
+
+If the first request is still running, answer "in progress". If the same key arrives with a different amount, reject it.
+
+<StateFlow
+  title="Life of a payment"
+  start="new"
+  states={[
+    { id: "new", label: "created", at: [0, 1], note: "Amount fixed, nothing sent." },
+    { id: "proc", label: "processing", at: [1, 1], note: "An attempt is in flight." },
+    { id: "unk", label: "unknown", at: [2, 0], tone: "compare", note: "No answer. Only evidence from the network may move it on." },
+    { id: "auth", label: "authorised", at: [2, 1], tone: "active", note: "Money is held, not yet taken." },
+    { id: "cap", label: "captured", at: [3, 1], tone: "done", note: "Money is being collected." },
+    { id: "fail", label: "declined", at: [2, 2], tone: "bad", note: "The bank said no." }
+  ]}
+  moves={[
+    { from: "new", to: "proc", label: "submit" },
+    { from: "proc", to: "auth", label: "approved" },
+    { from: "proc", to: "fail", label: "declined" },
+    { from: "proc", to: "unk", label: "timeout" },
+    { from: "unk", to: "auth", label: "lookup: approved" },
+    { from: "unk", to: "fail", label: "lookup: never happened" },
+    { from: "auth", to: "cap", label: "capture" }
+  ]}
+/>
+
+Enforce these moves in the write itself: update only where the status is still what you expect. Two workers then cannot both advance one payment.
+
+</Section>
+
+<Section id="record" title="Never lose a line" eyebrow="04 · Audit and scale">
+
+Auditors ask what you knew and when. A mutable `status` column cannot answer that. Keep every change as an append-only entry, and for money movement use a double-entry **ledger**: each transfer writes a debit and a credit that sum to zero.
+
+Feed that history from the database's write-ahead log (**change data capture**), so no code path can forget to record. Watch the reader: if it stalls, the database keeps old log files and its disk can fill.
+
+<BackOfEnvelope
+  items={[
+    { label: "Events at peak", formula: "10,000 payments/s × 5 changes each", result: "50,000 events/s", note: "At 1 KB each that is 50 MB/s. Partition the stream by payment id." },
+    { label: "Storage per day", formula: "3,000/s average × 5 KB × 86,400 s", result: "about 1.3 TB", note: "Keep recent months hot and move older history to cheap object storage." },
+    { label: "Database writes", formula: "10,000 × 5", result: "50,000 writes/s", note: "Too much for one primary. Shard by merchant, so the idempotency check stays on one shard." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "One merchant is a third of all traffic. What now?", signal: "Splits that merchant across shards on merchant plus a hash of the key, so retries still land together.", redFlag: "Adds servers but leaves the hot shard alone." },
+    { question: "How does a shop trust a webhook?", signal: "A signature over the body and a timestamp, checked before acting, plus a status call when in doubt.", redFlag: "Trusts any request that reaches the URL." },
+    { question: "The database primary dies. What may be lost?", signal: "Nothing acknowledged: at least one replica confirms each commit before we reply, and writes pause during failover." }
+  ]}
+/>
+
+</Section>

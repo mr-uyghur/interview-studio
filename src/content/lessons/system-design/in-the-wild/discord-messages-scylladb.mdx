@@ -1,0 +1,203 @@
+---
+id: "system-design/in-the-wild/discord-messages-scylladb"
+subtitle: "A popular channel is a hot partition. Discord fixed the database and the traffic with two separate changes."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Discord's post; we did not re-read the original."
+    - "Coalescing rates in the calculator are our own illustration, not Discord measurements."
+sections:
+  - id: "pain"
+    title: "One channel, everyone's problem"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "Why did one busy channel slow down quiet channels?"
+      options:
+        - "All channels shared one partition"
+        - "Their partitions lived on the same overloaded nodes"
+        - "Quorum reads lock the whole table"
+        - "Compaction deletes rows that quiet channels need"
+      correctIndex: 1
+      explanation: "A node holds many partitions. When one of them saturates its replicas, every other query that needs those nodes waits in the same line."
+  - id: "moves"
+    title: "Two changes for two problems"
+    eyebrow: "02 · The change"
+    checkpoint:
+      prompt: "Which problem does moving to a faster database leave in place?"
+      options:
+        - "Garbage-collection pauses"
+        - "Repairs taking too long"
+        - "Thousands of identical reads arriving at one partition"
+        - "Slow individual reads"
+      correctIndex: 2
+      explanation: "The new engine makes each read cheaper. It does not reduce how many arrive, or spread one partition over more replicas."
+  - id: "merge"
+    title: "Merging identical reads"
+    eyebrow: "03 · Coalescing"
+    checkpoint:
+      prompt: "What does request coalescing remember after the database answers?"
+      options:
+        - "The result, for a few seconds"
+        - "The result, until the next write"
+        - "The key, so the next read is rejected"
+        - "Nothing: the next request starts a new query"
+      correctIndex: 3
+      explanation: "It only shares work that is already running. Keeping the result would make it a cache, with expiry and invalidation to manage."
+  - id: "room"
+    title: "Use it in an interview"
+    eyebrow: "04 · Say it"
+levelExpectations:
+  mid:
+    - "Partitions messages by channel and a time window, sorted by message ID."
+    - "Names the hot partition and why more nodes do not fix it."
+  senior:
+    - "Separates cost per read from number of reads."
+    - "Explains coalescing, the routing it needs, and how it differs from a cache."
+  staff:
+    - "Plans a live migration with dual writes, backfill and comparison."
+    - "Handles a service instance that dies or a routing change mid-traffic."
+---
+
+<Section id="pain" title="One channel, everyone's problem" eyebrow="01 · The problem">
+
+In its 2023 engineering post **How Discord Stores Trillions of Messages**, Discord describes a Cassandra cluster that had grown to 177 nodes.
+
+Messages were partitioned by channel and a time window (a bucket), and sorted by message ID. That keeps "show me the latest messages" to one partition. It also means everyone opening a huge channel reads the **same** partition, on the same three replicas.
+
+Three troubles stacked up:
+
+<KeyIdeas
+  items={[
+    { icon: "target", title: "Hot partitions", text: "A busy channel sends a flood of reads to a few nodes. Other data on those nodes waits too." },
+    { icon: "layers", title: "Compaction debt", text: "Cassandra writes new files and merges them later. When merging lags, each read checks more files." },
+    { icon: "clock", title: "Garbage-collection pauses", text: "Cassandra runs on the Java virtual machine, whose memory cleanup stalled requests. Operators spent real effort nursing nodes." }
+  ]}
+/>
+
+The compaction trouble comes from the storage engine. Turn compaction off, keep writing, and watch how many files a read must check.
+
+<Concept3D scene="lsm" set={{ compact: false }} title="Why reads slow down when merging falls behind" caption="Write until several files pile up, read a key, then turn compaction back on." />
+
+</Section>
+
+<Section id="moves" title="Two changes for two problems" eyebrow="02 · The change">
+
+Discord changed two things. It put **data services** written in Rust between the API and the database. It replaced Cassandra with **ScyllaDB**, which speaks the same query language, is written in C++, and gives each CPU core its own slice of data.
+
+<ArchFlow
+  title="Message reads at Discord, simplified"
+  stages={["Before", "Data services", "New database"]}
+  nodes={[
+    { id: "users", kind: "client", label: "Members", sub: "same channel", at: [0, 1], copies: 3 },
+    { id: "api", kind: "service", label: "API", sub: "business logic", at: [1.4, 1], copies: 3, why: "Any API server can take any request, so identical reads are scattered across them." },
+    { id: "data", kind: "service", label: "Data services", sub: "routed by channel", at: [2.8, 1], since: 1, copies: 3, why: "All reads for one channel meet in one process, where duplicates can be merged." },
+    { id: "cass", kind: "db", label: "Cassandra", sub: "177 nodes", at: [4.4, 1], until: 1, why: "Handled writes well. Hot reads, compaction and memory pauses made it hard to run." },
+    { id: "scylla", kind: "db", label: "ScyllaDB", sub: "72 nodes", at: [4.4, 1], since: 2, why: "Same data model, so the schema could stay. No garbage collector." }
+  ]}
+  edges={[
+    { from: "users", to: "api" },
+    { from: "api", to: "cass", until: 0 },
+    { from: "api", to: "data", since: 1 },
+    { from: "data", to: "cass", since: 1, until: 1 },
+    { from: "data", to: "scylla", since: 2 }
+  ]}
+  flows={[
+    { id: "flood", label: "Before: an announcement", stage: 0, steps: [
+      { from: "users", to: "api", packet: "open #news", say: "Thousands of members open the channel within a moment." },
+      { from: "api", to: "cass", packet: "same read ×1000s", tone: "slow", say: "Each request becomes its own query against the same partition." },
+      { from: "cass", to: "api", packet: "slow", tone: "fail", say: "Three replicas saturate, and unrelated channels stored there slow down too." }
+    ] },
+    { id: "read", label: "After: the same moment", steps: [
+      { from: "users", to: "api", packet: "open #news", say: "The same rush of members." },
+      { from: "api", to: "data", packet: "channel 42", say: "Consistent hashing on channel_id picks one instance for this channel." },
+      { from: "data", to: "scylla", packet: "one query", say: "The first request starts the query. The rest wait on it." },
+      { from: "scylla", to: "data", packet: "rows", say: "One answer comes back." },
+      { from: "data", to: "api", packet: "rows ×1000s", say: "The data service hands that answer to every waiter." },
+      { from: "api", to: "users", packet: "messages", say: "Everyone sees the announcement." }
+    ] },
+    { id: "lost", label: "A data service dies", steps: [
+      { from: "users", to: "api", packet: "open #news", say: "The instance that owns this channel has just crashed." },
+      { from: "api", to: "data", packet: "reroute", tone: "slow", say: "The hash ring hands the channel to another instance. In-flight waiters on the dead one retry." },
+      { from: "data", to: "scylla", packet: "query again", say: "The new instance starts with nothing in flight and queries once. The data is safe in the database." }
+    ] }
+  ]}
+/>
+
+<BarCompare
+  title="What Discord reported for reads (p99)"
+  unit="ms"
+  items={[
+    { label: "Cassandra, worst", value: 125, tone: "bad", note: "It ranged from about 40 to 125 ms." },
+    { label: "Cassandra, best", value: 40, tone: "compare" },
+    { label: "ScyllaDB", value: 15, tone: "done", note: "Steady, on 72 nodes instead of 177." }
+  ]}
+/>
+
+<Callout tone="insight" title="Order mattered">
+The merging layer went live first, in front of the old database. Fewer duplicate reads already meant fewer hot-partition incidents, and bought time for the migration.
+</Callout>
+
+</Section>
+
+<Section id="merge" title="Merging identical reads" eyebrow="03 · Coalescing">
+
+Coalescing keeps a table of queries that are running right now. A new request either joins one or starts one.
+
+<SequencePlayer
+  title="Three readers, one query"
+  actors={[
+    { id: "a", label: "Reader A" },
+    { id: "b", label: "Reader B" },
+    { id: "c", label: "Reader C" },
+    { id: "s", label: "Data service" },
+    { id: "db", label: "Database" }
+  ]}
+  steps={[
+    { from: "a", to: "s", text: "latest in #news", note: "Nothing is running for this key.", state: { inflight: 0, waiting: 0 } },
+    { from: "s", to: "db", text: "query", note: "A's request starts the only database read.", state: { inflight: 1, waiting: 1 } },
+    { from: "b", to: "s", text: "latest in #news", note: "Same key, already running: B just waits.", state: { inflight: 1, waiting: 2 } },
+    { from: "c", to: "s", text: "latest in #news", note: "So does C.", state: { inflight: 1, waiting: 3 } },
+    { from: "db", to: "s", text: "rows", tone: "done", note: "The result goes to all three, and the entry is removed.", state: { inflight: 0, waiting: 0 } },
+    { from: "s", to: "a", text: "rows" },
+    { from: "s", to: "b", text: "rows" },
+    { from: "s", to: "c", text: "rows", note: "A request arriving now would query again." }
+  ]}
+/>
+
+<Estimator
+  title="How much does merging save on one key?"
+  inputs={[
+    { id: "rate", label: "Identical reads per second", min: 1, max: 100000, value: 5000, log: true },
+    { id: "ms", label: "Database query time", min: 1, max: 200, value: 15, unit: "ms" }
+  ]}
+  outputs={[
+    { id: "q", label: "Queries reaching the database", formula: "rate / (1 + rate * ms / 1000)", unit: "/s", note: "Never more than one per query time." },
+    { label: "Reads answered per query", formula: "rate / q", unit: "×" }
+  ]}
+/>
+
+Note what the sliders show: cold keys gain nothing, and very hot keys gain enormously. A slower database even raises the share merged.
+
+One subtlety: a reader who joins a query that started before the newest message was saved can miss it. The window is one query long, and live delivery usually covers it, but say so if the interviewer cares about read-your-writes.
+
+</Section>
+
+<Section id="room" title="Use it in an interview" eyebrow="04 · Say it">
+
+Reach for this whenever many users want the same thing at the same instant: announcements, live events, a viral post.
+
+<FlipCards
+  cards={[
+    { front: "Why not add more nodes?", back: "One partition still lives on the same few replicas. More nodes spread different partitions, not the load on one." },
+    { front: "Why not split the bucket finer?", back: "Random sub-shards spread load, but every read of a channel must then query several and merge. Do it only if coalescing and caching are not enough." },
+    { front: "Why route by channel?", back: "Merging only works if duplicates reach the same process. Consistent hashing gets them there and moves few channels when instances change." },
+    { front: "Coalescing or a cache?", back: "Coalescing adds no expiry or invalidation but helps only overlapping reads. A cache also helps later reads, and you must keep it fresh." },
+    { front: "How would you move the data live?", back: "Write new messages to both stores, backfill history in the background, compare reads, then switch. Discord's post describes a Rust migrator for the backfill." }
+  ]}
+/>
+
+</Section>

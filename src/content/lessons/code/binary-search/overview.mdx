@@ -1,0 +1,114 @@
+---
+id: "code/binary-search/overview"
+subtitle: "One loop that finds where a yes-or-no question flips, and covers most binary search problems."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/binary-search/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "question"
+    title: "Find the flip"
+    eyebrow: "01 · Understand"
+  - id: "loop"
+    title: "One loop to memorise"
+    eyebrow: "02 · Template"
+    checkpoint:
+      prompt: "`mid` passes the test. Why set `right = mid` instead of `mid - 1`?"
+      options:
+        - "It makes the loop finish sooner"
+        - "Subtracting one could make `right` negative and crash"
+        - "`mid` may be the first position that passes, so it must stay"
+        - "The array might contain duplicates, and only then does it matter"
+      correctIndex: 2
+      explanation: "A passing position is a candidate for the first one. Removing it could throw the answer away."
+  - id: "spot"
+    title: "Where else it works"
+    eyebrow: "03 · Recognise"
+    checkpoint:
+      prompt: "What must be true before you may binary search over some range?"
+      options:
+        - "The answers to your question are all No, then all Yes"
+        - "The input array is sorted"
+        - "The range holds no repeated values"
+        - "The target is known to exist"
+      correctIndex: 0
+      explanation: "Sorted input is one way to get a single flip. Any question that flips once will do, sorted array or not."
+levelExpectations:
+  mid:
+    - "Writes the loop without off-by-one errors and states O(log n)."
+    - "Handles an empty list and a target past the end."
+  senior:
+    - "States what `left` and `right` promise, and uses it to justify each move."
+    - "Spots a binary search when the input is not a sorted array."
+  staff:
+    - "Frames new problems as a monotonic question and checks that it really is monotonic."
+---
+
+<Section id="question" title="Find the flip" eyebrow="01 · Understand">
+
+The template problem: in a sorted list, return the **first index whose value is at least `target`**. If no value is, return the length of the list.
+
+Ask every position "are you at least `target`?" and the answers look like this:
+
+<TradeoffTable
+  headers={["value", "3", "8", "8", "12", "19"]}
+  rows={[["at least 8?", "No", "Yes", "Yes", "Yes", "Yes"]]}
+/>
+
+All the No answers come first, then all the Yes answers. Your job is to find the border between them. Checking one position tells you which side of the border it is on, so you can drop half the list each time.
+
+A million items need about 20 checks.
+
+</Section>
+
+<Section id="loop" title="One loop to memorise" eyebrow="02 · Template">
+
+Keep one promise: **the first Yes is somewhere from `left` to `right`, both included.**
+
+- Start with `left = 0` and `right = len(nums)`. The extra slot stands for "no Yes at all".
+- `mid` says No: the first Yes is later, so `left = mid + 1`.
+- `mid` says Yes: it might be the first one, so `right = mid`.
+- Stop when `left == right`. Only one position remains.
+
+It always finishes. `mid` rounds down, so it is below `right`, and both moves shrink the range.
+
+<Callout tone="warn" title="The classic infinite loop">
+If your version does `left = mid`, rounding down can leave `left` unchanged forever. Either move past `mid`, or round `mid` up.
+</Callout>
+
+</Section>
+
+<Section id="spot" title="Where else it works" eyebrow="03 · Recognise">
+
+The list is only one source of No-then-Yes answers. Change the question and keep the loop.
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "What are you searching through?", options: [
+      { label: "A sorted list", to: "b" },
+      { label: "A range of possible answers", to: "c" },
+      { label: "A list that was sorted, then rotated", to: "rot" }
+    ] },
+    b: { ask: "What do you need?", options: [
+      { label: "Where a value starts", to: "low" },
+      { label: "Whether it is there at all", to: "has" }
+    ] },
+    c: { ask: "If answer x works, does every larger x work too?", options: [
+      { label: "Yes", to: "ans" },
+      { label: "No", to: "no" }
+    ] },
+    low: { answer: "First position >= target", why: "This loop as written. For the last occurrence, search for the first value above the target and step back one." },
+    has: { answer: "Same loop, one extra check", why: "Run it, then test that the index is inside the list and holds the target." },
+    rot: { answer: "Find the sorted half", why: "One side of mid is always in order. See Search in Rotated Sorted Array." },
+    ans: { answer: "Binary search on the answer", why: "Write a function that tests one candidate, then find the first candidate that passes." },
+    no: { answer: "Binary search does not apply", why: "With several flips, one check says nothing about which half to drop." }
+  }}
+/>
+
+In Python, `bisect.bisect_left(nums, target)` is this exact function. Know it, but be ready to write it.
+
+</Section>

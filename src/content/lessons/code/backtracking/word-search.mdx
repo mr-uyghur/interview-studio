@@ -1,0 +1,94 @@
+---
+id: "code/backtracking/word-search"
+subtitle: "Trace a word through neighbouring grid cells, marking the path as you go and clearing it when you retreat."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/backtracking/word-search"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "grid"
+    title: "A word in a grid"
+    eyebrow: "01 · Understand"
+  - id: "mark"
+    title: "Mark, explore, restore"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why put the letter back after exploring a cell?"
+      options:
+        - "A different path may need this cell"
+        - "The next letter is read from it"
+        - "It makes the search faster"
+        - "The recursion cannot return otherwise"
+      correctIndex: 0
+      explanation: "The mark only means \"used by the current path\". Once you leave that path, the cell is free again."
+  - id: "cost"
+    title: "Cost and speedups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why is the bound about `3^L` per start rather than `4^L`?"
+      options:
+        - "One direction is always off the board"
+        - "The word has at most three letters"
+        - "After the first step, the cell you came from is marked"
+        - "Diagonals are not allowed"
+      correctIndex: 2
+      explanation: "Three neighbours remain to try from each later cell, because the fourth is already on the path."
+levelExpectations:
+  mid:
+    - "Writes the grid DFS with bounds checks and restores the cell."
+  senior:
+    - "States O(R · C · 3^L) time and O(L) stack, and mentions not mutating the caller's board if asked."
+  staff:
+    - "Adds cheap rejections, and moves to a trie when there are many words."
+---
+
+<Section id="grid" title="A word in a grid" eyebrow="01 · Understand">
+
+Given a board of letters and a word, decide whether the word can be spelled by moving up, down, left or right. Each cell may be used **once** per spelling.
+
+<StepPlayer
+  title="Spelling SARP"
+  frames={[
+    { title: "A tempting turn", note: "Going down from S finds an A, but no R touches it.", panels: [{ kind: "grid", cells: [["S", "A", "R"], ["A", "O", "P"], ["T", "E", "N"]], tones: { "0,0": "active", "1,0": "bad" } }] },
+    { title: "The path that works", note: "Right, right, then down.", panels: [{ kind: "grid", cells: [["S", "A", "R"], ["A", "O", "P"], ["T", "E", "N"]], tones: { "0,0": "done", "0,1": "done", "0,2": "done", "1,2": "done" } }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="mark" title="Mark, explore, restore" eyebrow="02 · Idea">
+
+Start a search from every cell. The function `dfs(r, c, i)` asks: can the word from letter `i` onwards start here?
+
+- Off the board or wrong letter: stop.
+- Otherwise overwrite the cell with `#`, try the four neighbours for letter `i + 1`, then write the letter back.
+
+The `#` replaces a separate visited set: it never matches a letter, so the same test rejects used cells.
+
+Return as soon as one neighbour succeeds.
+
+</Section>
+
+<Section id="cost" title="Cost and speedups" eyebrow="03 · Interview">
+
+**Cost.** `R × C` starting cells, then at most 3 useful directions for each later letter: `O(R · C · 3^L)` time, `O(L)` stack. Real boards prune far earlier.
+
+<Approaches
+  title="Cheap ways to do less"
+  items={[
+    { name: "Count letters first", verdict: "scales", how: "If the board has fewer copies of some letter than the word needs, answer false at once.", good: ["Costs one pass"], bad: ["Says nothing about adjacency"] },
+    { name: "Start from the rarer end", verdict: "scales", how: "If the last letter is rarer than the first, search for the reversed word.", good: ["Fewer starting branches"], bad: ["No help to the worst case"] }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Find thousands of words on one board.", signal: "Builds a trie of the words and runs one DFS per cell that follows trie edges.", redFlag: "Repeats the whole search for each word." },
+    { question: "May the input be modified?", signal: "Asks first. A visited set works too, and matters if other threads read the board." }
+  ]}
+/>
+
+</Section>

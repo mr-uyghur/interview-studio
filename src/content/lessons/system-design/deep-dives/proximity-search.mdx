@@ -1,0 +1,161 @@
+---
+id: "system-design/deep-dives/proximity-search"
+subtitle: "Find what is near a point without measuring the distance to everything: cells first, exact distance second."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Cell sizes are approximate and measured at the equator. Traffic figures are our own examples."
+sections:
+  - id: "why"
+    title: "Why a normal index struggles"
+    eyebrow: "01 · The problem"
+  - id: "cells"
+    title: "Name the squares"
+    eyebrow: "02 · Geohash"
+    checkpoint:
+      prompt: "A search opens only the cell that contains the user. What goes wrong?"
+      options:
+        - "It returns too many places from far away"
+        - "A closer place just across the cell edge is missed"
+        - "The index cannot be used at all"
+        - "Distances are computed in the wrong units"
+      correctIndex: 1
+      explanation: "Two points a few metres apart can sit in different cells. Search the neighbouring cells too, then filter by distance."
+  - id: "choose"
+    title: "Grids, trees and hexagons"
+    eyebrow: "03 · Options"
+    checkpoint:
+      prompt: "You must answer which delivery zones, drawn as irregular polygons, contain an address. What fits?"
+      options:
+        - "An R-tree, for example through PostGIS"
+        - "One geohash string per zone centre"
+        - "A sorted set of zone ids"
+        - "A B-tree on latitude"
+      correctIndex: 0
+      explanation: "An R-tree indexes the bounding box of each shape, then an exact containment test runs on the few candidates."
+  - id: "moving"
+    title: "When everything moves"
+    eyebrow: "04 · Live locations"
+levelExpectations:
+  mid:
+    - "Explains why separate latitude and longitude indexes are weak."
+    - "Uses a geohash or a built-in geo index and filters by real distance."
+  senior:
+    - "Handles cell boundaries and picks a cell size from the search radius."
+    - "Sizes the location update rate and keeps the live index in memory."
+  staff:
+    - "Partitions by area and deals with dense cities and border searches."
+    - "Compares fixed cells, adaptive trees and hexagons for the product at hand."
+---
+
+<Section id="why" title="Why a normal index struggles" eyebrow="01 · The problem">
+
+A B-tree keeps values in one sorted line. A map has two directions. An index on latitude narrows the search to a band that circles the globe; longitude then has to be checked row by row. A combined index has the same trouble, because it sorts by the first column.
+
+Every fix works in two steps: **the index proposes, the distance check decides**. Compare none, a grid and a quadtree, downtown and in the country.
+
+<Concept3D scene="geo" set={{ index: "none", where: "city" }} title="Candidates, then exact distance" />
+
+</Section>
+
+<Section id="cells" title="Name the squares" eyebrow="02 · Geohash">
+
+A **geohash** cuts the world into 32 cells, then each cell into 32 more, and so on. Each cut adds one character. The result is a short string such as `9q8yy`, and an ordinary index can search it by prefix.
+
+<TradeoffTable
+  headers={["Length", "Cell size, about", "Use"]}
+  rows={[
+    ["4 characters", "39 × 20 km", "A city region"],
+    ["5 characters", "4.9 × 4.9 km", "A district"],
+    ["6 characters", "1.2 × 0.6 km", "A neighbourhood"],
+    ["7 characters", "150 × 150 m", "A block"]
+  ]}
+/>
+
+A shared prefix means a shared cell. The reverse fails: neighbours can have very different names. So search around you.
+
+<StepPlayer
+  title="The nearest café is next door"
+  frames={[
+    { title: "You are near the edge of your cell", note: "Your cell is in the middle. It holds one café, about 700 m away.", panels: [{ kind: "grid", cells: [["", "", ""], ["", "you, café B", ""], ["", "", ""]], tones: { "1,1": "active" } }] },
+    { title: "One cell is not enough", note: "Café A is 40 m away, just over the line. A search of your cell alone returns B and misses A.", panels: [{ kind: "grid", cells: [["", "", ""], ["", "you, café B", "café A"], ["", "", ""]], tones: { "1,1": "active", "1,2": "bad" } }] },
+    { title: "Open all nine", note: "Query your cell and its eight neighbours. Cell size must be at least the search radius in each direction, or you need more rings.", panels: [{ kind: "grid", cells: [["café C", "", ""], ["", "you, café B", "café A"], ["", "", ""]], tones: { "0,0": "compare", "0,1": "compare", "0,2": "compare", "1,0": "compare", "1,1": "active", "1,2": "compare", "2,0": "compare", "2,1": "compare", "2,2": "compare" } }] },
+    { title: "Measure and sort", note: "C is in a candidate cell but 1.5 km out, beyond the 1 km radius. Exact distance removes it and ranks A before B.", panels: [{ kind: "grid", cells: [["café C ✗", "", ""], ["", "you, B (2nd)", "A (1st)"], ["", "", ""]], tones: { "0,0": "bad", "1,1": "done", "1,2": "done" } }] }
+  ]}
+/>
+
+For a 1 km radius, nine 6-character cells are too short north to south. Use two rows above and below (15 cells), or nine 5-character cells and filter far more points.
+
+</Section>
+
+<Section id="choose" title="Grids, trees and hexagons" eyebrow="03 · Options">
+
+<Approaches
+  title="Ways to index places"
+  items={[
+    { name: "Latitude and longitude columns", verdict: "breaks", how: "Filter each column with a range.", bad: ["Reads a huge band, then throws most of it away"] },
+    { name: "Fixed cells: geohash, S2, H3", verdict: "scales", how: "Turn a point into a cell id and use a normal index or key-value store. S2 treats the earth as a sphere. H3 uses hexagons, whose six neighbours are about equally far.", good: ["Cheap to update", "Easy to shard"], bad: ["One cell size cannot suit both city and desert"], pick: "Moving points: drivers, couriers, phones." },
+    { name: "Quadtree", verdict: "works", how: "Split a square into four only where it holds too many points. A k-d tree instead splits at the median, one direction at a time.", good: ["Adapts to density"], bad: ["Changes reshape the tree", "Usually lives in memory"], pick: "Uneven, mostly stable points." },
+    { name: "R-tree", verdict: "works", how: "Group shapes into nested bounding boxes, in a balanced disk-friendly tree. Boxes may overlap, so a search can follow several branches.", good: ["Handles lines and polygons"], bad: ["Updates cost more"], pick: "Real geometry, as in PostGIS." }
+  ]}
+/>
+
+Already on a database? Start with what it has: PostGIS, Redis geo commands or Elasticsearch geo fields.
+
+</Section>
+
+<Section id="moving" title="When everything moves" eyebrow="04 · Live locations">
+
+Places rarely move. Drivers report every few seconds, and that write rate shapes the design.
+
+<Estimator
+  title="Location updates"
+  inputs={[
+    { id: "drivers", label: "Active drivers", min: 1000, max: 5000000, value: 1000000, log: true },
+    { id: "every", label: "Seconds between updates", min: 1, max: 30, value: 4, step: 1, unit: "s" }
+  ]}
+  outputs={[
+    { label: "Updates", formula: "drivers / every", unit: "/s", note: "Writes of this size usually call for an in-memory index split by area." },
+    { label: "Live positions at 100 bytes each", formula: "drivers * 100", unit: "bytes", note: "Small. The write rate is the problem, not the space." }
+  ]}
+/>
+
+<ArchFlow
+  title="Nearby drivers"
+  stages={["One index", "Split by area"]}
+  nodes={[
+    { id: "d", kind: "mobile", label: "Driver phones", at: [0, 0] },
+    { id: "r", kind: "mobile", label: "Rider", at: [0, 2] },
+    { id: "api", kind: "service", label: "Location service", at: [1.7, 1], copies: 3, why: "Turns a position into a cell and picks the server for that area." },
+    { id: "west", kind: "cache", label: "Geo index, west", sub: "Redis", at: [3.6, 0.3], why: "Current positions only, in memory. A lost server refills within seconds from new updates." },
+    { id: "east", kind: "cache", label: "Geo index, east", sub: "Redis", at: [3.6, 1.8], since: 1, why: "Another region's drivers. More areas mean more servers." }
+  ]}
+  edges={[
+    { from: "d", to: "api" },
+    { from: "r", to: "api" },
+    { from: "api", to: "west" },
+    { from: "api", to: "east", since: 1 }
+  ]}
+  flows={[
+    { id: "upd", label: "Driver moves", steps: [
+      { from: "d", to: "api", packet: "lat, lon", say: "A small message every few seconds." },
+      { from: "api", to: "west", packet: "GEOADD", say: "The old position is replaced." }
+    ] },
+    { id: "find", label: "Search on a border", steps: [
+      { from: "r", to: "api", packet: "within 2 km", say: "The rider stands near the dividing line." },
+      { from: "api", to: "west", packet: "GEOSEARCH", say: "Ask the area the rider is in." },
+      { from: "api", to: "east", packet: "GEOSEARCH", say: "The circle crosses over, so ask the other one too." },
+      { from: "api", to: "r", packet: "merged list", say: "Merge, sort by distance, return the closest." }
+    ] },
+    { id: "gone", label: "Driver goes silent", steps: [
+      { from: "r", to: "api", packet: "within 2 km", say: "One driver's phone died ten minutes ago." },
+      { from: "api", to: "west", packet: "GEOSEARCH", tone: "fail", say: "The old position is still there, because single members of a Redis geo set do not expire. Keep a last-seen time and drop stale drivers." }
+    ] }
+  ]}
+/>
+
+</Section>

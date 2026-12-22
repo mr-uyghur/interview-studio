@@ -1,0 +1,198 @@
+---
+id: "system-design/problem-breakdowns/online-auction"
+subtitle: "Accept only bids that really are the highest, show the price as it moves, and close each auction fairly."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Bid rates, watcher counts and the closing extension are our own example choices."
+sections:
+  - id: "race"
+    title: "Two people, one price"
+    eyebrow: "01 · The race"
+    checkpoint:
+      prompt: "A service reads the high bid, checks the new bid is larger, then writes it. Why is putting both steps in one transaction not automatically enough?"
+      options:
+        - "Transactions cannot contain reads"
+        - "Under read committed, two transactions can both read the old price before either writes"
+        - "The database ignores checks made by applications"
+        - "Writes are always applied in amount order"
+      correctIndex: 1
+      explanation: "A plain read takes no lock. Put the comparison inside the `UPDATE`, lock the row when reading, or use serializable isolation and retry."
+  - id: "design"
+    title: "Putting it together"
+    eyebrow: "02 · Architecture"
+  - id: "clock"
+    title: "Ending without snipers"
+    eyebrow: "03 · Closing"
+    checkpoint:
+      prompt: "The job that closes auctions runs 20 seconds late. A bid arrives 5 seconds after the advertised end. What should happen?"
+      options:
+        - "Accept it, because the auction is still marked open"
+        - "Reject it, because the bid rule itself compares arrival time with the end time"
+        - "Accept it and notify the seller"
+        - "Queue it until the job runs"
+      correctIndex: 1
+      explanation: "Correctness must not depend on a timer firing on the dot. Every bid checks the end time; the closing job only announces the result."
+  - id: "scale"
+    title: "Ten million auctions"
+    eyebrow: "04 · Scale"
+levelExpectations:
+  mid:
+    - "Creates auctions and bids, and rejects bids that are too low."
+    - "Notices the concurrent bid problem and locks or conditions the write."
+  senior:
+    - "Compares pessimistic, optimistic and queued bid processing."
+    - "Pushes price updates to watchers and survives a missed message."
+  staff:
+    - "Handles one extremely hot auction separately from the long tail."
+    - "Defines exactly which bid wins at the deadline, with an audit trail to prove it."
+---
+
+<Section id="race" title="Two people, one price" eyebrow="01 · The race">
+
+Sellers list an item with a starting price and an end time. Buyers bid; a bid counts only if it beats the current high bid. Everyone watching should see the price move. The rule you may never break: **an accepted bid was the highest at the moment it was accepted, and it is never lost.**
+
+<SequencePlayer
+  title="Read, check, write: both win"
+  actors={[
+    { id: "a", label: "Ana" },
+    { id: "s", label: "Bid service" },
+    { id: "db", label: "Database" },
+    { id: "b", label: "Ben" }
+  ]}
+  steps={[
+    { from: "a", to: "s", text: "bid 120", state: { high: 100, winner: "none" } },
+    { from: "b", to: "s", text: "bid 110", state: { high: 100, winner: "none" } },
+    { from: "s", to: "db", text: "Ana: read high = 100" },
+    { from: "s", to: "db", text: "Ben: read high = 100", note: "Both checks pass against the same old price.", tone: "compare" },
+    { from: "s", to: "db", text: "Ana: write 120", tone: "done", state: { high: 120, winner: "Ana" } },
+    { from: "s", to: "db", text: "Ben: write 110", tone: "bad", note: "The price goes down and a losing bid becomes the winner.", state: { high: 110, winner: "Ben" } },
+    { from: "s", to: "db", text: "fix: update only if 110 is higher", tone: "active", note: "Run the fixed version instead: Ben's update matches no row, so Ben is told the price is now 120.", state: { high: 120, winner: "Ana" } }
+  ]}
+/>
+
+The fix is one statement that compares and writes together, followed by the insert of the bid record in the same transaction:
+
+```sql
+UPDATE auctions SET high_bid = :amount, winner = :user
+WHERE id = :id AND status = 'open'
+  AND ends_at > :received_at AND high_bid < :amount;
+```
+
+Zero rows changed means rejected. A second update on the same row waits for the first, then tests the condition again against the new price. Set `high_bid` just under the starting price so the first bid needs no special case.
+
+<Approaches
+  title="Ways to make bids safe"
+  items={[
+    { name: "Lock the row, then decide", verdict: "works", how: "`SELECT ... FOR UPDATE`, apply rules in code, write, commit.", good: ["Rich rules are easy to express"], bad: ["The lock is held across round trips"], pick: "Rules too complex for one condition." },
+    { name: "Conditional update", verdict: "works", how: "Let one statement test and write. The row is locked only briefly.", good: ["Simple and fast", "Answer is immediate"], bad: ["One hot auction is still one row"], pick: "The default here." },
+    { name: "Ordered log per auction", verdict: "scales", how: "Append bids to a partition keyed by auction id. One consumer decides them in order.", good: ["Smooths bursts", "Replayable history"], bad: ["The bidder gets the verdict later"], pick: "A few auctions draw enormous bursts." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Putting it together" eyebrow="02 · Architecture">
+
+Money is stored as whole cents. Each bid carries a client-made id with a unique constraint, so a retried request cannot bid twice.
+
+<ArchFlow
+  title="Auction platform"
+  stages={["It works", "Live price", "Many auctions"]}
+  nodes={[
+    { id: "bidder", kind: "client", label: "Bidder", at: [0, 0] },
+    { id: "watch", kind: "client", label: "Watchers", at: [0, 2], since: 1, copies: 3 },
+    { id: "bid", kind: "service", label: "Bid service", at: [1.6, 0], why: "Stateless. All the ordering happens in the database." },
+    { id: "live", kind: "service", label: "Live update servers", sub: "hold SSE", at: [1.6, 2], since: 1, copies: 3, why: "Keep one open connection per watcher and push new prices." },
+    { id: "bus", kind: "stream", label: "Pub/sub", sub: "topic per auction", at: [3.2, 1], since: 1, why: "Carries each accepted price to every server that has watchers." },
+    { id: "db", kind: "db", label: "Auctions and bids", sub: "key: auction id", at: [3.2, 0], why: "Commits to a synchronous replica before success is reported. Bids are only appended, never edited." },
+    { id: "close", kind: "scheduler", label: "Closer", at: [4.8, 0], since: 2, why: "Marks ended auctions, declares winners, starts payment." },
+    { id: "pay", kind: "external", label: "Notify and pay", at: [4.8, 1.4], since: 2 }
+  ]}
+  edges={[
+    { from: "bidder", to: "bid" },
+    { from: "bid", to: "db" },
+    { from: "watch", to: "live", since: 1 },
+    { from: "bid", to: "bus", since: 1 },
+    { from: "bus", to: "live", since: 1 },
+    { from: "live", to: "db", label: "snapshot", since: 1 },
+    { from: "close", to: "db", since: 2 },
+    { from: "close", to: "pay", since: 2 }
+  ]}
+  flows={[
+    { id: "bid", label: "Place a bid", steps: [
+      { from: "bidder", to: "bid", packet: "bid 120", say: "The request includes the amount and a unique bid id." },
+      { from: "bid", to: "db", packet: "conditional update", say: "The update and the bid record commit together." },
+      { from: "bid", to: "bidder", packet: "accepted", say: "Only after the commit." },
+      { from: "bid", to: "bus", packet: "120, seq 8", tone: "async", say: "The new price is announced with a sequence number." },
+      { from: "bus", to: "live", packet: "120, seq 8", tone: "async", say: "Each server with watchers of this auction receives it." },
+      { from: "live", to: "watch", packet: "120", say: "Screens update." }
+    ] },
+    { id: "late", label: "A missed update", steps: [
+      { from: "bus", to: "live", packet: "seq 9 lost", tone: "fail", down: ["bus"], say: "Pub/sub does not promise delivery, and it can go down." },
+      { from: "watch", to: "live", packet: "reconnect", say: "A watcher reconnects, or a server notices a gap in the sequence." },
+      { from: "live", to: "db", packet: "current price?", say: "It reads the true state. Displays may lag; decisions never use them." }
+    ] },
+    { id: "close", label: "Close an auction", steps: [
+      { from: "close", to: "db", packet: "ended and open?", say: "The closer flips each ended auction to closed, once." },
+      { from: "close", to: "pay", packet: "winner: Ana", tone: "async", say: "Payment and messages happen afterwards, with retries." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="clock" title="Ending without snipers" eyebrow="03 · Closing">
+
+A bid placed in the last second leaves no time to answer. A common remedy is to extend the end when a late bid lands: in the same update, set `ends_at` to at least two minutes after the bid.
+
+<StateFlow
+  title="Life of an auction"
+  start="open"
+  states={[
+    { id: "open", label: "Open", at: [0, 1], tone: "active", note: "Bids are accepted while the arrival time is before the end." },
+    { id: "ext", label: "Extended", at: [2, 0], tone: "compare", note: "Still open, with a later end. Watchers get the new time." },
+    { id: "closed", label: "Closed", at: [2, 2], note: "Winner fixed. No more bids." },
+    { id: "paid", label: "Sold", at: [4, 1], tone: "done", note: "Payment captured." },
+    { id: "none", label: "Unsold", at: [4, 3], tone: "bad", note: "No bids, or the winner never paid." }
+  ]}
+  moves={[
+    { from: "open", to: "ext", label: "late bid" },
+    { from: "ext", to: "closed", label: "quiet until end" },
+    { from: "open", to: "closed", label: "end time passes" },
+    { from: "closed", to: "paid", label: "payment succeeds" },
+    { from: "closed", to: "none", label: "no sale" }
+  ]}
+/>
+
+Use the server's clock for arrival time, never the bidder's.
+
+</Section>
+
+<Section id="scale" title="Ten million auctions" eyebrow="04 · Scale">
+
+Auctions are independent, so shard everything by auction id. The long tail is easy; the celebrity item is not.
+
+<Estimator
+  title="Average load and one hot item"
+  inputs={[
+    { id: "live", label: "Auctions running", min: 100000, max: 50000000, value: 10000000, log: true },
+    { id: "bids", label: "Bids per auction", min: 1, max: 1000, value: 100, log: true },
+    { id: "days", label: "Auction length in days", min: 1, max: 14, value: 7, step: 1 },
+    { id: "watchers", label: "Watchers on a hot auction", min: 100, max: 1000000, value: 100000, log: true },
+    { id: "updates", label: "Price updates sent per second", min: 1, max: 20, value: 2, step: 1 }
+  ]}
+  outputs={[
+    { label: "Bids per second, average", formula: "live * bids / (days * 86400)", unit: "/s", note: "Modest once spread over shards." },
+    { label: "Messages per second for the hot item", formula: "watchers * updates", unit: "/s", note: "Send the latest price at a fixed pace. Do not push every bid to everyone.", warnAbove: 1000000 }
+  ]}
+/>
+
+For the hot item, add live update servers in a tree, and queue its bids through its own partition. Reject obviously low bids early from a cached price: the price only rises, so a bid at or below any past price is certainly too low.
+
+</Section>

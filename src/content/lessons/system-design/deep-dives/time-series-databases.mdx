@@ -1,0 +1,187 @@
+---
+id: "system-design/deep-dives/time-series-databases"
+subtitle: "Millions of small timestamped numbers arrive in time order. Store them that way and they become cheap."
+readingMinutes: 7
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Host counts, intervals and bytes per point are example figures. Real compression depends heavily on the data."
+sections:
+  - id: "shape"
+    title: "A very particular workload"
+    eyebrow: "01 · Shape"
+  - id: "squeeze"
+    title: "Why it compresses so well"
+    eyebrow: "02 · Storage"
+    checkpoint:
+      prompt: "A sensor reports exactly every 10 seconds. What does storing the change between gaps buy you?"
+      options:
+        - "Mostly zeros, which take very few bits"
+        - "Faster lookups by sensor name"
+        - "Protection against late arrivals"
+        - "Fewer points to write"
+      correctIndex: 0
+      explanation: "Equal gaps mean the difference between them is zero. A run of zeros needs about a bit each instead of 8 bytes."
+  - id: "engine"
+    title: "The engine, end to end"
+    eyebrow: "03 · Architecture"
+    checkpoint:
+      prompt: "A team adds a `request_id` tag to a latency metric. What happens?"
+      options:
+        - "Queries get faster because data is more precise"
+        - "Only disk use grows, slowly"
+        - "Each request becomes its own series and the index blows up"
+        - "Old data is rewritten with the new tag"
+      correctIndex: 2
+      explanation: "A series is one metric plus one exact set of tag values. Unique values make millions of one-point series, which ruins the index and compression."
+  - id: "age"
+    title: "Old data: shrink, then drop"
+    eyebrow: "04 · Retention"
+    checkpoint:
+      prompt: "You keep one-minute averages and later average them into an hour. When is that wrong?"
+      options:
+        - "Never, averages combine"
+        - "When minutes hold different numbers of points"
+        - "Only when the hour crosses midnight"
+        - "Only for counters"
+      correctIndex: 1
+      explanation: "A quiet minute would weigh as much as a busy one. Keep sum and count, and divide at query time."
+levelExpectations:
+  mid:
+    - "Recognises metrics or sensor data and proposes appending in time order."
+    - "Uses time partitions and a retention period."
+  senior:
+    - "Explains series, tags and why high cardinality hurts."
+    - "Estimates ingest rate and storage, raw and compressed."
+    - "Adds rollups that stay correct when combined."
+  staff:
+    - "Handles late data, ingester loss and a query that touches every series."
+    - "Says when a general database or a column store fits better."
+---
+
+<Section id="shape" title="A very particular workload" eyebrow="01 · Shape">
+
+Think of 10,000 servers each reporting 100 measurements every 10 seconds. Writes are constant and nearly always newer than the last. Updates are rare. Reads ask for a few series over a stretch of time, usually recent.
+
+Each point is `metric + tags + time + value`, such as `cpu {host=web7, region=eu}`. One metric with one exact set of tags is a **series**.
+
+<Estimator
+  title="How much data is that?"
+  inputs={[
+    { id: "hosts", label: "Hosts", min: 100, max: 1000000, value: 10000, log: true },
+    { id: "metrics", label: "Metrics per host", min: 10, max: 1000, value: 100, log: true },
+    { id: "every", label: "Seconds between points", min: 1, max: 60, value: 10, step: 1 },
+    { id: "bpp", label: "Bytes per point after compression", min: 1, max: 16, value: 2, step: 0.5 }
+  ]}
+  outputs={[
+    { id: "pps", label: "Points written", formula: "hosts * metrics / every", unit: "/s" },
+    { label: "30 days, raw 16 bytes a point", formula: "pps * 16 * 86400 * 30", unit: "bytes" },
+    { label: "30 days, compressed", formula: "pps * bpp * 86400 * 30", unit: "bytes" }
+  ]}
+/>
+
+</Section>
+
+<Section id="squeeze" title="Why it compresses so well" eyebrow="02 · Storage">
+
+Neighbouring points look alike, but only if they are stored together. So the engine groups by series, then keeps timestamps and values in separate runs.
+
+<StepPlayer
+  title="Shrinking timestamps"
+  frames={[
+    { title: "Raw timestamps", note: "Each one is a large number, usually 8 bytes.", panels: [{ kind: "array", label: "seconds since midnight", values: [36000, 36010, 36020, 36030, 36041] }] },
+    { title: "Store the gaps", note: "Keep the first value, then how far each point is from the one before. Small numbers need fewer bits.", panels: [{ kind: "array", label: "gap", values: [36000, 10, 10, 10, 11], tones: { 1: "active", 2: "active", 3: "active", 4: "active" } }] },
+    { title: "Store the change in the gap", note: "A steady reporter gives zeros. Only the late point costs more than a bit or so.", panels: [{ kind: "array", label: "change", values: [36000, 10, 0, 0, 1], tones: { 2: "done", 3: "done", 4: "compare" } }] }
+  ]}
+/>
+
+Values get a similar trick: XOR each number with the previous one, and unchanged bits become zeros. Facebook's Gorilla paper reported about 1.4 bytes per point on its monitoring data, down from 16.
+
+</Section>
+
+<Section id="engine" title="The engine, end to end" eyebrow="03 · Architecture">
+
+Writes follow the log-structured merge (LSM) pattern: log it, buffer it in memory, flush sorted immutable files. Files are cut by time window.
+
+<ArchFlow
+  title="Metrics store"
+  stages={["Take writes", "Answer queries", "Age out"]}
+  nodes={[
+    { id: "agents", kind: "client", label: "Host agents", at: [0, 1], copies: 3, why: "Batch points so each request carries many." },
+    { id: "ing", kind: "service", label: "Ingester", sub: "memory buffer", at: [1.4, 1], why: "Holds the current window, grouped by series, and compresses it as points arrive." },
+    { id: "wal", kind: "stream", label: "Write-ahead log", at: [1.4, 2.4], why: "Appended first, so a crash does not lose the buffer." },
+    { id: "files", kind: "blob", label: "Time blocks", sub: "immutable files", at: [3, 1], why: "Each file covers one window and records the time range and min/max inside, so queries skip what cannot match." },
+    { id: "idx", kind: "search", label: "Tag index", sub: "tag → series", at: [3, 0], since: 1, why: "An inverted index: each tag value lists the series that have it." },
+    { id: "q", kind: "service", label: "Query service", at: [4.4, 1], since: 1 },
+    { id: "dash", kind: "client", label: "Dashboard", at: [5.6, 1], since: 1 },
+    { id: "comp", kind: "worker", label: "Compactor", at: [3, 2.4], since: 2, why: "Merges small files, writes rollups and deletes expired blocks." }
+  ]}
+  edges={[
+    { from: "agents", to: "ing" },
+    { from: "ing", to: "wal" },
+    { from: "ing", to: "files" },
+    { from: "ing", to: "idx", since: 1 },
+    { from: "q", to: "idx", since: 1 },
+    { from: "q", to: "files", since: 1 },
+    { from: "q", to: "ing", since: 1 },
+    { from: "dash", to: "q", since: 1 },
+    { from: "comp", to: "files", since: 2 }
+  ]}
+  flows={[
+    { id: "write", label: "Write a batch", steps: [
+      { from: "agents", to: "ing", packet: "500 points", say: "A batch arrives." },
+      { from: "ing", to: "wal", packet: "append", say: "A sequential write, the cheapest kind." },
+      { from: "ing", to: "idx", packet: "new series?", tone: "async", say: "Only a series never seen before touches the index." },
+      { from: "ing", to: "files", packet: "flush block", tone: "async", say: "When the window fills, the buffer becomes a file that is never edited." }
+    ] },
+    { id: "read", label: "CPU for region eu", steps: [
+      { from: "dash", to: "q", packet: "last 1 h", say: "Average CPU where region=eu." },
+      { from: "q", to: "idx", packet: "region=eu", say: "Which series match? Intersect one list per tag." },
+      { from: "q", to: "files", packet: "those blocks", say: "Open only files that overlap the hour." },
+      { from: "q", to: "ing", packet: "newest points", say: "The last few minutes are still in memory." },
+      { from: "q", to: "dash", packet: "series", say: "Merge, aggregate and return." }
+    ] },
+    { id: "crash", label: "Ingester restarts", steps: [
+      { from: "agents", to: "ing", packet: "points", tone: "fail", down: ["ing"], say: "The ingester is down. Agents buffer and retry." },
+      { from: "ing", to: "wal", packet: "replay", tone: "slow", say: "On restart it rebuilds the memory buffer from the log." },
+      { from: "agents", to: "ing", packet: "resend", say: "Buffered points arrive late but keep their original timestamps." }
+    ] }
+  ]}
+/>
+
+One machine is not enough at scale. Split series across ingesters by a hash of metric and tags, and replicate each.
+
+**Cardinality** is the number of distinct series, and it is the usual cause of trouble. Keep unbounded values such as user ids in logs or traces.
+
+</Section>
+
+<Section id="age" title="Old data: shrink, then drop" eyebrow="04 · Retention">
+
+Because files are cut by time, expiry means deleting whole files. No row-by-row deletes.
+
+Before dropping raw data, **downsample** it: one row per minute or hour. Store min, max, sum and count.
+
+<TradeoffTable
+  headers={["Minute", "Requests", "Average latency"]}
+  rows={[
+    ["12:00", "1", "1,000 ms"],
+    ["12:01", "99", "10 ms"],
+    ["Average of the two averages", "", "505 ms, wrong"],
+    ["Sum of latency / count", "100", "19.9 ms, right"]
+  ]}
+/>
+
+Percentiles cannot be rebuilt from averages or other percentiles. Keep histogram buckets or a mergeable sketch.
+
+<FollowUps
+  items={[
+    { question: "Why not PostgreSQL?", signal: "Says it works at modest rates, especially with time partitions or an extension such as TimescaleDB, and names the rate and retention that change the answer.", redFlag: "Rejects it without a number." },
+    { question: "Data arrives an hour late. What happens?", signal: "Accepts it within a lateness limit, merges it at compaction and recomputes affected rollups." },
+    { question: "A query spans a year of all hosts. Fine?", signal: "Reads rollups, limits series per query and protects ingest from heavy reads." }
+  ]}
+/>
+
+</Section>

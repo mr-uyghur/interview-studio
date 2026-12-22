@@ -43,6 +43,19 @@ export const behavioralStories = sqliteTable('behavioral_stories', {
   updatedAt: text('updated_at').notNull(),
 });
 
+/** Finished quizzes, mocks and review drills (migration v3). */
+export const practiceSessions = sqliteTable('practice_sessions', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull(),
+  moduleId: text('module_id'),
+  title: text('title').notNull(),
+  durationSec: integer('duration_sec').notNull().default(0),
+  /** Average self-score or share correct, 0 to 100. */
+  score: integer('score').notNull().default(0),
+  detailJson: text('detail_json').notNull().default('{}'),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const userPreferences = sqliteTable('user_preferences', {
   id: text('id').primaryKey(),
   activeGuideSlug: text('active_guide_slug').notNull().default('google/l4'),

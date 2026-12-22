@@ -1,158 +1,169 @@
 ---
 id: "system-design/core-concepts/cap-theorem"
-subtitle: "Why network partitions are non-negotiable, CP vs. AP during splits, PACELC latency tradeoffs, and real consistency models from linearizability to causal."
-readingMinutes: 13
+subtitle: "When replicas cannot talk to each other, each request must either wait for the truth or answer with what it has."
+readingMinutes: 7
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
 sections:
-  - id: "what-cap-really-says"
-    title: "What CAP Actually Means (and Why 'Pick 2 of 3' Is Misleading)"
-    eyebrow: "01 · Partition Reality"
-  - id: "cp-vs-ap"
-    title: "CP vs. AP Under a Real Network Partition"
-    eyebrow: "02 · Behavior During Failure"
+  - id: "split"
+    title: "A hotel, two regions, one cut cable"
+    eyebrow: "01 · The problem"
     checkpoint:
-      prompt: "A network switch separates your two datacenters (US-East holding the leader + 1 follower, US-West holding 1 follower) during a Ticketmaster checkout surge. Which behavior defines a CP system vs. an AP system for a write arriving in US-West?"
+      prompt: "What does the CAP theorem force you to give up, and when?"
       options:
-        - "CP accepts the write locally on the isolated US-West follower to stay 100% available; AP drops all network packets"
-        - "CP rejects/errors the write in US-West because it cannot reach a Raft/Paxos majority quorum, preventing split-brain oversell; AP accepts the write locally and reconciles conflicts later"
-        - "Both CP and AP automatically pause time until the switch reboots"
-        - "CP guarantees zero latency even across oceans"
-      correctIndex: 1
-      explanation: "During a network partition, nodes on the minority side cannot coordinate with the majority. A CP store refuses writes (sacrificing availability for that partition) rather than risk divergent state, while an AP store stays writable on both sides and resolves conflicting versions later."
-  - id: "pacelc-and-models"
-    title: "PACELC: The Steady-State Latency vs. Consistency Tradeoff"
-    eyebrow: "03 · Even When Healthy"
-  - id: "consistency-spectrum"
-    title: "The Consistency Spectrum: Linearizable, Sequential, Causal, Eventual"
-    eyebrow: "04 · Choosing Guarantees Per Flow"
+        - "One of three properties, permanently, at design time"
+        - "Partition tolerance, if you want strong consistency"
+        - "Consistency or availability, while the network is split"
+        - "Latency, whenever you add a replica"
+      correctIndex: 2
+      explanation: "Partitions are not optional in a system spread over a network. The choice only bites while one is happening."
+  - id: "per-feature"
+    title: "Choose per feature, not per company"
+    eyebrow: "02 · Decide"
+  - id: "quorum"
+    title: "The dial between the two"
+    eyebrow: "03 · Quorums"
     checkpoint:
-      prompt: "A user posts a comment on a photo, immediately refreshes the page, and hits a read replica whose asynchronous replication lags by 150 ms—making their own comment disappear. What minimum guarantee prevents this jarring UX bug without forcing global linearizability on all reads?"
+      prompt: "Five replicas, writes need 3, reads need 3. A partition leaves 2 replicas on one side. What can clients there do?"
       options:
-        - "Eventual consistency with no session guarantees"
-        - "Read-Your-Own-Writes (session consistency), e.g., pinning that user's reads to the primary or checking replica LSN >= write_lsn for a short window"
-        - "Reducing Postgres max_connections"
-        - "Switching from TCP to UDP"
+        - "Neither read nor write at those settings"
+        - "Read, but not write"
+        - "Write, but not read"
+        - "Both, with slightly stale results"
+      correctIndex: 0
+      explanation: "Two replicas cannot form a group of three. The minority side refuses, which is the consistent choice."
+  - id: "middle"
+    title: "Between strong and eventual"
+    eyebrow: "04 · Guarantees"
+    checkpoint:
+      prompt: "A user edits their bio, reloads and sees the old text. Others seeing old text for a minute is fine. What is the cheapest sufficient guarantee?"
+      options:
+        - "Linearizability for all reads"
+        - "Read-your-writes"
+        - "Eventual consistency"
+        - "A two-phase commit across regions"
       correctIndex: 1
-      explanation: "Other users globally do not need instantaneous visibility, so full linearizable quorum reads everywhere are overkill. Routing only the author's own reads to the primary (or tracking their write LSN/timestamp until replicas catch up) guarantees Read-Your-Own-Writes cheaply."
-  - id: "quorums-and-interview"
-    title: "Quorums, Split-Brain Prevention, and Interview Framing"
-    eyebrow: "05 · Practical Synthesis"
+      explanation: "Only the author needs to see the change at once. Route their reads to up-to-date data and leave everyone else on replicas."
 levelExpectations:
   mid:
-    - "Explain why Partition Tolerance (P) is mandatory in distributed networks—forcing a choice between Consistency (C) and Availability (A) only when a partition occurs."
-    - "Contrast CP systems (Zookeeper, etcd, Spanner, single-leader synchronous) vs AP systems (DynamoDB eventual mode, Cassandra default) using concrete business examples (bank balance/seat lock vs shopping cart/social view count)."
-    - "Define Eventual Consistency vs Strong Consistency cleanly."
+    - "Defines a partition and states the choice it forces."
+    - "Picks consistency or availability for the system, with a reason."
   senior:
-    - "Apply the PACELC theorem to explain why replication forces a Latency vs Consistency tradeoff even during healthy operation without partitions."
-    - "Select consistency levels per workflow inside the *same* system (CP for Ticketmaster seat booking, AP/eventual for search & seat counts)."
-    - "Use quorum math (`W + R > N`) carefully and recognize why bare sloppy quorums still allow stale reads without leader/consensus ordering."
+    - "Splits the choice by feature or operation."
+    - "Explains what users actually see during a partition."
+    - "Uses read-your-writes or causal consistency where strong is too costly."
   staff:
-    - "Distinguish Linearizability (single-object real-time order) from Serializability (multi-object transaction isolation) and Strict Serializability."
-    - "Prevent split-brain during asymmetric network partitions using Raft/Paxos term fencing tokens and monotonic epoch numbers."
-    - "Implement practical client-centric guarantees (Read-Your-Own-Writes, Monotonic Reads, Causal Consistency via vector clocks/Lamport timestamps) without paying global consensus latency."
+    - "Talks about latency versus consistency when nothing is broken."
+    - "Designs the healing step: how diverged data is reconciled."
+    - "Knows that quorum overlap alone does not give linearizability."
 ---
 
-<Section id="what-cap-really-says" title="What CAP Actually Means (and Why 'Pick 2 of 3' Is Misleading)" eyebrow="01 · Partition Reality">
+<Section id="split" title="A hotel, two regions, one cut cable" eyebrow="01 · The problem">
 
-Eric Brewer's CAP theorem is one of the most quoted—and most misunderstood—concepts in system design. You will often hear candidates say *"I chose CA (Consistency + Availability) because we do not need Partition Tolerance."*
+A booking site keeps a full copy of its data in two regions, so travellers get fast answers nearby. Every change is sent to the other copy. Then the link between them fails. Both regions are healthy and both have users. This is a **partition**.
 
-That answer fails immediately in production: **you cannot opt out of network partitions**. Switches fail, fiber lines get cut, BGP routes flap, and long GC pauses freeze nodes unpredictably. In any distributed system spanning more than one machine, partitions (`P`) *will* happen. Therefore, CAP is never a static 2-of-3 menu; it is a conditional fork that triggers **only during a network partition**:
-- **CP (Consistent under Partition):** Refuse requests (return an error or timeout) on any node that cannot confirm quorum with the authoritative state, guaranteeing every successful read sees the latest committed write (**linearizability**).
-- **AP (Available under Partition):** Allow every reachable node to keep serving reads and accepting writes, accepting that different sides of the split may diverge temporarily and must reconcile once healed.
+A guest in Europe asks for the last room in a hotel. Europe cannot know whether America just sold it. Play both answers.
 
-<Callout tone="interview" title="Frame CAP per feature, never for an entire company">
-A single application almost never has one uniform CAP profile. In an e-commerce or ticketing system, **inventory deduction and seat reservation must be CP** (never double-sell the last seat), while **product descriptions, search indexes, and view counts are AP** (showing a stale count for 500 ms beats throwing a 500 error).
+<ArchFlow
+  title="Two regions, one link"
+  stages={["Healthy and split"]}
+  nodes={[
+    { id: "us", kind: "client", label: "Guest, New York", at: [0, 0] },
+    { id: "eu", kind: "client", label: "Guest, Paris", at: [0, 2] },
+    { id: "usdb", kind: "db", label: "US copy", at: [2, 0], why: "In the consistent design this side holds the majority and keeps accepting bookings." },
+    { id: "link", kind: "external", label: "Ocean link", at: [3.4, 1], why: "Networks drop, delay and split. You do not get to opt out." },
+    { id: "eudb", kind: "db", label: "Europe copy", at: [2, 2], why: "Healthy, but cut off from the other copy." }
+  ]}
+  edges={[
+    { from: "us", to: "usdb" },
+    { from: "eu", to: "eudb" },
+    { from: "usdb", to: "link" },
+    { from: "link", to: "eudb" }
+  ]}
+  flows={[
+    { id: "ok", label: "Healthy", steps: [
+      { from: "us", to: "usdb", packet: "book room 12", say: "New York books the room." },
+      { from: "usdb", to: "link", packet: "room 12 taken", tone: "async", say: "The change travels to Europe." },
+      { from: "link", to: "eudb", say: "Now both copies agree." }
+    ] },
+    { id: "cp", label: "Split: stay consistent", steps: [
+      { from: "usdb", to: "link", packet: "room 12 taken", tone: "fail", down: ["link"], say: "The update cannot cross." },
+      { from: "eu", to: "eudb", packet: "book room 12", down: ["link"], say: "Paris asks for the same room." },
+      { from: "eudb", to: "eu", packet: "try later", tone: "fail", down: ["link"], say: "Europe cannot confirm, so it refuses. No double booking, but a lost sale." }
+    ] },
+    { id: "ap", label: "Split: stay available", steps: [
+      { from: "us", to: "usdb", packet: "book room 12", down: ["link"], say: "New York books it." },
+      { from: "eu", to: "eudb", packet: "book room 12", down: ["link"], say: "Paris books it too." },
+      { from: "eudb", to: "eu", packet: "confirmed", tone: "slow", down: ["link"], say: "Both guests are happy for now. Someone must fix this when the link returns." },
+      { from: "usdb", to: "link", packet: "conflict!", tone: "fail", say: "After healing, the two copies discover one room sold twice." }
+    ] }
+  ]}
+/>
+
+The names come from three words. **Consistency** here means every read sees the latest completed write, as if there were one copy (the technical word is linearizability). **Availability** means every request to a working node gets a real answer, not an error. **Partition tolerance** means the system keeps its promises when messages are lost.
+
+<Callout tone="warn" title="Not the C in ACID">
+ACID consistency means a transaction leaves the data obeying its rules, such as no negative stock. CAP consistency is about replicas agreeing.
 </Callout>
 
 </Section>
 
-<Section id="cp-vs-ap" title="CP vs. AP Under a Real Network Partition" eyebrow="02 · Behavior During Failure">
+<Section id="per-feature" title="Choose per feature, not per company" eyebrow="02 · Decide">
 
-Consider a two-node key-value store (`Node A` in US-East, `Node B` in US-West) holding `balance = $100`. A fiber cut severs the link between East and West, though clients can still reach both datacenters. A user in US-East withdraws `$100` on `Node A`, and three seconds later queries `Node B` in US-West (or tries to withdraw `$100` again on `Node B`):
+"Our system is AP" is rarely true or useful. The same hotel site wants refusal for bookings and stale answers for reviews. Ask what a wrong answer costs compared with no answer.
 
-- **If the system is CP:** `Node A` and `Node B` require a majority quorum (with 2 nodes, majority = 2; practically Raft/Paxos clusters run odd sizes like **3 or 5 nodes** so a 2-node majority side stays alive while the 1-node minority halts). Here, the isolated minority refuses writes and linearizable reads, returning `503 Service Unavailable`. Even for **reads**, a stale leader cut off from its quorum could serve outdated balances unless it verifies majority **quorum reads** or holds a bounded **leader lease** synchronized via tight clock drift bounds (or TrueTime). Zero double-spend is possible.
-- **If the system is AP:** Both `Node A` and `Node B` accept writes locally. `Node A` sets `balance = $0`; `Node B` also sees `$100` and lets the second `$100` withdrawal succeed! When the fiber is repaired, the system must merge conflicting writes via **Last-Write-Wins (LWW)** (dangerously dropping one update silently based on skewed wall clocks), **CRDTs** (Conflict-Free Replicated Data Types like grow-only counters `G-Counter` or observed-remove sets `OR-Set` whose state merges deterministically via commutative lattice joins), or **application conflict resolution** (like Dynamo's sibling shopping carts asking the user to merge).
+<DecisionPath
+  start="harm"
+  nodes={{
+    harm: { ask: "If two regions act on old data, can you undo the harm?", options: [{ label: "No, or it is expensive", to: "cp" }, { label: "Yes, or nobody is hurt", to: "mine" }] },
+    cp: { answer: "Prefer consistency", why: "Bookings, payments, unique usernames. Send these writes through one leader or a majority, and accept errors on the cut-off side." },
+    mine: { ask: "Must people see their own change at once?", options: [{ label: "Yes", to: "ryw" }, { label: "No", to: "ap" }] },
+    ryw: { answer: "Available, with read-your-writes", why: "Profile edits, settings. Pin that user to a copy that has their write, and let others lag." },
+    ap: { answer: "Prefer availability", why: "Reviews, view counts, hotel descriptions. Show what you have and catch up later." }
+  }}
+/>
 
-<Callout tone="warn" title="Never use Last-Write-Wins (LWW) with wall clocks for concurrent financial or inventory edits">
-Wall-clock timestamps (NTP) drift by tens to hundreds of milliseconds across servers and can even jump backward on NTP step corrections. Silently picking `max(timestamp)` in an AP store drops valid concurrent writes with zero error signal. Reserve LWW strictly for idempotent overwrites like "latest sensor GPS ping" or "user profile bio", and use CRDTs, version vectors, or CP consensus wherever lost updates break invariants.
-</Callout>
+Choosing availability for writes leaves work behind. Decide how copies merge: keep both and ask the user, take the newest timestamp (which silently drops the other write, and clocks disagree), or use data types built to merge, such as sets that only grow.
 
 </Section>
 
-<Section id="pacelc-and-models" title="PACELC: The Steady-State Latency vs. Consistency Tradeoff" eyebrow="03 · Even When Healthy">
+<Section id="quorum" title="The dial between the two" eyebrow="03 · Quorums">
 
-CAP has a glaring blind spot: 99.99% of the time, the network is *not* partitioned—yet systems like DynamoDB, Cassandra, and Spanner still behave completely differently. Daniel Abadi's **PACELC theorem** captures the full picture:
+Many replicated stores let you pick, per request, how many of `N` copies must confirm a write (`W`) or answer a read (`R`). If `R + W > N`, every read group shares at least one copy with every write group.
 
-> **If there is a Partition (`P`), choose between Availability (`A`) and Consistency (`C`); Else (`E`, normal healthy operation), choose between Latency (`L`) and Consistency (`C`).**
+Start at `N=3, W=2, R=2`. Take a replica down, then two. Then set `W=1, R=1` and look for stale reads.
 
-Look at why steady-state replication forces `L` vs. `C`:
-- **Synchronous Replication (`PC/EC` — Spanner, Raft/etcd, synchronous Postgres):** Before returning `200 OK` on a write, the leader waits for a majority quorum of replicas to fsync the log. If replicas sit across regions (`50 ms` RTT), every write pays that `50+ ms` network floor even when nothing is broken.
-- **Asynchronous Replication (`PA/EL` — Cassandra `ONE`, DynamoDB eventual reads, async Postgres replicas):** The leader commits locally in `<1 ms` and ships replication logs in the background. Writes are blazingly fast, *but* if the primary catches fire 10 ms later, un-replicated writes vanish and replicas briefly serve stale reads.
+<Concept3D scene="quorum" set={{ n: 3, w: 2, r: 2, down: 0 }} title="Do the read and write groups overlap?" />
+
+Small groups stay up through more failures and answer faster, and can return old data. Large groups do the reverse. Overlap helps but is not a full guarantee: a write still in progress, or one that half failed, can be seen by one read and not the next. Strict guarantees need a consensus protocol such as Raft.
+
+The same trade exists on a good day. Waiting for a far-away copy costs a round trip, about 80 ms across an ocean. Not waiting is fast and may be stale. This extension of CAP is called **PACELC**: during a partition, availability or consistency; else, latency or consistency.
+
+</Section>
+
+<Section id="middle" title="Between strong and eventual" eyebrow="04 · Guarantees">
+
+**Eventual consistency** only promises that copies converge once writes stop. It says nothing about when, or what you see meanwhile. Two useful steps sit above it.
 
 <TradeoffTable
-  headers={["System / Mode", "PACELC Class", "During Partition", "During Healthy Steady State"]}
+  headers={["Guarantee", "What the user gets", "Bug it prevents"]}
   rows={[
-    ["Google Spanner / CockroachDB", "PC / EC", "Majority Raft/Paxos quorum stays consistent; minority rejects.", "Pays consensus RTT for strict serializability."],
-    ["etcd / ZooKeeper", "PC / EC", "Strict CP; minority steps down cleanly via leader leases.", "Leader waits for quorum fsync on config/lock writes."],
-    ["DynamoDB (Default / Strong)", "PA / EL (or PC/EC per read)", "Configurable per read (`ConsistentRead=true` hits leader).", "Default reads are low-latency eventual; strong reads hit leader."],
-    ["Cassandra (`W=1, R=1`)", "PA / EL", "All reachable nodes stay writable via hinted handoff.", "Ultra-low latency writes/reads; reconciles via LWW timestamps."]
+    ["Linearizable (strong)", "Behaves like a single copy", "Selling one room twice"],
+    ["Causal", "Causes appear before effects", "A reply shown without its question"],
+    ["Read-your-writes", "You see your own changes", "A saved edit that seems to vanish"],
+    ["Eventual", "Copies agree in the end", "Nothing beyond that"]
   ]}
 />
 
-</Section>
-
-<Section id="consistency-spectrum" title="The Consistency Spectrum: Linearizable, Sequential, Causal, Eventual" eyebrow="04 · Choosing Guarantees Per Flow">
-
-"Strong vs. Eventual" is too coarse for Senior/Staff discussions. Know the practical ladder from strongest to weakest:
-
-1. **Linearizability (Strong Consistency):** Every operation appears to take effect atomically at a single point between its invocation and response—everyone sees the exact same global real-time order. Required for **distributed locks, leader election, and unique seat/username claims**.
-2. **Causal Consistency:** Operations that are causally related (`Question posted -> Answer posted`) are seen by every node in that exact order, while concurrent unrelated posts (`Alice posts cat photo`, `Bob posts lunch`) may appear in different orders across regions. Achieved via **Lamport clocks / version vectors** without global locks.
-3. **Client-Centric Session Guarantees (Read-Your-Own-Writes & Monotonic Reads):** Even over async replicas, guarantee a user never watches their own newly saved edit vanish (`Read-Your-Own-Writes`) or sees time jump backward when hitting two different replicas (`Monotonic Reads` via sticky replica routing or LSN watermarks).
-4. **Eventual Consistency:** If writes stop, all replicas converge eventually. Fine for analytics dashboards, search indexes, and view counts.
-
-<Callout tone="warn" title="CAP Consistency (C) != ACID Consistency (C)">
-In **ACID**, `C` means application-level database invariants hold (foreign keys, non-negative balances). In **CAP**, `C` specifically means **linearizability** across replicated copies. Note also that multi-row transaction isolation (**Serializability**) and single-object recency (**Linearizability**) are orthogonal—combining both yields **Strict Serializability** (e.g., Spanner).
-</Callout>
-
-</Section>
-
-<Section id="quorums-and-interview" title="Quorums, Split-Brain Prevention, and Interview Framing" eyebrow="05 · Practical Synthesis">
-
-In leaderless Dynamo-style clusters with `N` replicas, setting write quorum `W` and read quorum `R` such that **`W + R > N`** (commonly `N = 3, W = 2, R = 2`) forces the read set and write set to overlap on at least one node, guaranteeing at least one copy holds the latest write.
-
-Watch the nuance at Staff level: **`W + R > N` alone does not guarantee linearizability** if concurrent writers race without consensus ordering, or if a sloppy quorum writes to fallback nodes during a partition. True CP consensus engines (Raft, Paxos) pair quorum replication with **monotonically increasing term/epoch numbers** and **fencing tokens** so a partitioned stale leader waking up from a GC pause cannot overwrite newer commits.
-
-<BackOfEnvelope
-  title="Cross-Region Replication Latency Impact (PACELC)"
-  items={[
-    {
-      label: "Same-Region 3-AZ Raft Quorum Write",
-      formula: "Local NVMe WAL fsync (~0.3 ms) + 1 cross-AZ RTT (~1.5 ms)",
-      result: "~2–4 ms p50 write",
-      note: "Cheap enough for high-throughput CP metadata (etcd, CockroachDB regional)."
-    },
-    {
-      label: "Multi-Continent 3-Region Quorum Write",
-      formula: "US-West -> US-East (~65 ms) or EU (~130 ms) RTT for majority ack",
-      result: "~70–150 ms write floor",
-      note: "Unacceptable for interactive writes unless you pin users to home regions or go async."
-    }
-  ]}
-/>
-
-<FollowUps
-  items={[
-    {
-      question: "Why do Raft and Paxos clusters almost always run 3 or 5 nodes instead of 2 or 4?",
-      signal: "Explains fault tolerance formula `floor((N-1)/2)`: a 2-node cluster has quorum 2 (losing 1 node halts the entire cluster, worse availability than 1 node!), and 4 nodes tolerate only 1 failure—identical to 3 nodes (`quorum = 3`) while paying extra replication cost.",
-      redFlag: "Says odd numbers are just a convention or assumes a 2-node cluster tolerates 1 node failure cleanly."
-    },
-    {
-      question: "Your primary Postgres instance appears dead for 8 seconds due to a network blip, so failover promotes a replica. Then the old primary wakes up and resumes processing queued writes. How do you prevent split-brain corruption?",
-      signal: "Demands fencing at multiple layers: STONITH / cloud API power-off, network/storage lease revocation, and monotonic epoch/term fencing tokens validated by downstream storage or proxies before committing writes.",
-      redFlag: "Relies solely on a short health-check timeout or assumes the old primary will notice it was replaced."
-    }
+<FlipCards
+  cards={[
+    { front: "Can a single-node database break CAP?", back: "With one copy there is no partition between copies, so the theorem does not apply. If clients cannot reach that node, the service is simply down." },
+    { front: "Is async replication consistent?", back: "No. Replicas lag, so a replica read can be old, and a failover can lose the latest acknowledged writes." },
+    { front: "What do you say in an interview?", back: "Name it with the non-functional requirements: bookings must be consistent, browsing should stay available. Then show where the design does each." }
   ]}
 />
 

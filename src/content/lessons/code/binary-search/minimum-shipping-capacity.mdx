@@ -1,0 +1,106 @@
+---
+id: "code/binary-search/minimum-shipping-capacity"
+subtitle: "Pick the smallest box size that ships every product within a box budget and a weight limit."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/binary-search/minimum-shipping-capacity"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the problem statement was visible; the solution approach and analysis are our own."
+    - "Returning -1 when nothing can work is our own rule; check what your interviewer wants."
+sections:
+  - id: "rules"
+    title: "Two limits per box"
+    eyebrow: "01 · Understand"
+  - id: "monotone"
+    title: "Guess a size, count boxes"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Capacity 4 needs 9 boxes and 8 are allowed. Which capacities can you discard?"
+      options:
+        - "Only 4"
+        - "4 and everything above it"
+        - "4 and everything below it"
+        - "None until capacity 5 is tested"
+      correctIndex: 2
+      explanation: "A smaller box never holds more, so it can never need fewer boxes."
+  - id: "impossible"
+    title: "When nothing works"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The capacity is huge. Can the box count still be over the budget?"
+      options:
+        - "No, everything fits in one box"
+        - "Yes, weight and separate packing still force several boxes"
+        - "Only if a quantity is zero"
+        - "Only if two products weigh the same"
+      correctIndex: 1
+      explanation: "Raising the item capacity does nothing once weight is the tighter limit, and products never share a box."
+levelExpectations:
+  mid:
+    - "Turns both box limits into one per-box number for each product."
+    - "Searches the capacity and states O(n log m)."
+  senior:
+    - "Handles the impossible cases before the loop."
+    - "Computes the weight limits once, not inside every test."
+  staff:
+    - "Says how the problem changes if products may share boxes: it becomes bin packing, which is NP-hard."
+---
+
+<Section id="rules" title="Two limits per box" eyebrow="01 · Understand">
+
+Product `i` has `quantities[i]` identical items weighing `weights[i]` kg each. You have at most `maxBoxes` boxes, all the same. A box takes at most `capacity` items **and** at most `maxWeightPerBox` kg. Products never share a box.
+
+Return the smallest `capacity` that ships everything, or -1 if none does.
+
+A 20 kg box and 4 kg items hold 5 at most, however large `capacity` is. So each product's real limit per box is:
+
+`min(capacity, maxWeightPerBox // weight)`
+
+</Section>
+
+<Section id="monotone" title="Guess a size, count boxes" eyebrow="02 · Idea">
+
+Working out the best capacity directly is awkward, because rounding and weight limits interact. Testing one is easy: round up each product's boxes and add.
+
+And a bigger capacity never needs more boxes. That gives a single border between "too many" and "fits".
+
+<BarCompare
+  title="Boxes needed for [9, 14, 6] at 4, 2, 5 kg, 20 kg per box"
+  items={[
+    { label: "capacity 3", value: 10, tone: "bad" },
+    { label: "capacity 4", value: 9, tone: "bad" },
+    { label: "capacity 5", value: 7, tone: "done", note: "first to fit 8 boxes" },
+    { label: "capacity 6", value: 7 }
+  ]}
+/>
+
+Search capacities from 1 to the largest quantity. Above that, no box gets any fuller.
+
+</Section>
+
+<Section id="impossible" title="When nothing works" eyebrow="03 · Interview">
+
+Binary search assumes a passing value exists. Make sure of it first:
+
+1. An item heavier than the box limit gives a weight limit of 0. Return -1, and avoid dividing by zero.
+2. Test the largest capacity. If it still needs too many boxes, return -1.
+
+<Callout tone="insight" title="A plateau is normal">
+Capacities 5 and 6 both need 7 boxes above. The loop still returns 5, because a pass moves `right` down onto it.
+</Callout>
+
+<FollowUps
+  items={[
+    {
+      question: "Could products share a box?",
+      signal: "Then counting is no longer a sum of round-ups. With mixed weights it is a bin packing problem, so you would use a heuristic and say it may not be optimal.",
+      redFlag: "Adds up total items and weight and divides."
+    }
+  ]}
+/>
+
+</Section>

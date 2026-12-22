@@ -1,0 +1,104 @@
+---
+id: "code/sliding-window/fixed-length"
+subtitle: "When every candidate block has the same size, update one running summary instead of rebuilding it each time."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/sliding-window/fixed-length"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "shape"
+    title: "Spot the shape"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "Which question fits a fixed-length window?"
+      options:
+        - "The longest substring with no repeated letter"
+        - "The largest sum of any 7 consecutive days"
+        - "Any 7 numbers with the largest sum"
+        - "The shortest subarray with sum at least 100"
+      correctIndex: 1
+      explanation: "The size is given and the items must be neighbours. The other options either choose the size for you or allow gaps."
+  - id: "moves"
+    title: "Enter, leave, read"
+    eyebrow: "02 · Template"
+    checkpoint:
+      prompt: "The window has size k. Which item leaves when the item at index right enters?"
+      options:
+        - "right - k + 1"
+        - "right - 1"
+        - "right - k"
+        - "k"
+      correctIndex: 2
+      explanation: "After right enters, the window should cover right - k + 1 through right. So index right - k is the one that just fell outside."
+  - id: "summary"
+    title: "Choosing what to carry"
+    eyebrow: "03 · Adapt"
+levelExpectations:
+  mid:
+    - "Writes the loop without off-by-one errors and states O(n) time."
+    - "Picks a count, sum or frequency map that fits the question."
+  senior:
+    - "Explains which summaries support removal cheaply and which do not."
+    - "Handles input that arrives as a stream, keeping only the last k items."
+  staff:
+    - "Knows when the window stops being enough, for example a sliding maximum that needs a deque."
+---
+
+<Section id="shape" title="Spot the shape" eyebrow="01 · Recognise">
+
+Picture a row of items and a frame exactly `k` wide. The question asks something about every position of that frame: the biggest sum, the most vowels, whether any block is all different.
+
+Three signs together point here: the items are **contiguous**, the size is **given**, and you want the best or a count over all positions.
+
+Recomputing each block costs `n × k` steps. But two neighbouring blocks share `k - 1` items, so almost all of that work is repeated.
+
+<BarCompare
+  title="Items touched for n = 100,000 and k = 1,000"
+  log={true}
+  items={[
+    { label: "Rebuild every block", value: 99001000, note: "99,001 blocks × 1,000 items", tone: "bad" },
+    { label: "Slide the window", value: 199000, note: "100,000 enter, 99,000 leave", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="moves" title="Enter, leave, read" eyebrow="02 · Template">
+
+The template problem: the most vowels in any substring of length `k`. Each turn of the loop does three things, in this order.
+
+<Steps
+  items={[
+    { title: "Enter", text: "Add the item at right to the summary." },
+    { title: "Leave", text: "If the window is now too big, remove the item at right - k." },
+    { title: "Read", text: "Once right reaches k - 1 the window is full. Compare it with the best." }
+  ]}
+/>
+
+Play the animation and watch the count change only at the two edges.
+
+</Section>
+
+<Section id="summary" title="Choosing what to carry" eyebrow="03 · Adapt">
+
+The loop stays the same from problem to problem. What changes is the summary. It must be cheap to **add to** and to **remove from**.
+
+<TradeoffTable
+  headers={["The question asks about", "Carry", "Cost per step"]}
+  rows={[
+    ["Sum or average", "One number", "O(1)"],
+    ["How many of a kind", "One counter", "O(1)"],
+    ["Duplicates or anagrams", "Map of value to count", "O(1) expected"],
+    ["Maximum in the window", "Deque of candidates", "O(1) amortised"],
+    ["Median in the window", "Two heaps or a sorted structure", "O(log k)"]
+  ]}
+/>
+
+<Callout tone="warn" title="The maximum does not subtract">
+A sum can be undone with a minus. A maximum cannot: when the largest item leaves, a single variable has no idea what was second.
+</Callout>
+
+</Section>

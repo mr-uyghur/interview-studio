@@ -1,0 +1,92 @@
+---
+id: "code/breadth-first-search/maximum-width-of-binary-tree"
+subtitle: "Measure each level including its holes by giving every node the slot it would have in a full tree."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/maximum-width-of-binary-tree"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Holes count"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Number the slots"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A node is at slot 5 of its level. Which slot is its right child, one level down?"
+      options:
+        - "6"
+        - "10"
+        - "12"
+        - "11"
+      correctIndex: 3
+      explanation: "Every slot above splits into two below, so slot p becomes 2p and 2p + 1. The right child is 11."
+  - id: "traps"
+    title: "Numbers that explode"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why may you subtract the leftmost slot from every node on a level?"
+      options:
+        - "Width depends only on differences, and the children's differences are preserved too"
+        - "The leftmost node is always at slot 0 anyway"
+        - "It makes the tree balanced"
+        - "Python would overflow otherwise"
+      correctIndex: 0
+      explanation: "Shifting a level by c shifts all its children by 2c. Every width below stays the same."
+levelExpectations:
+  mid:
+    - "Carries a position with each queued node and computes last minus first plus 1."
+  senior:
+    - "Renumbers each level before the positions overflow, and justifies it."
+    - "Rejects padding the queue with null placeholders."
+  staff:
+    - "Knows the limit of renumbering: two distant branches can still produce a true width too large for fixed integers."
+---
+
+<Section id="problem" title="Holes count" eyebrow="01 · Understand">
+
+The **width** of a level is the distance from its leftmost node to its rightmost node, both included, counting the empty places between them as if the tree were full. Return the largest width.
+
+For `[1,2,3,4,null,null,5]` the bottom level has two nodes, 4 and 5, but they occupy slots 0 and 3. Its width is **4**, not 2.
+
+Queuing a placeholder for every hole gets the count right and doubles the work at each level of a sparse tree: exponential in the height.
+
+</Section>
+
+<Section id="idea" title="Number the slots" eyebrow="02 · Idea">
+
+Do not store holes. Store **where** each real node is.
+
+In a full tree, the node at slot `p` has children at slots `2p` and `2p + 1` on the next level. Push each node together with its slot.
+
+A level leaves the queue left to right, so:
+
+<BackOfEnvelope
+  items={[
+    { label: "Width of one level", formula: "last slot − first slot + 1", result: "exact span", note: "The holes are inside the subtraction." }
+  ]}
+/>
+
+In the animation, each badge and `@` number is a slot. Watch 4 and 7 end up far apart although nothing sits between them.
+
+</Section>
+
+<Section id="traps" title="Numbers that explode" eyebrow="03 · Interview">
+
+Slots double per level. A single chain of right children 60 deep reaches a slot near 2⁶⁰. JavaScript numbers stop being exact past 2⁵³, although the true width is 1.
+
+<Callout tone="insight" title="Renumber every level">
+Subtract the leftmost slot as you pop. Each level restarts at 0, and children are numbered from the reduced value.
+</Callout>
+
+<FollowUps
+  items={[
+    { question: "Does renumbering keep numbers small on every tree?", signal: "No. Two branches that split at the root really are about 2^depth apart. Problem statements bound the answer; otherwise use big integers." },
+    { question: "Can DFS solve it?", signal: "Yes. Record the first slot seen at each depth, visiting left first, and compare every later slot with it." }
+  ]}
+/>
+
+</Section>

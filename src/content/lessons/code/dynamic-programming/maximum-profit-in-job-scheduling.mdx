@@ -1,0 +1,95 @@
+---
+id: "code/dynamic-programming/maximum-profit-in-job-scheduling"
+subtitle: "Sort jobs by finish time, then for each one choose between skipping it and adding it to what already fits."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/maximum-profit-in-job-scheduling"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "calendar"
+    title: "A freelancer's calendar"
+    eyebrow: "01 · Problem"
+  - id: "choice"
+    title: "Skip it or take it"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why sort by end time?"
+      options:
+        - "Short jobs pay better"
+        - "Compatible jobs then form a prefix"
+        - "It removes the need for a table at all"
+        - "Start times become sorted too"
+      correctIndex: 1
+      explanation: "Everything that ends by this start sits at the front, so one table entry answers for all of it and binary search finds the edge."
+  - id: "details"
+    title: "Where code goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "One job ends at 6 and the next starts at 6. They are compatible here. Which search over the sorted end times counts it?"
+      options:
+        - "The first index with end ≥ 6"
+        - "The last index with end < 6"
+        - "A search for 5"
+        - "The first index with end > 6"
+      correctIndex: 3
+      explanation: "The count of ends at or below 6 is the first position above 6. In Python that is `bisect_right`."
+levelExpectations:
+  mid:
+    - "Sorts, writes the skip-or-take recurrence and accepts a linear scan first."
+  senior:
+    - "Adds binary search and states O(n log n)."
+    - "Explains why greedy by pay or by end time fails."
+  staff:
+    - "Recovers the chosen jobs and discusses several workers or live arrivals."
+---
+
+<Section id="calendar" title="A freelancer's calendar" eyebrow="01 · Problem">
+
+Each offer has a start, an end and a fee. You work on one at a time. A job may start the moment another ends. **Pick the set with the highest total pay.**
+
+Greedy rules fail. The richest job can block two that pay more together, and taking whatever finishes first ignores money entirely.
+
+</Section>
+
+<Section id="choice" title="Skip it or take it" eyebrow="02 · Idea">
+
+<Steps
+  items={[
+    { title: "Sort by end time", text: "Call the sorted jobs 1 to n. `best[i]` is the most you can earn using only the first `i`." },
+    { title: "Skip job i", text: "You earn `best[i−1]`." },
+    { title: "Take job i", text: "Add its fee to `best[fits]`, where `fits` is how many jobs end by its start." },
+    { title: "Keep the larger", text: "That is `best[i]`. The answer is `best[n]`." }
+  ]}
+/>
+
+No other case exists: an optimal plan for the first `i` jobs either contains job `i` or it does not. If it does, the rest must be an optimal plan among the jobs that finish in time.
+
+In the table, one arrow copies the row above (skip) and one reaches back to the row that fits (take).
+
+</Section>
+
+<Section id="details" title="Where code goes wrong" eyebrow="03 · Interview">
+
+- **Search the end times,** not the start times. The list is sorted by end.
+- **Keep the three arrays together** when sorting. Sorting one alone scrambles the jobs.
+- **Linear search for `fits`** is correct but gives `O(n²)`.
+
+<FollowUps
+  items={[
+    {
+      question: "Which jobs did you pick?",
+      signal: "Remember for each i whether take beat skip. Walk back from n: on a take, record the job and jump to fits; otherwise step to i−1."
+    },
+    {
+      question: "Could you sort by start time instead?",
+      signal: "Yes, mirrored: fill from the last job backwards and search for the first job starting at or after this end.",
+      redFlag: "Keeps the same recurrence unchanged after changing the sort."
+    }
+  ]}
+/>
+
+</Section>

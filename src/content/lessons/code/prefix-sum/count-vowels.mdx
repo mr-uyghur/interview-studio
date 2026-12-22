@@ -1,0 +1,98 @@
+---
+id: "code/prefix-sum/count-vowels"
+subtitle: "Answer many 'how many vowels between these positions?' questions without rereading the string."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/prefix-sum/count-vowels"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "ask"
+    title: "Many questions, one string"
+    eyebrow: "01 · Understand"
+  - id: "running"
+    title: "Keep a running count"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "`prefix` is `[0, 1, 1, 1, 2]`. How many vowels are at indices 1 to 3?"
+      options:
+        - "0"
+        - "1"
+        - "2"
+        - "3"
+      correctIndex: 1
+      explanation: "prefix[4] - prefix[1] = 2 - 1 = 1. The right end uses index 4 because the query includes index 3."
+  - id: "twists"
+    title: "Twists on the question"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Letters now change between queries. What happens to the prefix array?"
+      options:
+        - "Nothing, queries still subtract correctly"
+        - "Only one entry needs updating"
+        - "Every entry after the change is stale, so updates cost O(n)"
+        - "It must be sorted again"
+      correctIndex: 2
+      explanation: "Each entry includes all letters before it. A Fenwick tree makes both updates and queries O(log n)."
+levelExpectations:
+  mid:
+    - "Builds a prefix array with a leading zero and answers each query by subtraction."
+  senior:
+    - "Says when precomputing is not worth it and states the memory cost."
+  staff:
+    - "Moves to a Fenwick tree when updates appear, and explains the trade."
+---
+
+<Section id="ask" title="Many questions, one string" eyebrow="01 · Understand">
+
+You get a lowercase `word` and a list of `[left, right]` pairs. For each pair, count the vowels (`a e i o u`) from index `left` to `right`, both included.
+
+For `word = "algorithm"` and queries `[0,3]`, `[4,8]`, `[5,5]`, the answers are `[2, 1, 1]`.
+
+Scanning each range works, but a long word with many wide queries rereads the same letters again and again. With 100,000 of each, that can reach 10 billion reads.
+
+</Section>
+
+<Section id="running" title="Keep a running count" eyebrow="02 · Idea">
+
+Think of a car's trip meter. To know the length of one stretch, you subtract the reading at its start from the reading at its end.
+
+Let `prefix[i]` be the number of vowels **before** index `i`. Then:
+
+`count(left, right) = prefix[right + 1] - prefix[left]`
+
+Everything before `left` is in both numbers, so it cancels.
+
+<BarCompare
+  title="Work for 100,000 letters and 100,000 full-length queries"
+  log
+  items={[
+    { label: "Scan every range", value: 10000000000, tone: "bad" },
+    { label: "Prefix counts", value: 200000, tone: "done", note: "build once, subtract per query" }
+  ]}
+/>
+
+</Section>
+
+<Section id="twists" title="Twists on the question" eyebrow="03 · Interview">
+
+- **One query only?** Just scan the range. Building a whole array buys nothing.
+- **The leading zero** is what keeps `left = 0` from being a special case. The array has `n + 1` entries.
+
+<FollowUps
+  items={[
+    {
+      question: "Now answer counts for any of the 26 letters.",
+      signal: "Keep one prefix array per letter, or 26 counts per position. That is 26n numbers of memory for constant-time queries.",
+      redFlag: "Rescans the range for each letter."
+    },
+    {
+      question: "Count substrings that start and end with a vowel inside a range.",
+      signal: "Count the vowels v in the range with the same array, then the answer is v(v + 1) / 2 if single letters count."
+    }
+  ]}
+/>
+
+</Section>

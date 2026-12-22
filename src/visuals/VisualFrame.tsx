@@ -1,3 +1,4 @@
+import { Inline } from './Inline';
 import type { ReactNode } from 'react';
 
 /** Card around every inline visual: title bar, body, caption. Breaks out a little wider than the prose. */
@@ -28,7 +29,7 @@ export function VisualFrame({
       </div>
       {caption && (
         <figcaption className="mt-2 max-w-measure font-sans text-sm leading-relaxed text-[var(--caption-ink)]">
-          {caption}
+          <Inline>{caption}</Inline>
         </figcaption>
       )}
     </figure>

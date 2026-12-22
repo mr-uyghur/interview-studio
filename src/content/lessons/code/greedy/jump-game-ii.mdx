@@ -1,0 +1,94 @@
+---
+id: "code/greedy/jump-game-ii"
+subtitle: "Count jumps by sweeping the squares in groups: everything one jump further than the last group."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/greedy/jump-game-ii"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way: only the problem statement and section titles could be compared. The explanation, proof and follow-ups are our own"
+sections:
+  - id: "count"
+    title: "Fewest jumps"
+    eyebrow: "01 · Understand"
+  - id: "waves"
+    title: "Waves of squares"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why can you not decide which square to jump from while you are still scanning the current group?"
+      options:
+        - "The array might change"
+        - "A later square in the same group may reach further, and the group costs the same number of jumps either way"
+        - "Jumps must be taken from the last square of a group"
+        - "The first square of a group is always best"
+      correctIndex: 1
+      explanation: "Every square in a group is equally cheap to reach. Only the furthest reach from the whole group matters, so look at all of them first."
+  - id: "slips"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The loop runs over indices 0 to n−2. What goes wrong if it includes the last index?"
+      options:
+        - "Nothing changes"
+        - "The furthest reach becomes too small"
+        - "If the current group ends exactly on the last square, one extra jump is counted"
+        - "The loop never ends"
+      correctIndex: 2
+      explanation: "Reaching i == end at the last square would open another group, although we have already arrived."
+levelExpectations:
+  mid:
+    - "Writes the O(n) sweep with `end` and `furthest`, or a correct O(n²) DP first."
+  senior:
+    - "Explains it as breadth-first search where each level is a contiguous block."
+    - "Justifies the loop stopping before the last index."
+  staff:
+    - "Extends it to return the path, and says what changes if jumps have different costs."
+---
+
+<Section id="count" title="Fewest jumps" eyebrow="01 · Understand">
+
+`nums[i]` is the longest hop allowed from square `i`; shorter hops are fine. The last square is guaranteed to be reachable. Start on square 0 and return the **smallest number of hops** that gets you there.
+
+"Take the longest hop" fails. In `[3, 1, 6, 1, 1, 1, 1, 1, 1]` it goes to square 3 and then crawls, six hops in all. Going 0, 2, 8 takes two.
+
+</Section>
+
+<Section id="waves" title="Waves of squares" eyebrow="02 · Idea">
+
+Sort the squares by how many hops they need. Because shorter hops are allowed, each group is one **unbroken block**: first square 0, then everything one hop away, then everything two hops away.
+
+To find where the next block ends, visit every square of the current one and keep the furthest landing point. When `i` reaches the current block's edge, spend one hop and move the edge.
+
+Why is the greedy move safe? We never commit to a particular square. After `k` hops the edge is the furthest **any** `k` hops could reach, so greedy is never behind another strategy. The first `k` whose edge covers the end is the minimum.
+
+</Section>
+
+<Section id="slips" title="Where it goes wrong" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Approach", "Time", "Note"]}
+  rows={[
+    ["DP: fewest hops to each square", "O(n²)", "Easy to trust, too slow for long arrays"],
+    ["Queue-based BFS over squares", "O(n²)", "Same edges explored one by one"],
+    ["Block sweep", "O(n)", "BFS where a level is just two numbers"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "What if the end might not be reachable?",
+      signal: "After moving the edge, if it has not passed `i`, no square is left to stand on: return -1.",
+      redFlag: "Returns a jump count without noticing the edge stopped growing."
+    },
+    {
+      question: "Return the squares you land on.",
+      signal: "While scanning a block, remember which square gave the furthest reach. Those squares, followed by the last one, form a shortest path."
+    }
+  ]}
+/>
+
+</Section>

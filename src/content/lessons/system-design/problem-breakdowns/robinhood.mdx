@@ -1,0 +1,212 @@
+---
+id: "system-design/problem-breakdowns/robinhood"
+subtitle: "A stock broker app is two systems in one: a price firehose that may drop updates and an order path that may not."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public source page stops at its headings part way, so its design and deep dives could not be compared. Ours come from general engineering knowledge."
+    - "User counts, symbol counts and message rates are our own assumptions."
+    - "We assume the exchange accepts our own order reference and can be asked about it later. Confirm this with your interviewer."
+sections:
+  - id: "split"
+    title: "Two systems, one app"
+    eyebrow: "01 · Frame it"
+  - id: "prices"
+    title: "Moving prices to millions of screens"
+    eyebrow: "02 · Fan-out"
+    checkpoint:
+      prompt: "A phone on a slow network falls behind on price updates. What should the server do?"
+      options:
+        - "Queue every update and deliver them all in order"
+        - "Disconnect the phone until the network improves"
+        - "Keep only the newest price per symbol and send that"
+        - "Slow the feed for everyone to match"
+      correctIndex: 2
+      explanation: "A stale price has no value once a newer one exists. Keeping the latest value per symbol bounds memory and catches the phone up at once."
+  - id: "orders"
+    title: "Placing an order without losing it"
+    eyebrow: "03 · The careful path"
+    checkpoint:
+      prompt: "Why save a pending order before calling the exchange?"
+      options:
+        - "So a crash after the call still leaves a record to reconcile"
+        - "So the exchange can read it from our database"
+        - "So the order fills at a better price"
+        - "So the user cannot cancel too early"
+      correctIndex: 0
+      explanation: "If you call first and crash, a live order exists that you have never heard of. With the row written first, a recovery job can ask the exchange about it."
+  - id: "races"
+    title: "When cancel meets fill"
+    eyebrow: "04 · Races"
+levelExpectations:
+  mid:
+    - "Pushes prices to clients rather than having them poll."
+    - "Stores orders with a status and updates it from the exchange's trade feed."
+    - "Explains market orders against limit orders."
+  senior:
+    - "Shares one upstream subscription among all users through publish and subscribe."
+    - "Writes intent before calling the exchange and recovers pending orders."
+    - "Handles a cancel that loses to a fill."
+  staff:
+    - "Separates the failure budgets of price display and order entry."
+    - "Plans for the market open and a single stock that everyone watches."
+    - "Keeps a replayable history of order events and reconciles it with the exchange."
+---
+
+<Section id="split" title="Two systems, one app" eyebrow="01 · Frame it">
+
+We are building a **broker**, not an exchange. The exchange matches buyers with sellers. We show users its prices and pass their orders to it. A **market order** says "buy now at the going price". A **limit order** says "buy only at 150 or better", so it can wait for days.
+
+Assume the exchange gives us a trade feed per symbol and a request/response call to place or cancel an order.
+
+<TradeoffTable
+  headers={["", "Price updates", "Orders"]}
+  rows={[
+    ["Volume", "Huge", "Small"],
+    ["Losing one", "Fine, the next one replaces it", "Never"],
+    ["Aim", "Fresh within about 200 ms", "Correct, then fast"],
+    ["Under stress", "Send fewer updates", "Refuse new orders, keep records right"]
+  ]}
+/>
+
+</Section>
+
+<Section id="prices" title="Moving prices to millions of screens" eyebrow="02 · Fan-out">
+
+The exchange will not accept a connection from every phone. So we subscribe once per symbol and copy the data out ourselves.
+
+<Estimator
+  title="How much do we push?"
+  inputs={[
+    { id: "users", label: "Users watching at the peak", min: 100000, max: 20000000, value: 5000000, log: true },
+    { id: "symbols", label: "Symbols on each screen", min: 1, max: 50, value: 10, step: 1 },
+    { id: "conns", label: "Connections per gateway server", min: 10000, max: 500000, value: 100000, log: true }
+  ]}
+  outputs={[
+    { label: "Poll every 2 seconds instead", formula: "users / 2", unit: " req/s", note: "Most replies would repeat what the phone already has." },
+    { label: "Push, one message per symbol per second", formula: "users * symbols", unit: " msg/s" },
+    { label: "Push, symbols batched into one", formula: "users", unit: " msg/s", note: "One bundle per user per second is far cheaper." },
+    { label: "Gateway servers", formula: "ceil(users / conns)", note: "Add spare for failures and the market open." }
+  ]}
+/>
+
+**Server-sent events** fit here: a long-lived HTTP response that only flows from server to phone. Each gateway subscribes to a **pub/sub** channel only for symbols its own users are watching.
+
+<ArchFlow
+  title="Prices and orders"
+  stages={["Live prices", "Orders", "Recovery"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Phone", at: [0, 1] },
+    { id: "push", kind: "gateway", label: "Price gateway", sub: "holds streams", at: [1.6, 0], copies: 3, why: "Knows which of its users watch which symbol." },
+    { id: "bus", kind: "queue", label: "Pub/sub", sub: "channel per symbol", at: [3.2, 0], why: "One publish reaches every gateway that cares. Missed messages are not replayed, which is fine for prices." },
+    { id: "feed", kind: "service", label: "Feed handler", at: [4.6, 0], why: "Holds the single upstream subscription and caches the latest price per symbol." },
+    { id: "x", kind: "external", label: "Exchange", at: [6, 1] },
+    { id: "orders", kind: "service", label: "Order service", at: [1.6, 1.6], since: 1, why: "Checks buying power, saves the order, then talks to the exchange." },
+    { id: "db", kind: "db", label: "Order database", sub: "shard by user", at: [3.2, 1.6], since: 1, why: "A user's orders and cash sit on one shard, so the funds check is one local transaction." },
+    { id: "egress", kind: "gateway", label: "Exchange gateway", sub: "few fixed IPs", at: [4.6, 1.6], since: 1, why: "The exchange sees a small, known set of callers, and rate limits are enforced in one place." },
+    { id: "trades", kind: "worker", label: "Trade processor", at: [4.6, 2.8], since: 1, why: "Reads the trade feed and moves orders to filled." },
+    { id: "sweep", kind: "scheduler", label: "Reconciler", at: [1.6, 2.8], since: 2, why: "Finds orders stuck in pending and asks the exchange what became of them." }
+  ]}
+  edges={[
+    { from: "app", to: "push" },
+    { from: "push", to: "bus" },
+    { from: "bus", to: "feed" },
+    { from: "feed", to: "x" },
+    { from: "app", to: "orders", since: 1 },
+    { from: "orders", to: "db", since: 1 },
+    { from: "orders", to: "egress", since: 1 },
+    { from: "egress", to: "x", since: 1 },
+    { from: "x", to: "trades", label: "trade feed", since: 1 },
+    { from: "trades", to: "db", since: 1 },
+    { from: "sweep", to: "db", since: 2 },
+    { from: "sweep", to: "egress", since: 2 }
+  ]}
+  flows={[
+    { id: "tick", label: "A price changes", steps: [
+      { from: "x", to: "feed", packet: "ACME 151.20", say: "A trade happens." },
+      { from: "feed", to: "bus", packet: "publish ACME", say: "Published once, however many people watch." },
+      { from: "bus", to: "push", say: "Only gateways with an ACME watcher receive it." },
+      { from: "push", to: "app", packet: "151.20", tone: "ok", say: "Sent down the open stream." }
+    ] },
+    { id: "buy", label: "Place an order", steps: [
+      { from: "app", to: "orders", packet: "buy 5 ACME", say: "The request carries a client-made id, so a retry cannot order twice." },
+      { from: "orders", to: "db", packet: "pending", say: "Reserve the cash and save the order in one transaction." },
+      { from: "orders", to: "egress", packet: "order o-42", say: "Send our id along." },
+      { from: "egress", to: "x", say: "The exchange accepts it and returns its own id." },
+      { from: "x", to: "egress", packet: "ex-9001", say: "The exchange id comes back." },
+      { from: "egress", to: "orders", say: "The order service receives it." },
+      { from: "orders", to: "db", packet: "open", say: "Store the exchange's id with the order, indexed, so fills can find it." },
+      { from: "x", to: "trades", packet: "ex-9001 filled", tone: "async", say: "The fill arrives later on the feed." },
+      { from: "trades", to: "db", packet: "filled", tone: "ok", say: "Turn reserved cash into shares." }
+    ] },
+    { id: "lost", label: "Crash after sending", steps: [
+      { from: "app", to: "orders", packet: "buy 5 ACME", say: "A user buys." },
+      { from: "orders", to: "db", packet: "pending", say: "The order is saved first." },
+      { from: "orders", to: "egress", packet: "order o-42", say: "Then sent, carrying our id." },
+      { from: "egress", to: "x", packet: "accepted", tone: "fail", down: ["orders"], say: "The order service dies before recording the reply. The order is live and our row still says pending." },
+      { from: "sweep", to: "db", packet: "old pending?", tone: "slow", say: "A periodic job finds rows pending for too long." },
+      { from: "sweep", to: "egress", packet: "status of o-42?", say: "It asks by our own id." },
+      { from: "egress", to: "x", say: "The exchange says: open, ex-9001." },
+      { from: "sweep", to: "db", packet: "open", tone: "ok", say: "The record now matches reality." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="orders" title="Placing an order without losing it" eyebrow="03 · The careful path">
+
+No transaction spans our database and the exchange. So write what you intend first, act, then write what happened. Anything left in between is a question to ask, never a guess.
+
+<StateFlow
+  title="Order states"
+  start="p"
+  states={[
+    { id: "p", label: "pending", at: [0, 1], note: "Saved, exchange not yet confirmed." },
+    { id: "o", label: "open", at: [1, 1], tone: "active", note: "Live at the exchange. May fill in parts." },
+    { id: "cx", label: "cancelling", at: [2, 0], tone: "compare", note: "We asked. The exchange has not answered." },
+    { id: "f", label: "filled", at: [3, 1], tone: "done", note: "All shares traded." },
+    { id: "c", label: "cancelled", at: [3, 0], note: "Unfilled shares will never trade." },
+    { id: "r", label: "rejected", at: [1, 2], tone: "bad", note: "Release the reserved cash." }
+  ]}
+  moves={[
+    { from: "p", to: "o", label: "accepted" },
+    { from: "p", to: "r", label: "refused" },
+    { from: "o", to: "f", label: "trade feed" },
+    { from: "o", to: "cx", label: "user cancels" },
+    { from: "cx", to: "c", label: "confirmed" },
+    { from: "cx", to: "f", label: "too late" }
+  ]}
+/>
+
+</Section>
+
+<Section id="races" title="When cancel meets fill" eyebrow="04 · Races">
+
+A user taps cancel while the trade is already happening. The exchange decides who won. We must not decide for it.
+
+<SequencePlayer
+  title="The cancel loses"
+  actors={[
+    { id: "u", label: "Phone" },
+    { id: "s", label: "Order service" },
+    { id: "x", label: "Exchange" }
+  ]}
+  steps={[
+    { from: "u", to: "s", text: "cancel o-42", state: { order: "cancelling" }, note: "Show \"cancel requested\", not \"cancelled\"." },
+    { from: "x", to: "x", text: "o-42 fills", tone: "compare", note: "The trade happens before the cancel arrives.", state: { order: "cancelling" } },
+    { from: "s", to: "x", text: "cancel ex-9001", note: "Our request is already too late.", state: { order: "cancelling" } },
+    { from: "x", to: "s", text: "refused: filled", tone: "bad", note: "The reply and the trade feed can arrive in either order. Both must lead to the same state.", state: { order: "filled" } },
+    { from: "s", to: "u", text: "filled, not cancelled", tone: "done", note: "Tell the user plainly. A filled order stays filled.", state: { order: "filled" } }
+  ]}
+/>
+
+<Callout tone="warn" title="The market open and the famous stock">
+At the open, orders and ticks spike together. One hot symbol also means one very busy channel. Keep order servers separate from price servers, and reduce tick frequency before touching anything on the order side.
+</Callout>
+
+</Section>

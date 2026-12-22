@@ -1,0 +1,186 @@
+---
+id: "system-design/problem-breakdowns/online-chess"
+subtitle: "Pair strangers of similar strength, referee their moves and clocks in real time, and rank millions of players."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Game counts, move rate, server capacity and the lag allowance are our own example values."
+sections:
+  - id: "referee"
+    title: "The server is the referee"
+    eyebrow: "01 · Ground rules"
+  - id: "system"
+    title: "Lobby, table, scoreboard"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "A game server holds boards in memory and dies. What must be true for games to resume correctly?"
+      options:
+        - "Players' browsers resend their board"
+        - "Each move was saved durably before it was confirmed to the players"
+        - "The server saved a snapshot once a minute"
+        - "The load balancer kept the sockets open"
+      correctIndex: 1
+      explanation: "A move the players saw must survive the crash. Replaying the saved moves rebuilds the exact position. Client state cannot be trusted, and a snapshot loses recent moves."
+  - id: "clock"
+    title: "A clock that feels fair"
+    eyebrow: "03 · Time"
+    checkpoint:
+      prompt: "Why not let each client report how long it spent thinking?"
+      options:
+        - "It costs too much bandwidth"
+        - "Browsers cannot measure time"
+        - "A modified client could always claim to have moved instantly"
+        - "The database cannot store durations"
+      correctIndex: 2
+      explanation: "Anything a player benefits from must be measured by the server. It may forgive network delay, but only up to a limit it sets."
+  - id: "pair"
+    title: "Matching and ranking"
+    eyebrow: "04 · Lobby"
+levelExpectations:
+  mid:
+    - "Match, play over a persistent connection, validate moves on the server."
+    - "Saves games and shows a leaderboard."
+  senior:
+    - "Routes both players to one owner of the game and recovers it from a move log."
+    - "Makes matching atomic so nobody lands in two games."
+  staff:
+    - "Stops a partitioned old owner from accepting moves."
+    - "Drains servers for deploys without ending games."
+---
+
+<Section id="referee" title="The server is the referee" eyebrow="01 · Ground rules">
+
+Take one format: blitz, three minutes each. A player asks for a game, gets an opponent of similar rating, and the two alternate moves. Afterwards ratings change and the leaderboard follows.
+
+A client only *proposes* a move. The server checks that it is that player's turn and that the move is legal, updates the board, charges the clock, then tells both sides.
+
+<Estimator
+  title="How busy is it?"
+  inputs={[
+    { id: "games", label: "Games in progress", min: 1000, max: 2000000, value: 300000, log: true },
+    { id: "gap", label: "Seconds between moves in a game", min: 1, max: 20, value: 4, step: 1, unit: "s" },
+    { id: "per", label: "Games one server holds", min: 1000, max: 100000, value: 10000, log: true }
+  ]}
+  outputs={[
+    { label: "Open player connections", formula: "games * 2" },
+    { label: "Moves per second", formula: "games / gap", unit: "/s", note: "Checking a chess move is cheap. Connections and durability matter more." },
+    { label: "Game servers, before spares", formula: "ceil(games / per)" }
+  ]}
+/>
+
+</Section>
+
+<Section id="system" title="Lobby, table, scoreboard" eyebrow="02 · Architecture">
+
+Players hold a WebSocket, a connection both sides can send on. The one real design problem: two players must talk to **the same** game state. Give every game exactly one owning server.
+
+<ArchFlow
+  title="Online chess"
+  stages={["One game", "Lobby and ranks", "Survives failure"]}
+  nodes={[
+    { id: "p1", kind: "client", label: "White", at: [0, 0.5] },
+    { id: "p2", kind: "client", label: "Black", at: [0, 2.1] },
+    { id: "gw", kind: "gateway", label: "Socket gateway", at: [1.4, 1.3], copies: 3, why: "Holds player connections and forwards messages to the server that owns the game." },
+    { id: "g1", kind: "service", label: "Game server A", sub: "boards in memory", at: [3, 1.3], why: "Referees its games, one move at a time per game, so no locks are needed within a game." },
+    { id: "g2", kind: "service", label: "Game server B", sub: "takes over", at: [3, 2.7], since: 2, why: "Any server can adopt a game by replaying its moves." },
+    { id: "match", kind: "service", label: "Matchmaker", at: [1.4, 0], since: 1, why: "Pairs waiting players of similar rating." },
+    { id: "redis", kind: "cache", label: "Redis", sub: "waiting pool, ranks", at: [3, 0], since: 1, why: "Sorted sets by rating, both for the pool and for the leaderboard." },
+    { id: "db", kind: "db", label: "Games and ratings", at: [4.6, 0], since: 1, why: "The record of results. Redis can be rebuilt from it." },
+    { id: "log", kind: "stream", label: "Move log", sub: "replicated", at: [4.6, 1.3], since: 2, why: "Every move is appended here before it is confirmed. An append from an outdated owner is refused." },
+    { id: "reg", kind: "coordinator", label: "Game directory", sub: "game → server", at: [4.6, 2.7], since: 2, why: "Tracks each game's owner and an owner number that rises on every handover." }
+  ]}
+  edges={[
+    { from: "p1", to: "gw" },
+    { from: "p2", to: "gw" },
+    { from: "gw", to: "g1" },
+    { from: "gw", to: "match", since: 1 },
+    { from: "match", to: "redis", since: 1 },
+    { from: "match", to: "g1", since: 1 },
+    { from: "g1", to: "db", since: 1 },
+    { from: "g1", to: "redis", since: 1 },
+    { from: "g1", to: "log", since: 2 },
+    { from: "g2", to: "log", since: 2 },
+    { from: "gw", to: "g2", since: 2 },
+    { from: "gw", to: "reg", since: 2 }
+  ]}
+  flows={[
+    { id: "find", label: "Find a game", steps: [
+      { from: "p1", to: "gw", packet: "seek 3+0", say: "White asks for a game." },
+      { from: "gw", to: "match", packet: "rating 1480", say: "The matchmaker looks for someone close." },
+      { from: "match", to: "redis", packet: "claim both", say: "Both players leave the pool in one atomic step." },
+      { from: "match", to: "g1", packet: "new game 77", say: "A server creates the board and clocks. Both players are told where to play." }
+    ] },
+    { id: "move", label: "Make a move", steps: [
+      { from: "p1", to: "gw", packet: "e2e4, ply 1", say: "The move carries its number, so a resend is recognised." },
+      { from: "gw", to: "g1", say: "The gateway knows who owns game 77." },
+      { from: "g1", to: "log", packet: "append", say: "Saved first. A confirmed move must never vanish." },
+      { from: "g1", to: "gw", packet: "ok + clocks", say: "Both players receive the move and the true remaining time." },
+      { from: "gw", to: "p2", packet: "e2e4", say: "Black's clock is now running." }
+    ] },
+    { id: "crash", label: "Server A dies", steps: [
+      { from: "gw", to: "g1", packet: "no answer", tone: "fail", down: ["g1"], say: "Its games stall. Heartbeats to the directory stop." },
+      { from: "gw", to: "reg", packet: "owner of 77?", down: ["g1"], say: "The directory assigns B, with a higher owner number." },
+      { from: "g2", to: "log", packet: "replay moves", tone: "slow", down: ["g1"], say: "B rebuilds the position. The log now rejects writes from the old owner number, even if A was only cut off." },
+      { from: "gw", to: "g2", packet: "resume", down: ["g1"], say: "Players continue. Time lost to the outage is not charged." }
+    ] },
+    { id: "end", label: "Game ends", steps: [
+      { from: "g1", to: "db", packet: "1-0, new ratings", say: "Result and both rating changes commit once, keyed by game id." },
+      { from: "g1", to: "redis", packet: "set ratings", tone: "async", say: "The leaderboard gets the new absolute values." }
+    ] }
+  ]}
+/>
+
+For a deploy, stop giving a server new games and let its blitz games finish, a matter of minutes.
+
+</Section>
+
+<Section id="clock" title="A clock that feels fair" eyebrow="03 · Time">
+
+The server only sees when messages leave and arrive, so travel time looks like thinking time. It can estimate the round trip by pinging, and forgive it up to a cap.
+
+<SequencePlayer
+  title="One move on White's clock"
+  actors={[
+    { id: "s", label: "Game server" },
+    { id: "w", label: "White" }
+  ]}
+  steps={[
+    { from: "s", to: "w", text: "t = 0.0: Black moved", note: "White's clock starts on the server.", state: { left: "60.0 s", charged: "0" } },
+    { from: "w", to: "w", text: "arrives 0.2 s later, thinks 1 s", tone: "active" },
+    { from: "w", to: "s", text: "move, arrives t = 1.4", note: "The server measured 1.4 s, of which 0.4 s was travel." },
+    { from: "s", to: "s", text: "forgive up to 0.3 s", tone: "done", note: "Charge 1.4 minus 0.3. The cap stops a player gaining time by faking a slow connection without limit.", state: { left: "58.9 s", charged: "1.1 s" } }
+  ]}
+/>
+
+A flag must fall even if nobody sends anything. When a turn starts, the server sets a timer for the remaining time. Browsers show a local countdown and correct it with each server update.
+
+</Section>
+
+<Section id="pair" title="Matching and ranking" eyebrow="04 · Lobby">
+
+<Steps
+  items={[
+    { title: "Join the pool", text: "Add the player to a sorted set scored by rating. One queue per time control." },
+    { title: "Search nearby", text: "Look for players within 50 rating points." },
+    { title: "Claim both at once", text: "A Redis script checks that both are still waiting and removes them together. Two matchmakers can then never take the same player." },
+    { title: "Widen with waiting", text: "If nobody fits, grow the range every few seconds. A slightly uneven game beats no game.", time: "after 5 s" }
+  ]}
+/>
+
+For the leaderboard, a sorted set answers both questions: `ZREVRANGE` gives the top players and `ZREVRANK` gives your own position, without counting millions of rows.
+
+<FlipCards
+  cards={[
+    { front: "A player's connection drops mid game.", back: "Their clock keeps running, since otherwise unplugging buys thinking time. They reconnect, get the current position and clocks, and carry on." },
+    { front: "Could one player end up in two games?", back: "Make the claim atomic, and also record an active game per player with a uniqueness rule, so a second start fails." },
+    { front: "Two updates for one rating arrive out of order.", back: "Keep a version with each rating and ignore older ones. Setting a value twice is harmless; setting an old one is not." },
+    { front: "What about cheating with an engine?", back: "Server validation stops illegal moves, not good advice. Detecting that means offline analysis of play patterns, usually out of scope." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,93 @@
+---
+id: "code/sliding-window/maximum-points-you-can-obtain-from-cards"
+subtitle: "Cards taken from both ends leave one solid block behind, so there are only k + 1 hands to compare."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/sliding-window/maximum-points-you-can-obtain-from-cards"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "rules"
+    title: "The rules"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Why is taking the larger end card each turn not a safe strategy?"
+      options:
+        - "It takes too long to run"
+        - "It may take more than k cards"
+        - "A small end card can be hiding a much larger one behind it"
+        - "Ties make it impossible to choose"
+      correctIndex: 2
+      explanation: "In [3, 90, 1, 4] with k = 2, greed takes 4 then 3 for 7. Taking 3 and then 90 gives 93."
+  - id: "flip"
+    title: "Count the hands"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A row has 10 cards and you take 4. What is left on the table?"
+      options:
+        - "One block of 6 neighbouring cards"
+        - "Two blocks of 3 cards"
+        - "Any 6 cards"
+        - "Six blocks of 1 card"
+      correctIndex: 0
+      explanation: "You only remove from the outside, so what remains is never split."
+  - id: "variations"
+    title: "Two ways to code it"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Sees that a hand is fixed by how many cards come from each end."
+    - "Writes either the O(k) swap or the O(n) leftover window."
+  senior:
+    - "Explains the complement: maximise the hand by minimising the leftover block."
+    - "Picks the O(k) form and handles k equal to n without a special case."
+  staff:
+    - "Says what changes if turns alternate with an opponent: it becomes a game, solved with interval DP."
+---
+
+<Section id="rules" title="The rules" eyebrow="01 · Understand">
+
+Cards lie face up in a row, each worth some points. You must take exactly `k` of them, one at a time, and each must come from the **left end or the right end** of what remains. Return the highest total you can collect.
+
+Every turn has two choices, so a plain search tries `2^k` move sequences. Most of them end with the same hand.
+
+</Section>
+
+<Section id="flip" title="Count the hands" eyebrow="02 · Idea">
+
+The order of your moves does not matter. A hand is decided by one number: how many cards came from the back. That gives just **k + 1 hands**.
+
+Walk through them in order. Start with all `k` from the front. Then repeatedly give back one front card and take one back card.
+
+<StepPlayer
+  title="The same thing, seen from the table"
+  caption="Taken cards are green. What stays behind is always one block of the same width."
+  frames={[
+    { title: "3 from the front", note: "The leftover block is on the right.", panels: [{ kind: "array", values: [8, 6, 1, 1, 2, 3, 9], tones: { "0": "done", "1": "done", "2": "done" }, windows: [{ from: 3, to: 6, label: "left behind: 15" }] }] },
+    { title: "2 from the front, 1 from the back", note: "The block slides one place left.", panels: [{ kind: "array", values: [8, 6, 1, 1, 2, 3, 9], tones: { "0": "done", "1": "done", "6": "done" }, windows: [{ from: 2, to: 5, label: "left behind: 7" }] }] },
+    { title: "1 from the front, 2 from the back", note: "Still four cards left behind.", panels: [{ kind: "array", values: [8, 6, 1, 1, 2, 3, 9], tones: { "0": "done", "5": "done", "6": "done" }, windows: [{ from: 1, to: 4, label: "left behind: 10" }] }] },
+    { title: "3 from the back", note: "The block has reached the left edge. Total of all cards is 30, so the best hand is 30 - 7 = 23.", panels: [{ kind: "array", values: [8, 6, 1, 1, 2, 3, 9], tones: { "4": "done", "5": "done", "6": "done" }, windows: [{ from: 0, to: 3, label: "left behind: 16" }] }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="variations" title="Two ways to code it" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["View", "What slides", "Time"]}
+  rows={[
+    ["Leftover block", "Window of n - k, minimise its sum", "O(n)"],
+    ["Your hand", "k cards wrapping round the ends", "O(k)"]
+  ]}
+/>
+
+Both use `O(1)` space. The editor uses the second: it never reads the middle of the row.
+
+<Callout tone="warn" title="The empty leftover">
+In the first view, `k = n` leaves a window of size 0. Many loops mishandle that, so return the total early. The swap version needs no special case.
+</Callout>
+
+</Section>

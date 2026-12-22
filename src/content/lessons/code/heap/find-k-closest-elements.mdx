@@ -1,0 +1,91 @@
+---
+id: "code/heap/find-k-closest-elements"
+subtitle: "In a sorted array the k closest values sit side by side, so binary search for where they start."
+readingMinutes: 5
+layout: "coding"
+tier: 3
+codingSpecId: "code/heap/find-k-closest-elements"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "question"
+    title: "Neighbours of x"
+    eyebrow: "01 · Understand"
+  - id: "window"
+    title: "Slide, or jump"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The window starts at mid. `x - arr[mid]` is larger than `arr[mid + k] - x`. What follows?"
+      options:
+        - "The best start is after mid"
+        - "The best start is exactly mid"
+        - "x is not in the array"
+        - "The best start is before mid"
+      correctIndex: 0
+      explanation: "The block should move right: x sits nearer its far side. Because the array is sorted, the same holds for every earlier start."
+  - id: "compare"
+    title: "What to say about the heap"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why not compare `abs(x - arr[mid])` with `abs(arr[mid + k] - x)`?"
+      options:
+        - "abs is too slow"
+        - "Equal values below x look like a tie and mislead the search"
+        - "Negative numbers are not allowed"
+        - "It would change the output order"
+      correctIndex: 1
+      explanation: "In [1,1,1,2] with k = 1 and x = 2, start 1 compares 1 with 1. abs calls it a tie, goes left and misses the 2. The signed gaps are 1 and −1, so the search goes right."
+levelExpectations:
+  mid:
+    - "Solves it with a size-k heap or by shrinking from both ends."
+    - "Gets the tie rule right and returns sorted values."
+  senior:
+    - "Finds the O(log(n − k) + k) window search and explains the comparison."
+  staff:
+    - "Explains why the signed comparison also handles duplicates and x outside the range."
+---
+
+<Section id="question" title="Neighbours of x" eyebrow="01 · Understand">
+
+Given a **sorted** array, return the `k` values closest to `x`, in ascending order. On a tie in distance, the smaller value wins.
+
+In `[2, 5, 6, 9, 11]` with `k = 2` and `x = 8`, the gaps are 6, 3, 2, 1, 3. The answer is `[6, 9]`.
+
+</Section>
+
+<Section id="window" title="Slide, or jump" eyebrow="02 · Idea">
+
+Sorted order means the answer is one unbroken block of `k`. So there is a single unknown: its start.
+
+Compare the block at `mid` with the block one step right. They differ in two values: `arr[mid]` leaves and `arr[mid + k]` joins.
+
+- If `x - arr[mid]` is bigger than `arr[mid + k] - x`, start further right.
+- Otherwise start at `mid` or earlier. This covers the tie, where the smaller value wins.
+
+Keep the gaps signed, without `abs`.
+
+The answer to that question is "yes, go right" for every start up to some point and "no" after it, which is exactly what binary search needs.
+
+</Section>
+
+<Section id="compare" title="What to say about the heap" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three routes"
+  items={[
+    { name: "Sort by distance", verdict: "works", how: "Sort by (distance, value), take k, sort those again.", good: ["Easy to get right"], bad: ["O(n log n) and ignores that the input is sorted"] },
+    { name: "Max-heap of size k", verdict: "works", how: "Keep the k nearest, farthest on top. On equal distance the larger value is farther. Sort at the end.", good: ["Works for unsorted or streaming input"], bad: ["O(n log k), still reads every value"] },
+    { name: "Binary search the start", verdict: "scales", how: "Search starts 0 to n − k, then slice.", good: ["O(log(n − k) + k)", "No extra structure"], bad: ["Needs sorted data"], pick: "Offer the heap first if it comes to mind, then use the sorted order." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "The array does not fit in memory and arrives unsorted. Now?", signal: "Back to the size-k heap: one pass, O(k) memory." },
+    { question: "k is tiny and you already know where x would be inserted?", signal: "Grow two pointers outward from that index, taking the nearer side each time. That is O(k) from there, O(log n + k) including the search for the index." }
+  ]}
+/>
+
+</Section>

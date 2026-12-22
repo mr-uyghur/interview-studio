@@ -1,0 +1,120 @@
+---
+id: "code/heap/overview"
+subtitle: "A heap keeps the smallest value on top while items keep arriving, without sorting everything."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/heap/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "shape"
+    title: "One rule, one shape"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "A min-heap holds 1,000 values. What do you know about the second smallest?"
+      options:
+        - "It is at index 1"
+        - "It is one of the root's two children"
+        - "It is the last leaf"
+        - "Nothing until you sort"
+      correctIndex: 1
+      explanation: "Every other value sits below a child of the root and is at least as big as that child. Which child is smaller is not fixed."
+  - id: "moves"
+    title: "Sift, push, pop"
+    eyebrow: "02 · Mechanics"
+    checkpoint:
+      prompt: "Why is building a heap bottom-up O(n) and not O(n log n)?"
+      options:
+        - "Sifting down costs O(1) everywhere"
+        - "Only the root ever moves"
+        - "Most nodes are near the bottom and can only fall a few levels"
+        - "The input is partly sorted"
+      correctIndex: 2
+      explanation: "Half the nodes are leaves and do nothing, a quarter fall at most one level, and so on. The total adds up to less than n."
+  - id: "when"
+    title: "Spotting a heap problem"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Uses the library heap and knows push and pop are O(log n), peek is O(1)."
+    - "Gets a max-heap by negating values or passing a comparator."
+  senior:
+    - "Explains sift up and sift down on the array layout."
+    - "Picks between a size-k heap, sorting and quickselect with reasons."
+  staff:
+    - "Says when a heap is the wrong tool, for example when arbitrary items must be found or removed."
+---
+
+<Section id="shape" title="One rule, one shape" eyebrow="01 · Understand">
+
+The **rule** of a min-heap: no child is smaller than its parent. So the smallest value is always the root.
+
+The **shape**: a binary tree filled level by level, left to right. No gaps, so it fits in a plain list, with no pointers.
+
+<TradeoffTable
+  headers={["From index i", "Index"]}
+  rows={[
+    ["Parent", "(i − 1) // 2"],
+    ["Left child", "2i + 1"],
+    ["Right child", "2i + 2"]
+  ]}
+/>
+
+A heap is **not** sorted. Two siblings can be in either order.
+
+</Section>
+
+<Section id="moves" title="Sift, push, pop" eyebrow="02 · Mechanics">
+
+Press play. The exercise builds a heap from any list, then pops it empty.
+
+<KeyIdeas
+  items={[
+    { icon: "trend", title: "Push: sift up", text: "Append at the end, then swap with the parent while smaller. O(log n)." },
+    { icon: "target", title: "Pop: sift down", text: "Take the root, move the last item there, swap with the smaller child until the rule holds. O(log n)." },
+    { icon: "eye", title: "Peek", text: "Read index 0. O(1). Searching for any other value is O(n)." },
+    { icon: "zap", title: "Heapify", text: "Sift down every parent, last one first. O(n) for the whole list." }
+  ]}
+/>
+
+<CodeTabs
+  title="What you type in an interview"
+  python={`heapq.heapify(nums)          # min-heap, in place
+heapq.heappush(nums, 4)
+smallest = heapq.heappop(nums)
+
+big = [-n for n in nums]     # max-heap: negate
+heapq.heapify(big)
+largest = -big[0]`}
+  typescript={`const low = new MinHeap<number>();   // provided here
+low.push(4);
+const smallest = low.pop();
+
+const high = new MaxHeap<number>();
+high.push(4);
+const largest = high.peek();`}
+/>
+
+JavaScript and TypeScript have no built-in heap. Ask whether you may assume one, and be ready to write `siftDown`.
+
+</Section>
+
+<Section id="when" title="Spotting a heap problem" eyebrow="03 · Interview">
+
+The signal: you need the next best item again and again, and the set keeps changing.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What does the problem ask for?", options: [{ label: "The k best of many", to: "topk" }, { label: "Next item from several sorted sources", to: "merge" }, { label: "The middle of a stream", to: "median" }, { label: "One min or max, once", to: "scan" }] },
+    topk: { answer: "Heap of size k, worst kept on top", why: "Keep the k largest in a min-heap, the k smallest in a max-heap. O(n log k) time, O(k) space." },
+    merge: { answer: "One heap entry per source", why: "Pop the smallest head, push the next item from the same source." },
+    median: { answer: "Two heaps facing each other", why: "A max-heap for the lower half and a min-heap for the upper half." },
+    scan: { answer: "No heap needed", why: "A single pass finds one extreme in O(n) time and O(1) space." }
+  }}
+/>
+
+</Section>

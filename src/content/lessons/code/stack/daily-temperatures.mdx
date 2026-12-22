@@ -1,0 +1,100 @@
+---
+id: "code/stack/daily-temperatures"
+subtitle: "For each day, count how long until it gets warmer, using a stack of days still waiting."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/stack/daily-temperatures"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "ask"
+    title: "The question"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "For `[50, 50, 49, 51]`, what is the answer for day 0?"
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "0"
+      correctIndex: 2
+      explanation: "Day 1 is equal, not warmer. The first warmer day is index 3, three days later."
+  - id: "idea"
+    title: "Let warm days do the work"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why can the loop stop popping as soon as the top is at least as warm as today?"
+      options:
+        - "The stack is sorted, coolest on top, so everything deeper is at least as warm"
+        - "Deeper days already have answers"
+        - "Today is always the warmest so far"
+        - "Popping twice per day is not allowed"
+      correctIndex: 0
+      explanation: "Temperatures never rise from bottom to top. If today cannot beat the coolest waiting day, it beats none of them."
+  - id: "wrap"
+    title: "In the interview"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Stores indexes and fills the answer when a day is popped."
+    - "Uses a strict comparison so equal days keep waiting."
+  senior:
+    - "Argues O(n) from one push and one pop per index."
+    - "States the stack's order and why it holds."
+  staff:
+    - "Handles readings arriving as a live stream: answers are emitted as they become known, and memory grows only with the number of days still waiting."
+---
+
+<Section id="ask" title="The question" eyebrow="01 · Understand">
+
+You get one temperature per day. For every day, return **how many days you wait** for a strictly warmer one. If it never comes, return `0`.
+
+`[64, 61, 58, 66]` gives `[3, 2, 1, 0]`: the 66 ends all three waits at once.
+
+<Approaches
+  title="Two ways to look"
+  items={[
+    { name: "Scan forward from each day", verdict: "breaks", how: "For every day, walk right until something is warmer.", bad: ["A long cooling stretch is rescanned again and again", "O(n²) worst case"] },
+    { name: "Remember who is waiting", verdict: "scales", how: "Walk once. Each new temperature answers every waiting day that is colder.", good: ["O(n) time"], bad: ["O(n) extra memory"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Let warm days do the work" eyebrow="02 · Idea">
+
+Turn the question around. Do not ask each day to search ahead. Let each new day ask: **whose wait do I end?**
+
+Keep the unanswered days on a stack. The one on top is the most recent and also the coolest, because a warmer arrival would have removed anything cooler first.
+
+So when today arrives:
+
+1. While the top day is colder, pop it and write `today - day`.
+2. Push today.
+
+Push **indexes**. A temperature alone cannot tell you how many days passed, or which answer slot to fill.
+
+</Section>
+
+<Section id="wrap" title="In the interview" eyebrow="03 · Interview">
+
+Each day enters the stack once and leaves at most once, so the total work is `O(n)` even though one hot day may pop many entries.
+
+<FollowUps
+  items={[
+    {
+      question: "What if you want the next colder day?",
+      signal: "Flip the comparison. The stack is then warmest on top.",
+      redFlag: "Rewrites the whole approach."
+    },
+    {
+      question: "Can you avoid the stack?",
+      signal: "Walk from the right and reuse answers already filled: jump from day `j` to `j + wait[j]` until you find a warmer day or hit a 0. O(1) extra space besides the output, still linear overall."
+    }
+  ]}
+/>
+
+</Section>

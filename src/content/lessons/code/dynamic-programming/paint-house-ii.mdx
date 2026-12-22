@@ -1,0 +1,84 @@
+---
+id: "code/dynamic-programming/paint-house-ii"
+subtitle: "With k colours, two numbers from the previous house are enough: the cheapest total and the runner-up."
+readingMinutes: 4
+layout: "coding"
+tier: 3
+codingSpecId: "code/dynamic-programming/paint-house-ii"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page could be compared; the follow-ups here are our own."
+sections:
+  - id: "more"
+    title: "Now with k colours"
+    eyebrow: "01 · Problem"
+  - id: "two"
+    title: "Winner and runner-up"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The previous row is [9, 8, 6, 11]. What is added to the third colour's price?"
+      options: ["6", "0", "9", "8"]
+      correctIndex: 3
+      explanation: "The cheapest total, 6, ends in the third colour itself, so that colour must take the second cheapest, 8."
+  - id: "edges"
+    title: "Edges that bite"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The two cheapest totals in a row are both 5, in different colours. What happens?"
+      options:
+        - "Every colour in the next row adds 5"
+        - "The algorithm needs a third value"
+        - "The colour of the first 5 must add something larger"
+        - "You must try both and branch"
+      correctIndex: 0
+      explanation: "Second is also 5. The colour that owns `best` takes the other 5, and everyone else takes `best`."
+levelExpectations:
+  mid:
+    - "Writes the O(n × k²) table correctly."
+  senior:
+    - "Gets to O(n × k) with two minimums and explains why a third is never needed."
+  staff:
+    - "Handles k = 1 and ties, and says how to recover the colours with O(n × k) memory."
+---
+
+<Section id="more" title="Now with k colours" eyebrow="01 · Problem">
+
+The paint shop now stocks `k` colours. `costs[i][c]` is the price of painting house `i` with colour `c`. Neighbours still may not match. Return the lowest total.
+
+The three-colour method still works: for each colour, look at every **other** colour's total on the previous house.
+
+</Section>
+
+<Section id="two" title="Winner and runner-up" eyebrow="02 · Idea">
+
+Look at what those searches find. Almost every colour picks the same thing: the cheapest previous total. The single exception is the colour that **owns** that total. It is not allowed to follow itself, so it takes the second cheapest.
+
+No colour is ever blocked from both, so a third value is never needed. Find the two smallest while you fill a row, and remember which colour won.
+
+<Approaches
+  title="From slow to fast"
+  items={[
+    { name: "Try every colouring", verdict: "breaks", how: "Recurse house by house over every legal colour.", bad: ["About k(k−1)ⁿ⁻¹ plans"] },
+    { name: "Scan the previous row each time", verdict: "works", how: "For every cell, take the minimum over the other k−1 colours.", good: ["Obvious and correct"], bad: ["O(n × k²)"] },
+    { name: "Keep two minimums", verdict: "scales", how: "One pass per row tracks best, second and the winning colour.", good: ["O(n × k) time, constant extra space"], pick: "Say the slow one first, then spot the repeated search." }
+  ]}
+/>
+
+</Section>
+
+<Section id="edges" title="Edges that bite" eyebrow="03 · Interview">
+
+- **Store the winner's colour, not only its price.** Comparing prices to detect a clash breaks when another colour has the same total.
+- **No houses:** the answer is 0.
+- **One colour, two or more houses:** no legal plan exists. The code returns infinity, so ask what the caller expects.
+- **Do not overwrite too early.** Build the new two minimums on the side and swap after the row is done.
+
+<Callout tone="insight" title="Reuse the trick">
+
+"Best of everything except my own slot" shows up in other tables too, such as picking one cell per grid row where neighbouring rows use different columns. Top two answers it in constant time.
+
+</Callout>
+
+</Section>

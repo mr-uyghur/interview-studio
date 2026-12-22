@@ -10,15 +10,19 @@ import {
   behavioralStories,
   codeSubmissions,
   moduleProgress,
+  practiceSessions,
   reviewEvents,
   sectionNotes,
   userPreferences,
 } from './schema';
 import {
+  MAX_PRACTICE_SESSIONS,
   trimSubmissions,
   type BehavioralStoryRecord,
   type CodeSubmissionRecord,
   type ModuleProgressRecord,
+  type PracticeKind,
+  type PracticeSessionRecord,
   type ReviewEventRecord,
   type SectionNoteRecord,
   type StudyRepository,
@@ -181,6 +185,22 @@ const MIGRATIONS: Array<(sqlite: Database.Database) => void> = [
     if (!cols.some((c) => c.name === 'theme')) {
       sqlite.exec(`ALTER TABLE user_preferences ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark'`);
     }
+  },
+  // v3: finished practice sessions.
+  (sqlite) => {
+    sqlite.exec(`CREATE TABLE IF NOT EXISTS practice_sessions (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      module_id TEXT,
+      title TEXT NOT NULL,
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      score INTEGER NOT NULL DEFAULT 0,
+      detail_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    )`);
+    sqlite.exec(
+      `CREATE INDEX IF NOT EXISTS idx_practice_sessions_updated ON practice_sessions (updated_at)`
+    );
   },
 ];
 
@@ -425,6 +445,14 @@ export class SqliteStudyRepository implements StudyRepository {
       updatedAt: row.updatedAt,
     }));
 
+    const practice: PracticeSessionRecord[] = this.db
+      .select()
+      .from(practiceSessions)
+      .orderBy(desc(practiceSessions.updatedAt))
+      .limit(MAX_PRACTICE_SESSIONS)
+      .all()
+      .map((row) => ({ ...row, kind: row.kind as PracticeKind }));
+
     const preferences = this.ensureDefaultPreferences();
 
     return {
@@ -432,6 +460,7 @@ export class SqliteStudyRepository implements StudyRepository {
       notes,
       submissions,
       stories,
+      practice,
       preferences,
     };
   }
@@ -551,6 +580,24 @@ export class SqliteStudyRepository implements StudyRepository {
       })
       .run();
 
+    this.scheduleBackup();
+    return record;
+  }
+
+  async deleteStory(id: string): Promise<void> {
+    this.db.delete(behavioralStories).where(eq(behavioralStories.id, id)).run();
+    this.scheduleBackup();
+  }
+
+  async savePracticeSession(
+    input: Omit<PracticeSessionRecord, 'id' | 'updatedAt'>
+  ): Promise<PracticeSessionRecord> {
+    const record: PracticeSessionRecord = {
+      ...input,
+      id: crypto.randomUUID(),
+      updatedAt: this.now().toISOString(),
+    };
+    this.db.insert(practiceSessions).values(record).run();
     this.scheduleBackup();
     return record;
   }

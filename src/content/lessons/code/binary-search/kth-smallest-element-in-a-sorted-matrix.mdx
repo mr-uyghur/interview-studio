@@ -1,0 +1,105 @@
+---
+id: "code/binary-search/kth-smallest-element-in-a-sorted-matrix"
+subtitle: "Find the k-th smallest value in a grid sorted both ways, without merging the grid."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/binary-search/kth-smallest-element-in-a-sorted-matrix"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the problem statement and section titles were visible; the explanations and analysis are our own."
+sections:
+  - id: "grid"
+    title: "Sorted two ways"
+    eyebrow: "01 · Understand"
+  - id: "count"
+    title: "Count, then halve"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The search is over values, so `mid` may not be in the grid. Why is the result always in it?"
+      options:
+        - "The midpoint rounds to the nearest entry"
+        - "The count only changes at values in the grid, so the first value reaching k is one of them"
+        - "The loop checks membership before returning"
+        - "Sorted grids contain every integer in their range"
+      correctIndex: 1
+      explanation: "If x is the smallest value with at least k entries at or below it, then fewer than k are at or below x - 1. So x itself is an entry."
+  - id: "choose"
+    title: "Or use a heap"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "n is 1,000 and k is 10. Which approach fits best?"
+      options:
+        - "Flatten and sort all million values"
+        - "A min-heap that pops k times"
+        - "Binary search, because it is always faster"
+        - "Dynamic programming over the grid"
+      correctIndex: 1
+      explanation: "Ten pops from a heap of at most ten rows is tiny. Value search does about n work per halving."
+levelExpectations:
+  mid:
+    - "Solves it with a heap and states O(k log n)."
+    - "Uses the column or row order to do better than sorting."
+  senior:
+    - "Gets the O(n) staircase count and the value binary search."
+    - "Explains why the returned value exists in the grid."
+  staff:
+    - "Chooses between heap and value search from n, k and the value range."
+    - "Knows the value search assumes values that can be halved exactly, such as integers."
+---
+
+<Section id="grid" title="Sorted two ways" eyebrow="01 · Understand">
+
+An `n × n` grid rises along every row and down every column. Return the `k`-th smallest entry, counting from 1, with repeats counted.
+
+For rows `[2, 6, 11]`, `[5, 9, 14]`, `[10, 13, 18]` and `k = 5`, the sorted entries start `2, 5, 6, 9, 10`, so the answer is **10**.
+
+The grid is **not** one sorted list: the end of a row can be larger than the start of the next. So you cannot binary search by position.
+
+</Section>
+
+<Section id="count" title="Count, then halve" eyebrow="02 · Idea">
+
+Search over **values** instead. Guess `x` and ask: how many entries are at most `x`? The count only grows as `x` grows, so the first `x` with a count of `k` or more is the answer.
+
+Counting is a walk along a staircase from the bottom left:
+
+<KeyIdeas
+  items={[
+    { icon: "check", title: "Entry fits", text: "The whole column above it fits too. Add `row + 1` and move right." },
+    { icon: "alert", title: "Entry too big", text: "The rest of the row is too big. Move up." }
+  ]}
+/>
+
+Each step leaves a row or a column for good, so at most `2n` steps. With about `log2(R)` halvings for a value range `R`, the total is `O(n log R)`.
+
+</Section>
+
+<Section id="choose" title="Or use a heap" eyebrow="03 · Interview">
+
+Treat each row as a sorted list and merge them: push each row's first entry, pop the smallest `k` times, and push that entry's right neighbour after each pop.
+
+<TradeoffTable
+  headers={["Approach", "Time", "Extra space", "Best when"]}
+  rows={[
+    ["Sort everything", "O(n² log n)", "O(n²)", "The grid is tiny"],
+    ["Heap merge", "O(n + k log n)", "O(n)", "k is small"],
+    ["Value search", "O(n log R)", "O(1)", "k is large"]
+  ]}
+/>
+
+The heap bound assumes you start it with one `heapify`.
+
+<FollowUps
+  items={[
+    {
+      question: "Why start the walk at the bottom left?",
+      signal: "There the two moves disagree: up gets smaller, right gets larger. Top right works too. At the other two corners both moves go the same way, so one comparison cannot pick.",
+      redFlag: "Starts at the top left and has to explore both directions."
+    }
+  ]}
+/>
+
+</Section>

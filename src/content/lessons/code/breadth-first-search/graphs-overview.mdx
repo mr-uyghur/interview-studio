@@ -1,0 +1,122 @@
+---
+id: "code/breadth-first-search/graphs-overview"
+subtitle: "The same queue finds shortest paths in graphs and grids, once you remember where you have been."
+readingMinutes: 7
+layout: "coding"
+tier: 1
+codingSpecId: "code/breadth-first-search/graphs-overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "shape"
+    title: "What changes from trees"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "When should a node be marked as seen?"
+      options:
+        - "When it is popped"
+        - "When it is pushed"
+        - "After all its neighbours are popped"
+        - "Only if it is the target"
+      correctIndex: 1
+      explanation: "Marking on pop lets several neighbours push the same node first, which wastes time and space."
+  - id: "why"
+    title: "Why the first arrival is shortest"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Edges now have different travel times. Is plain BFS still correct for the fastest route?"
+      options:
+        - "Yes, if neighbours are pushed in order of travel time"
+        - "Yes, the queue already sorts by distance"
+        - "No: fewer edges can cost more time, so you need Dijkstra or a variant"
+        - "Only on graphs without cycles"
+      correctIndex: 2
+      explanation: "BFS counts edges. With weights, one long edge can lose to three short ones."
+  - id: "forms"
+    title: "Lists, grids and many starts"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Builds an adjacency list from an edge list and keeps a visited set."
+    - "Treats a grid as a graph without building it."
+  senior:
+    - "Explains why the first arrival is optimal and when that breaks (weights)."
+    - "States O(V + E), and O(rows × columns) for grids."
+  staff:
+    - "Models a word or puzzle problem as states and moves, and estimates the number of states."
+---
+
+<Section id="shape" title="What changes from trees" eyebrow="01 · Understand">
+
+A tree gives you one road to every node. A graph can give many, including loops back to where you started. Without memory, the search can circle forever.
+
+So keep a **seen set**, and add a node to it at the moment you push it.
+
+The problem here: given `n` nodes, a list of undirected edges, a start and a target, return the **fewest edges** between them, or -1.
+
+<BackOfEnvelope
+  items={[
+    { label: "Turn edges into neighbours", formula: "[0,1], [0,2], [1,3]", result: "0: [1,2]  1: [0,3]", note: "Add each undirected edge in both directions." }
+  ]}
+/>
+
+</Section>
+
+<Section id="why" title="Why the first arrival is shortest" eyebrow="02 · Idea">
+
+At any moment the queue holds nodes from at most two levels: the rest of distance `d`, followed by some of `d + 1`.
+
+So nodes leave in order of distance. A node is first discovered from the closest possible parent, and no later route can beat it.
+
+<SequencePlayer
+  title="Marking late against marking early"
+  actors={[
+    { id: "a", label: "Node A" },
+    { id: "b", label: "Node B" },
+    { id: "q", label: "Queue" },
+    { id: "d", label: "Node D" }
+  ]}
+  steps={[
+    { from: "a", to: "q", text: "push D (not marked)", state: { copiesOfD: 1 } },
+    { from: "b", to: "q", text: "push D again", tone: "bad", state: { copiesOfD: 2 }, note: "D has not been popped, so it still looks new." },
+    { from: "q", to: "d", text: "D expanded twice", tone: "bad", state: { copiesOfD: 2 }, note: "In a grid these duplicates multiply level after level." },
+    { from: "a", to: "q", text: "fix: mark D, push D", tone: "done", state: { copiesOfD: 1 } },
+    { from: "b", to: "d", text: "D is marked: skip", tone: "done", state: { copiesOfD: 1 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="forms" title="Lists, grids and many starts" eyebrow="03 · Interview">
+
+Only the way you list neighbours changes:
+
+<CodeTabs
+  title="Neighbours"
+  python={`# adjacency list
+for nxt in graph[node]:
+    ...
+
+# grid cell
+for nr, nc in ((r+1, c), (r-1, c), (r, c+1), (r, c-1)):
+    if 0 <= nr < rows and 0 <= nc < cols:
+        ...`}
+  typescript={`// adjacency list
+for (const next of graph[node]) {}
+
+// grid cell
+for (const [nr, nc] of [[r + 1, c], [r - 1, c], [r, c + 1], [r, c - 1]]) {
+  if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {}
+}`}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Many sources, nearest one wins", back: "Push all of them before the loop, all at distance 0." },
+    { front: "You need the path, not just its length", back: "Store each node's parent when you push it, then walk back from the target." },
+    { front: "The graph is implicit (locks, words, boards)", back: "A node is a state; its neighbours are the states one move away. Generate them as you go." }
+  ]}
+/>
+
+</Section>

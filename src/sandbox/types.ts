@@ -12,7 +12,8 @@ export interface TestCase {
   inputDisplay: string;
   args: unknown[];
   expected: unknown;
-  unorderedArray?: boolean;
+  /** true: any order at every depth. 'outer': only the top level, so pairs and rows keep their order. */
+  unorderedArray?: boolean | 'outer';
   /** For in-place mutating functions (void/None return), compare this arg index after call. */
   inPlaceArgIndex?: number;
   isCustom?: boolean;

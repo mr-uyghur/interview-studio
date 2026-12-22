@@ -1,0 +1,209 @@
+---
+id: "system-design/deep-dives/cassandra"
+subtitle: "A database with no single leader that absorbs huge write loads, as long as you design each table around one query."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Partition size limits are common rules of thumb, not hard limits."
+sections:
+  - id: "keys"
+    title: "The key is the design"
+    eyebrow: "01 · Data model"
+    checkpoint:
+      prompt: "A table has PRIMARY KEY ((device_id, day), reading_time). Which query can it answer cheaply?"
+      options:
+        - "All readings from every device in the last hour"
+        - "All readings of one device, for any dates, sorted by value"
+        - "One device's readings on one day, newest hour first"
+        - "Every day on which a device read above 40 degrees"
+      correctIndex: 2
+      explanation: "You must supply the whole partition key, device and day. Inside that partition rows are already sorted by time, so a time range is one sequential read."
+  - id: "ring"
+    title: "No leader, just replicas"
+    eyebrow: "02 · Cluster"
+  - id: "quorum"
+    title: "Choose your consistency per query"
+    eyebrow: "03 · Consistency"
+    checkpoint:
+      prompt: "Replication factor 3. Writes use QUORUM and reads use ONE. Can a read miss a write that succeeded?"
+      options:
+        - "Yes, the one replica asked may be the one that missed it"
+        - "No, a successful write reached all three"
+        - "No, the coordinator always picks the newest replica"
+        - "Only if two nodes are down"
+      correctIndex: 0
+      explanation: "2 + 1 is not greater than 3, so the read set need not overlap the write set."
+  - id: "disk"
+    title: "Why writes are cheap, and deletes are not"
+    eyebrow: "04 · Storage"
+  - id: "choose"
+    title: "When to reach for it"
+    eyebrow: "05 · Interview"
+levelExpectations:
+  mid:
+    - "Chooses a partition key and clustering key for a stated query."
+    - "Explains that data is replicated across nodes and any node can take a request."
+  senior:
+    - "Keeps partitions bounded and load spread, using time or hash buckets."
+    - "Picks consistency levels and justifies them with R + W > N."
+    - "Says what is missing: joins, cheap ad hoc queries, general transactions."
+  staff:
+    - "Plans for multiple data centers with local quorums and states what a region loss costs."
+    - "Knows the operational traps: tombstones, repair, compaction headroom."
+---
+
+<Section id="keys" title="The key is the design" eyebrow="01 · Data model">
+
+Say 2 million air quality sensors each report every 10 seconds. That is 200,000 writes a second, and the main screen asks one thing: show this sensor's recent readings.
+
+A Cassandra primary key has two parts. The **partition key** is hashed to decide which nodes hold the row. The **clustering key** sorts rows inside that partition. So you do not model entities and join them later. You write down the query, then build a table that answers it from one partition. A second query often means a second table holding the same data.
+
+<Approaches
+  title="What should the partition key be?"
+  items={[
+    { name: "sensor_id", verdict: "breaks", how: "Every reading a sensor ever made shares one partition.", bad: ["Grows forever", "Old sensors become slow to read, compact and move"] },
+    { name: "day", verdict: "breaks", how: "All sensors write into today's partition.", bad: ["One set of replicas takes all 200,000 writes a second while the rest sit idle"] },
+    { name: "(sensor_id, day), sorted by time", verdict: "scales", how: "Each sensor gets a fresh partition daily. Writes spread across the cluster and a recent-readings query touches one or two partitions.", good: ["Bounded size", "Even load", "Old days can expire"], bad: ["A month-long chart reads 30 partitions"], pick: "The bucket is small enough to stay bounded and large enough that most queries need one." }
+  ]}
+/>
+
+<Estimator
+  title="How big does one partition get?"
+  inputs={[
+    { id: "every", label: "Seconds between readings", min: 1, max: 600, value: 10, log: true },
+    { id: "row", label: "Bytes per row on disk", min: 20, max: 2000, value: 100, log: true },
+    { id: "days", label: "Days per bucket", min: 1, max: 365, value: 1, log: true }
+  ]}
+  outputs={[
+    { id: "rows", label: "Rows per partition", formula: "days * 86400 / every", warnAbove: 100000 },
+    { label: "Partition size", formula: "rows * row", unit: "bytes", note: "A common aim is under about 100 MB and 100,000 rows.", warnAbove: 100000000 }
+  ]}
+/>
+
+</Section>
+
+<Section id="ring" title="No leader, just replicas" eyebrow="02 · Cluster">
+
+Partition keys hash onto a ring of **tokens**. Each node owns many small ranges, and a row is copied to the next distinct nodes along the ring, ideally in different racks. Whichever node the client contacts becomes the **coordinator** for that request.
+
+<ArchFlow
+  title="Sensor readings, replication factor 3"
+  stages={["One node", "Three replicas"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Ingest service", at: [0, 1], why: "Its driver knows the ring, so it can pick a coordinator that already holds the data." },
+    { id: "co", kind: "coordinator", label: "Coordinator node", sub: "any node", at: [1.7, 1], since: 1, why: "An ordinary node acting as go-between for this one request. There is no fixed leader." },
+    { id: "a", kind: "db", label: "Replica A", at: [3.4, 0], why: "Holds the token range that this partition key hashes into." },
+    { id: "b", kind: "db", label: "Replica B", at: [3.4, 1], since: 1, why: "An equal copy. It accepts writes just like A." },
+    { id: "c", kind: "db", label: "Replica C", at: [3.4, 2], since: 1, why: "With three copies and quorum of two, one replica can be down." }
+  ]}
+  edges={[
+    { from: "app", to: "a", until: 0 },
+    { from: "app", to: "co", since: 1 },
+    { from: "co", to: "a", since: 1 },
+    { from: "co", to: "b", since: 1 },
+    { from: "co", to: "c", since: 1 }
+  ]}
+  flows={[
+    { id: "write", label: "Write at QUORUM", steps: [
+      { from: "app", to: "co", packet: "insert reading", say: "Sensor 7's reading arrives." },
+      { from: "co", to: "a", packet: "write", say: "The coordinator sends the write to all three replicas." },
+      { from: "co", to: "b", packet: "write", say: "It does not send to just two. Consistency level only says how many replies to wait for." },
+      { from: "co", to: "c", packet: "write", tone: "async", say: "The slowest replica can finish later." },
+      { from: "co", to: "app", packet: "ok (2 of 3)", say: "Two acknowledgements make a quorum." }
+    ] },
+    { id: "read", label: "Read with repair", steps: [
+      { from: "app", to: "co", packet: "last hour?", say: "A read at QUORUM." },
+      { from: "co", to: "a", packet: "read", say: "One replica returns the data." },
+      { from: "co", to: "b", packet: "digest?", say: "Another returns a hash of its copy to compare." },
+      { from: "co", to: "b", packet: "repair", tone: "slow", say: "They differ. The coordinator takes the newest value by timestamp and writes it to the stale replica." },
+      { from: "co", to: "app", packet: "rows", say: "The reply holds the newest values the quorum knows." }
+    ] },
+    { id: "down", label: "A replica is down", steps: [
+      { from: "app", to: "co", packet: "insert reading", down: ["c"], say: "Replica C is rebooting. Nodes learn this from each other by gossip." },
+      { from: "co", to: "a", packet: "write", down: ["c"], say: "A accepts." },
+      { from: "co", to: "b", packet: "write", down: ["c"], say: "B accepts. Quorum is met, so the client sees success." },
+      { from: "co", to: "co", packet: "keep hint", down: ["c"], tone: "async", say: "The coordinator stores a note of what C missed." },
+      { from: "co", to: "c", packet: "replay hint", tone: "ok", say: "C returns and receives it. Hints are kept for 3 hours by default; after longer gaps only repair catches C up." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="quorum" title="Choose your consistency per query" eyebrow="03 · Consistency">
+
+With `N` copies, a write waits for `W` replies and a read for `R`. If `R + W > N`, every read includes at least one replica that took the latest successful write. Try it, then take a node down.
+
+<Concept3D scene="quorum" set={{ n: 3, w: 2, r: 2 }} title="Do the read and write sets overlap?" />
+
+<TradeoffTable
+  headers={["Level (N = 3)", "Waits for", "Good for"]}
+  rows={[
+    ["ONE", "1 replica", "Sensor readings, where a brief stale value is fine"],
+    ["QUORUM", "A majority of all copies (2 of 3)", "Read your writes, survive one replica loss"],
+    ["LOCAL_QUORUM", "2 in the caller's data center", "The usual multi-region choice: no ocean round trip"],
+    ["ALL", "3", "Rarely: one dead node stops requests"]
+  ]}
+/>
+
+<Callout tone="warn" title="Overlap is not a transaction">
+A write that fails to reach quorum is not rolled back, and it may show up later. Concurrent writes are settled by timestamp, so the last one wins. For "insert only if absent", lightweight transactions (`IF NOT EXISTS`) run a consensus round at several times the cost.
+</Callout>
+
+</Section>
+
+<Section id="disk" title="Why writes are cheap, and deletes are not" eyebrow="04 · Storage">
+
+A replica appends each write to a commit log and puts it in a sorted in-memory **memtable**. Nothing is read or updated in place. Full memtables are flushed to immutable files (**SSTables**), which **compaction** later merges. Reads pay for this: they may check several files, helped by Bloom filters.
+
+<Concept3D scene="lsm" set={{ bloom: true }} title="Memtable, files and compaction" />
+
+A delete is also a write: a marker called a **tombstone**. It is dropped during compaction only after a grace period (10 days by default). That wait exists for a reason.
+
+<SequencePlayer
+  title="A deleted row comes back"
+  actors={[
+    { id: "a", label: "Replica A" },
+    { id: "b", label: "Replica B" },
+    { id: "c", label: "Replica C" }
+  ]}
+  steps={[
+    { from: "a", to: "b", text: "delete row (tombstone)", note: "C is offline and misses the delete.", state: { A: "deleted", B: "deleted", C: "row" } },
+    { from: "a", to: "a", text: "grace period passes", tone: "compare", note: "No repair ran. Compaction removes the tombstone and the old row from A and B.", state: { A: "nothing", B: "nothing", C: "row" } },
+    { from: "c", to: "a", text: "I have a row you lack", tone: "bad", note: "C returns. With no tombstone to beat it, the old row looks like new data and spreads.", state: { A: "row", B: "row", C: "row" } }
+  ]}
+/>
+
+So run repair more often than the grace period. Avoid tables that are used as queues: reads wade through piles of tombstones. For expiring data, set a TTL and compact by time window so whole files are dropped.
+
+</Section>
+
+<Section id="choose" title="When to reach for it" eyebrow="05 · Interview">
+
+<DecisionPath
+  start="write"
+  nodes={{
+    write: { ask: "Is the write load far beyond one database server, or must several regions accept writes?", options: [{ label: "Yes", to: "query" }, { label: "No", to: "sql" }] },
+    query: { ask: "Are the queries few, known in advance, and keyed?", options: [{ label: "Yes", to: "txn" }, { label: "No", to: "mix" }] },
+    txn: { ask: "Must several rows or keys change together or not at all?", options: [{ label: "Yes", to: "sql2" }, { label: "No", to: "cass" }] },
+    sql: { answer: "A relational database", why: "Joins, transactions and flexible queries are worth more than headroom you will not use." },
+    sql2: { answer: "A database with real transactions", why: "Sharded SQL or a distributed SQL store. Booking and money flows belong here." },
+    mix: { answer: "Not Cassandra alone", why: "Search, analytics and ad hoc filtering need a search index or a warehouse." },
+    cass: { answer: "Cassandra or a similar wide-column store", why: "Messages, event histories, sensor data and feeds fit: heavy writes, reads by key and time." }
+  }}
+/>
+
+<FlipCards
+  cards={[
+    { front: "One sensor suddenly reports 1,000 times more. What then?", back: "Its partition is hot. Add a shard number to the partition key, spread writes over a few shards, and read all of them for that sensor." },
+    { front: "What happens when you add a node?", back: "It takes over some token ranges and streams only that data from current owners. The rest stays put." },
+    { front: "Why not add a secondary index for the second query?", back: "Without the partition key, an indexed query may ask many nodes. For a frequent query, write a second table keyed for it." },
+    { front: "How do you keep two such tables in step?", back: "Write both from the service, retry until both succeed, or feed them from an event log. A logged batch makes them eventually all apply, without isolation and at extra cost." }
+  ]}
+/>
+
+</Section>

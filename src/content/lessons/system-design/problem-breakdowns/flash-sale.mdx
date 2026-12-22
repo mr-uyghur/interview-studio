@@ -1,0 +1,237 @@
+---
+id: "system-design/problem-breakdowns/flash-sale"
+subtitle: "Two million people want ten thousand consoles at noon: sell each one exactly once and stay standing."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Crowd size, admission rate and hold time are our own example numbers."
+sections:
+  - id: "mismatch"
+    title: "Almost everyone must hear no"
+    eyebrow: "01 · Shape of the problem"
+  - id: "claim"
+    title: "Claiming a unit exactly once"
+    eyebrow: "02 · Contention"
+    checkpoint:
+      prompt: "Redis hands out units and fails over to a replica that missed the last few writes. What stops a unit being sold twice?"
+      options:
+        - "Redis is single threaded, so this cannot happen"
+        - "A much longer expiry time on every key, so that nothing is ever forgotten"
+        - "A uniqueness rule in the database on each live unit number"
+        - "Asking the buyer to confirm twice"
+      correctIndex: 2
+      explanation: "Single threading prevents races inside one Redis server, not data lost in a failover. The database must refuse a second live claim on the same unit."
+  - id: "hold"
+    title: "A hold that runs out"
+    eyebrow: "03 · Reservations"
+    checkpoint:
+      prompt: "The bank confirms a payment after the hold expired and the unit went to someone else. What now?"
+      options:
+        - "Refund the first buyer and tell them plainly"
+        - "Let both orders stand and hope that a spare unit turns up later"
+        - "Take the unit back from the second buyer"
+        - "Ignore the bank's message"
+      correctIndex: 0
+      explanation: "The second buyer holds a valid claim. Marking paid must be conditional on still owning the hold, and a failed condition leads to a refund."
+  - id: "door"
+    title: "Control the door"
+    eyebrow: "04 · The crowd"
+  - id: "fair"
+    title: "Fairness and follow-ups"
+    eyebrow: "05 · Rehearse"
+levelExpectations:
+  mid:
+    - "Never oversells: a conditional update or lock, explained correctly."
+    - "Holds a unit for a limited time and releases it if unpaid."
+  senior:
+    - "Moves the hot decision out of a single database row and keeps a backstop."
+    - "Handles late payments, retries and failed releases."
+    - "Protects the system with a waiting room and cached pages."
+  staff:
+    - "States what stays correct when the counter store loses data."
+    - "Chooses a fairness policy and admits what it costs."
+    - "Plans the launch itself: load test, pre-scaling, a switch to pause sales."
+---
+
+<Section id="mismatch" title="Almost everyone must hear no" eyebrow="01 · Shape of the problem">
+
+A shop sells a limited batch at a set time. A buyer views the item, holds one unit, then pays. Two rules matter: **never sell more than you have**, and stay up while doing it. Carts and catalogue search are out of scope.
+
+<BarCompare
+  title="One sale, example numbers"
+  log
+  items={[
+    { label: "People waiting at noon", value: 2000000, tone: "bad" },
+    { label: "Units for sale", value: 10000, tone: "done" }
+  ]}
+/>
+
+Only 1 in 200 can win. So the design has two jobs: turn most people away cheaply, and be exact with the few who get through.
+
+</Section>
+
+<Section id="claim" title="Claiming a unit exactly once" eyebrow="02 · Contention">
+
+The obvious code reads the stock, checks it is above zero, then writes. Watch it fail.
+
+<SequencePlayer
+  title="Check, then write"
+  actors={[
+    { id: "a", label: "Buyer A" },
+    { id: "db", label: "Database" },
+    { id: "b", label: "Buyer B" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "how many left?", note: "One console remains.", state: { left: 1, orders: 0 } },
+    { from: "b", to: "db", text: "how many left?", note: "B reads before A has written.", state: { left: 1, orders: 0 } },
+    { from: "a", to: "db", text: "set left = 0, add order", tone: "done", state: { left: 0, orders: 1 } },
+    { from: "b", to: "db", text: "set left = 0, add order", tone: "bad", note: "B acts on a stale answer. Two orders, one console.", state: { left: 0, orders: 2 } }
+  ]}
+/>
+
+The check and the change must be one step.
+
+<Approaches
+  title="Three places to make the decision"
+  items={[
+    { name: "Conditional update on one row", verdict: "works", how: "`UPDATE stock SET left = left - 1 WHERE item = ? AND left > 0`. Zero rows changed means sold out. Insert the reservation in the same transaction.", good: ["Correct and simple", "Stock and reservations cannot disagree"], bad: ["Every buyer queues for one row lock"], pick: "Modest sales. Say this first." },
+    { name: "One row per unit", verdict: "works", how: "Ten thousand rows. A buyer locks any free one with `FOR UPDATE SKIP LOCKED`, which passes over rows other buyers have locked.", good: ["No single hot lock", "Each unit has its own history"], bad: ["The database still takes every attempt"] },
+    { name: "Atomic pool in Redis, database as judge", verdict: "scales", how: "Load unit numbers into Redis. One script checks the buyer has none, pops a number and records it. The database then saves the hold, and refuses two live holds on one number.", good: ["Very fast answers, including sold out", "Database sees only winners"], bad: ["Two stores to reconcile", "A crash between them can strand a unit"], pick: "A huge crowd for few units." }
+  ]}
+/>
+
+For the last option, a background job compares Redis with the database and returns stranded numbers to the pool.
+
+</Section>
+
+<Section id="hold" title="A hold that runs out" eyebrow="03 · Reservations">
+
+A held unit belongs to one buyer for, say, 10 minutes. Click through its life.
+
+<StateFlow
+  start="free"
+  states={[
+    { id: "free", label: "Available", at: [0, 1], note: "In the pool." },
+    { id: "held", label: "Held", at: [1.5, 1], tone: "active", note: "Owner and expiry time are stored." },
+    { id: "paying", label: "Paying", at: [3, 1], tone: "compare", note: "The payment provider has the request. The deadline is extended a little." },
+    { id: "sold", label: "Sold", at: [4.5, 1], tone: "done", note: "Final." },
+    { id: "lapsed", label: "Lapsed", at: [1.5, 2.5], tone: "bad", note: "Time ran out. The unit must go back." }
+  ]}
+  moves={[
+    { from: "free", to: "held", label: "buyer claims" },
+    { from: "held", to: "paying", label: "starts payment" },
+    { from: "paying", to: "sold", label: "payment succeeds" },
+    { from: "paying", to: "held", label: "card declined" },
+    { from: "held", to: "lapsed", label: "deadline passes" },
+    { from: "paying", to: "lapsed", label: "no answer" },
+    { from: "lapsed", to: "free", label: "release" }
+  ]}
+/>
+
+Release on time with a **delayed message** that fires at the deadline, and keep a **sweeper** that scans for overdue holds in case a message goes missing. Both use the same conditional update, "release only if still held and overdue", so running twice does no harm.
+
+Payment providers repeat their callbacks. Mark paid with another condition (still paying, same reservation) and repeats change nothing.
+
+</Section>
+
+<Section id="door" title="Control the door" eyebrow="04 · The crowd">
+
+The reservation path only needs to see as many people as it can serve. Everyone else waits outside.
+
+<ArchFlow
+  title="Flash sale"
+  stages={["Correct", "Survives the crowd", "Gives units back"]}
+  nodes={[
+    { id: "buyer", kind: "client", label: "Buyer", at: [0, 1] },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "item page", at: [1.3, 0], since: 1, why: "The page is the same for everyone, so it never reaches our servers." },
+    { id: "room", kind: "queue", label: "Waiting room", sub: "admits 500/s", at: [1.3, 2], since: 1, why: "Holds the crowd and issues signed admission tokens at a rate the backend can take." },
+    { id: "gw", kind: "gateway", label: "Gateway", sub: "checks token", at: [2.6, 1], since: 1, why: "No valid token, no entry. Also limits requests per account." },
+    { id: "reserve", kind: "service", label: "Reserve service", at: [3.9, 1], copies: 3 },
+    { id: "redis", kind: "cache", label: "Redis", sub: "free unit numbers", at: [5.2, 0], since: 1, why: "Answers claims and sold out in memory." },
+    { id: "db", kind: "db", label: "Reservations DB", sub: "unique live unit", at: [5.2, 1.3], why: "The final word on who owns what." },
+    { id: "pay", kind: "service", label: "Checkout service", at: [3.9, 2.4], why: "Starts payments and records the outcome." },
+    { id: "bank", kind: "external", label: "Payment provider", at: [5.2, 2.6] },
+    { id: "expiry", kind: "worker", label: "Expiry worker", at: [3.9, 0], since: 2, why: "Frees overdue holds." }
+  ]}
+  edges={[
+    { from: "buyer", to: "reserve", until: 0 },
+    { from: "buyer", to: "pay", until: 0 },
+    { from: "buyer", to: "cdn", since: 1 },
+    { from: "buyer", to: "room", since: 1 },
+    { from: "buyer", to: "gw", since: 1 },
+    { from: "gw", to: "reserve", since: 1 },
+    { from: "gw", to: "pay", since: 1 },
+    { from: "reserve", to: "redis", since: 1 },
+    { from: "reserve", to: "db" },
+    { from: "pay", to: "db" },
+    { from: "pay", to: "bank" },
+    { from: "expiry", to: "db", since: 2 },
+    { from: "expiry", to: "redis", since: 2 }
+  ]}
+  flows={[
+    { id: "claim", label: "Win a unit", steps: [
+      { from: "buyer", to: "cdn", packet: "item page", say: "The countdown page comes from the edge." },
+      { from: "buyer", to: "room", packet: "join", say: "At noon the buyer joins the line and waits for a token." },
+      { from: "buyer", to: "gw", packet: "reserve + token", say: "Admitted. The request carries the signed token." },
+      { from: "gw", to: "reserve", say: "The token is valid and the account is under its limit." },
+      { from: "reserve", to: "redis", packet: "pop unit", say: "One script gives this buyer unit 4,812." },
+      { from: "reserve", to: "db", packet: "hold 4812", say: "The hold is saved with a deadline. The buyer now has time to pay." }
+    ] },
+    { id: "pay", label: "Pay for it", steps: [
+      { from: "buyer", to: "gw", packet: "pay", say: "The buyer checks out." },
+      { from: "gw", to: "pay", say: "Sent to checkout." },
+      { from: "pay", to: "db", packet: "held → paying", say: "Only the owner of a live hold may start." },
+      { from: "pay", to: "bank", packet: "charge", say: "The reservation ID is the idempotency key, so a retry cannot charge twice." },
+      { from: "bank", to: "pay", packet: "approved", say: "The provider confirms." },
+      { from: "pay", to: "db", packet: "sold", tone: "ok", say: "Marked sold, only if the hold is still ours." }
+    ] },
+    { id: "abandon", label: "Buyer walks away", steps: [
+      { from: "expiry", to: "db", packet: "release overdue", tone: "slow", say: "Ten minutes pass with no payment." },
+      { from: "expiry", to: "redis", packet: "return 4812", tone: "async", say: "The number goes back to the pool for the next buyer." }
+    ] },
+    { id: "down", label: "Redis is lost", steps: [
+      { from: "buyer", to: "gw", packet: "reserve", say: "A buyer is admitted as usual." },
+      { from: "gw", to: "reserve", say: "The request arrives." },
+      { from: "reserve", to: "redis", packet: "no answer", tone: "fail", down: ["redis"], say: "Stop selling for a moment. Failing closed is better than guessing at stock." },
+      { from: "reserve", to: "db", packet: "which are live?", tone: "slow", say: "The pool is rebuilt as all units minus those sold or held in the database." }
+    ] }
+  ]}
+/>
+
+<Estimator
+  title="How hard is the door working?"
+  inputs={[
+    { id: "people", label: "People waiting", min: 10000, max: 10000000, value: 2000000, log: true },
+    { id: "refresh", label: "Seconds between their refreshes", min: 1, max: 30, value: 2, step: 1 },
+    { id: "units", label: "Units for sale", min: 100, max: 100000, value: 10000, log: true },
+    { id: "admit", label: "Admitted per second", min: 50, max: 5000, value: 500, step: 50 },
+    { id: "buy", label: "Share of admitted who claim", min: 0.1, max: 1, value: 0.5, step: 0.1 }
+  ]}
+  outputs={[
+    { label: "Requests per second with no door", formula: "people / refresh", unit: "/s", warnAbove: 50000 },
+    { label: "Time to claim every unit with a door", formula: "units / (admit * buy)", unit: "seconds", note: "Ignores returns from expired holds." }
+  ]}
+/>
+
+Once stock is gone, tell the line. Publish a sold-out flag at the edge so waiting browsers stop asking. Keep a few people around, because expired holds come back.
+
+</Section>
+
+<Section id="fair" title="Fairness and follow-ups" eyebrow="05 · Rehearse">
+
+First come, first served rewards fast networks and bots. A common alternative gives everyone who arrived before opening a **random** place in line, then serves later arrivals in order. Either way, allow one unit per account and verify accounts before the sale.
+
+<FollowUps
+  items={[
+    { question: "Why not just put claims on a queue and process them one at a time?", signal: "It serialises safely and smooths bursts, but buyers wait for an answer and the queue fills with losers. A bounded door plus an atomic claim answers sooner." },
+    { question: "What if one Redis node cannot keep up?", signal: "Split the units into several pools on different nodes and send a buyer to one. When a pool empties, try another. Sold out means all are empty.", redFlag: "Copies the same counter to several writers." },
+    { question: "The same buyer clicks reserve five times.", signal: "The claim script and a database rule both allow one live hold per account. Repeats return the existing hold." }
+  ]}
+/>
+
+</Section>

@@ -1,168 +1,155 @@
 ---
 id: "system-design/in-a-hurry/delivery"
-subtitle: "A 45-minute execution playbook for driving the room: crisp requirements scoping, clean API contracts, working high-level diagrams, and Bad-to-Great deep dives."
-readingMinutes: 8
+subtitle: "A clock for the 45 minutes: agree the scope, make it work, then make it good."
+readingMinutes: 5
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The time boxes are a guide. Your interviewer may set a different pace."
 sections:
-  - id: "time-budget-choreography"
-    title: "The 45-Minute Time Budget"
-    eyebrow: "01 · Pacing"
-  - id: "requirements-and-math"
-    title: "Locking Functional Scope and Constraints Fast"
-    eyebrow: "02 · Scoping"
+  - id: "clock"
+    title: "The clock"
+    eyebrow: "01 · Order of play"
+  - id: "scope"
+    title: "Agree what you are building"
+    eyebrow: "02 · Requirements"
     checkpoint:
-      prompt: "When designing a global file-sync service like Dropbox, which back-of-the-envelope calculation actually changes your architecture most?"
+      prompt: "Which non-functional requirement gives you something to design against?"
       options:
-        - "Computing the exact number of JSON bytes in user profile settings."
-        - "Estimating peak upload/download egress bandwidth and total multi-year blob storage to justify chunking, presigned S3 URLs, and CDN offload."
-        - "Calculating how many CPU cycles bcrypt takes per login request."
-        - "Estimating the exact size of the CSS bundle served to the web client."
+        - "The system should be scalable"
+        - "Results update within 2 seconds, even with 1 million voters"
+        - "The system should be reliable and fast"
+        - "Use industry best practices"
       correctIndex: 1
-      explanation: "Egress bandwidth (Gbps) and petabyte-scale blob growth prove immediately why binary chunks cannot stream through application servers and must use direct presigned object storage + delta sync."
-  - id: "entities-and-apis"
-    title: "Core Entities and Clean API Contracts"
-    eyebrow: "03 · Contracts"
-  - id: "hld-and-deep-dives"
-    title: "From Working HLD to Bad → Good → Great Deep Dives"
-    eyebrow: "04 · Depth"
-  - id: "steering-and-recovery"
-    title: "Steering the Interviewer and Recovering Under Pressure"
-    eyebrow: "05 · Room Dynamics"
+      explanation: "It has a number and names the hard part, so you can later check whether the design meets it."
+  - id: "build"
+    title: "One design, built in order"
+    eyebrow: "03 · Worked example"
     checkpoint:
-      prompt: "At minute 28, you notice your initial single-leader database design creates a race condition when two users claim the last item simultaneously. What is the best move?"
+      prompt: "During the high-level design you notice the vote counter will be a hot spot. What now?"
       options:
-        - "Quietly hope the interviewer does not notice and move on to analytics logging."
-        - "Erase the entire HLD and restart the requirements section from scratch."
-        - "Name the race condition explicitly, walk through why naive read-then-write fails, and evolve it to atomic CAS or distributed leases."
-        - "Tell the interviewer that eventual consistency solves double-booking automatically."
+        - "Stop and solve it before drawing anything else"
+        - "Say nothing and hope it is not noticed"
+        - "Name it, note it on the board, finish the basic path, return to it"
+        - "Add three caches as a precaution"
       correctIndex: 2
-      explanation: "Spotting a flaw in your own HLD and upgrading it cleanly through Bad → Good → Great is one of the strongest Senior/Staff signals you can show."
+      explanation: "You show you saw it without risking the working design. It becomes your first deep dive."
+  - id: "habits"
+    title: "Keep control of the room"
+    eyebrow: "04 · Habits"
 levelExpectations:
   mid:
-    - "Follows the five-phase structure without getting stuck in requirements past minute 10."
-    - "Defines clean core entities and HTTP/RPC endpoints before drawing boxes."
-    - "Completes a connected end-to-end high-level design covering write and read paths."
+    - "Reaches a complete working design, with help on the deep dives."
   senior:
-    - "Finishes HLD by ~minute 22 so nearly half the interview is dedicated to 2–3 rigorous deep dives."
-    - "Uses Bad → Good → Great framing to justify every complexity increase quantitatively."
-    - "Includes idempotency keys, auth derivation, cursor pagination, and failure handling naturally."
+    - "Sets their own agenda and chooses deep dives from the requirements."
   staff:
-    - "Treats the interviewer as a peer reviewer, running brief alignment checkpoints before each pivot."
-    - "Identifies cross-cutting invariants (backpressure, blast radius, consistency boundaries) before being asked."
-    - "Adapts gracefully when the interviewer injects a mid-round constraint change without losing structure."
+    - "Compresses the routine parts and reshapes the plan around the riskiest one."
 ---
 
-<Section id="time-budget-choreography" title="The 45-Minute Time Budget" eyebrow="01 · Pacing">
+<Section id="clock" title="The clock" eyebrow="01 · Order of play">
 
-In a 45-minute interview (often 38–40 minutes of design after introductions), **time allocation is strategy**. Almost every strong candidate reaches a solid high-level architecture; differentiation happens in the second half of the hour when you dissect real bottlenecks, failure modes, and scale limits.
-
-<TradeoffTable
-  headers={["Phase", "Target Window", "Primary Deliverable", "Exit Gate Before Moving On"]}
-  rows={[
-    ["1. Requirements & Math", "0:00 – 5:00", "3–4 functional flows, 3–4 non-functional constraints, and 2–3 architecture-shaping numbers.", "Interviewer confirms MVP scope and priority constraints."],
-    ["2. Entities & APIs", "5:00 – 12:00", "Core data entities (nouns) and typed REST/gRPC/WebSocket endpoints.", "Every functional flow maps cleanly to an endpoint and primary key."],
-    ["3. High-Level Design", "12:00 – 22:00", "Simple, working end-to-end write path and read path.", "Happy path works cleanly end-to-end without premature optimization."],
-    ["4. Deep Dives", "22:00 – 40:00", "2–3 deep dives evolving bottlenecks Bad → Good → Great.", "Key race conditions, hot keys, or fan-out limits are quantitatively resolved."],
-    ["5. Wrap-Up & Failures", "40:00 – 45:00", "Observability, backpressure, dead-letter handling, multi-region resilience.", "Summary of remaining tradeoffs and operational risks."]
-  ]}
-/>
-
-Guard minute 22 like a deadline. If you are still polishing API field names at minute 18, compress the rest of setup and get an end-to-end flow onto the canvas immediately.
-
-</Section>
-
-<Section id="requirements-and-math" title="Locking Functional Scope and Constraints Fast" eyebrow="02 · Scoping">
-
-Start by separating what the system **does** (functional) from how the system **behaves under stress** (non-functional). Keep functional scope ruthlessly focused on the core loop—typically three or four bullets—and explicitly state what you are cutting out of scope (admin dashboards, billing, spam moderation) unless the interviewer wants them.
-
-Then lock four non-functional axes that dictate architecture:
-- **Scale & Shape:** DAU, average vs. peak QPS, and read-to-write ratio (100:1 read-heavy vs. 1:1 chat vs. write-heavy telemetry).
-- **Consistency vs. Availability:** Can a timeline lag by 2 seconds (eventual consistency), or must double-spending and double-booking be impossible (strong consistency / serializability)?
-- **Latency SLA:** Interactive page loads (`p99 < 200 ms`), real-time push (`< 100 ms`), or async background jobs (seconds to minutes).
-- **Durability & Retention:** Can recent metrics be dropped on crash, or is every financial/order event legally durable?
-
-Only run back-of-the-envelope math that **forces a fork in your design**.
-
-<BackOfEnvelope
-  title="Example: Scoping a High-Traffic Image Platform (e.g., Instagram)"
+<Steps
   items={[
-    {
-      label: "Daily Uploads",
-      formula: "100M DAU * 0.2 uploads/day / 10^5 s",
-      result: "~200 writes/s avg (~600 peak)",
-      note: "Low metadata write QPS; single primary cluster handles metadata easily, so sharding writes is not bottleneck #1."
-    },
-    {
-      label: "Daily Media Storage",
-      formula: "20M photos/day * 1.5 MB * 365 * 5 yrs",
-      result: "~55 PB over 5 years",
-      note: "Forces object storage (S3) + presigned uploads; never store blobs in SQL or app servers."
-    },
-    {
-      label: "Feed Read Egress",
-      formula: "100M DAU * 20 feed views * 5 photos * 200 KB / 10^5 s",
-      result: "~20 GB/s (~160 Gbps)",
-      note: "Proves CDN edge caching is mandatory; origin cannot serve raw media bandwidth."
-    }
+    { title: "Requirements", text: "Three features, about three qualities with numbers, and what you leave out.", time: "0–5" },
+    { title: "Entities and API", text: "The nouns, then one endpoint per feature. Take the user from the auth token, never from the request body.", time: "5–12" },
+    { title: "High-level design", text: "Walk each endpoint through boxes until every feature works.", time: "12–22" },
+    { title: "Deep dives", text: "Pick the two or three requirements the simple design misses and fix them.", time: "22–40" },
+    { title: "Wrap up", text: "Say what is still weak and what you would watch in production.", time: "40–45" }
+  ]}
+/>
+
+Do sums only when the answer changes a decision. "1 million votes in a minute is about 17,000 writes a second, so I will buffer them" earns its time.
+
+</Section>
+
+<Section id="scope" title="Agree what you are building" eyebrow="02 · Requirements">
+
+The prompt: "design live polls". Ask before you draw.
+
+<SequencePlayer
+  title="Five minutes well spent"
+  actors={[{ id: "you", label: "You" }, { id: "int", label: "Interviewer" }]}
+  steps={[
+    { from: "you", to: "int", text: "Create, vote, see results?", note: "Propose the features instead of asking an open question." },
+    { from: "int", to: "you", text: "Yes. One vote per user", note: "A correctness rule that will shape the data model.", tone: "active" },
+    { from: "you", to: "int", text: "How big is the largest poll?", note: "Ask for the number that would change the design." },
+    { from: "int", to: "you", text: "1M votes in a minute", note: "Now you know the hard part: a write spike.", tone: "active" },
+    { from: "you", to: "int", text: "Results 2 s stale OK?", note: "Turn a vague quality into a target." },
+    { from: "int", to: "you", text: "Fine. Never double count", note: "Freshness can bend, counting cannot.", tone: "active" },
+    { from: "you", to: "int", text: "Skip comments and analytics", note: "Stating what is out of scope protects your time.", tone: "done" }
   ]}
 />
 
 </Section>
 
-<Section id="entities-and-apis" title="Core Entities and Clean API Contracts" eyebrow="03 · Contracts">
+<Section id="build" title="One design, built in order" eyebrow="03 · Worked example">
 
-Before drawing servers, spend five minutes naming your **Core Entities** (just the nouns and primary relationships: `User`, `Post`, `Follow`, `FeedItem`) and your **System API**. Listing entities first prevents inventing invisible tables halfway through the deep dive.
+Entities: `Poll`, `Option`, `Vote`. Endpoints: `POST /polls`, `POST /polls/{id}/votes`, `GET /polls/{id}/results`. Now watch the diagram grow only when a requirement demands it.
 
-When sketching APIs, aim for crispness and production realism:
-- **Derive identity from auth context:** Write `POST /v1/bookings` with an `Authorization` bearer token—never pass `userId` in the request body as an unverified trust field.
-- **Include idempotency on mutations:** For payments, bookings, or retries over flaky mobile networks, specify an `Idempotency-Key` header so duplicate client retries do not double-charge or double-create.
-- **Specify pagination style:** Default to **cursor-based pagination** (`?cursor=opaque_token&limit=20`) over offset (`OFFSET 10000`) for feeds and timelines so inserts do not shift pages or cause `O(N)` DB scans.
-- **Pick the right transport early:** REST/JSON for standard CRUD, gRPC/Protobuf for low-latency internal service meshes, WebSockets or SSE when the server must push updates without polling.
-
-<Callout tone="interview" title="Make the API Earn Its Keep">
-Do not waste four minutes writing out full JSON schemas for every field. Write the method, path, key request parameters, and response shape—then move straight to the diagram.
-</Callout>
-
-</Section>
-
-<Section id="hld-and-deep-dives" title="From Working HLD to Bad → Good → Great Deep Dives" eyebrow="04 · Depth">
-
-Treat your **High-Level Design (minutes 12–22)** as a clean, working baseline—not the finished fortress. Trace one write flow and one read flow end-to-end using numbered steps (`1 → 2 → 3`) so the interviewer can verify correctness immediately.
-
-Once the happy path stands, transition deliberately into **Deep Dives (minutes 22–40)**. The highest-signal way to structure every deep dive is the **Bad → Good → Great** progression:
-
-1. **Name the failure mode:** *"Right now, if 20,000 users click 'Reserve Seat' in the same second, our read-then-write SQL query allows double-booking."*
-2. **Bad (Naive Baseline):** State why naive application-level checks or simple caching break (race window between `SELECT` and `UPDATE`, or cache inconsistency).
-3. **Good (First Solid Fix):** Introduce a workable mechanism and expose its residual limitation (e.g., pessimistic `SELECT ... FOR UPDATE` works at moderate load, but holds DB row locks across slow payment steps and exhausts connection pools).
-4. **Great (Production Grade):** Present the high-scale solution and explain its operational boundary (e.g., short-TTL Redis/DB lease hold with fencing token or atomic conditional state update `WHERE status = 'AVAILABLE'`, paired with an async expiry sweeper and payment webhook idempotency).
-
-<FollowUps
-  title="Phrases That Unlock Senior & Staff Signal in Deep Dives"
-  items={[
-    {
-      question: "Where should I start my first deep dive?",
-      signal: "Nominates the riskiest bottleneck explicitly: 'The toughest constraint here is write contention on hot keys—let's tackle that first, then read fan-out.'",
-      redFlag: "Waits passively for the interviewer to pick a box, or dives into login/email verification first."
-    },
-    {
-      question: "How much detail is enough on a single deep dive?",
-      signal: "Reaches concrete state transitions, failure recovery (what if the worker crashes mid-step?), and bounding limits (queue depth, TTL, partition key).",
-      redFlag: "Stops at 'we add Redis' without specifying key structure, TTL, eviction, or invalidation."
-    }
+<ArchFlow
+  title="Live polls"
+  stages={["High level: it works", "Deep dive: the spike", "Deep dive: live results"]}
+  nodes={[
+    { id: "web", kind: "client", label: "Voter", at: [0, 1] },
+    { id: "api", kind: "service", label: "Poll service", at: [1.4, 1], copies: 3, why: "Stateless. Handles all three endpoints." },
+    { id: "q", kind: "queue", label: "Vote queue", at: [2.8, 0], since: 1, why: "Absorbs the burst and keeps votes until they are written." },
+    { id: "w", kind: "worker", label: "Vote writer", sub: "batches", at: [4.2, 0], since: 1, why: "One transaction per batch: insert new votes and add only those rows to the totals." },
+    { id: "db", kind: "db", label: "Database", sub: "unique (poll, user)", at: [4.2, 1], why: "The unique key enforces one vote per user, even when a message is delivered twice." },
+    { id: "cache", kind: "cache", label: "Totals cache", at: [2.8, 2], since: 2, why: "Holds the latest totals, so a million viewers do not query the database." },
+    { id: "push", kind: "service", label: "Results stream", sub: "SSE", at: [1.4, 2], since: 2, why: "Server-sent events push new totals about once a second. Voters send nothing back on this channel." }
+  ]}
+  edges={[
+    { from: "web", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "q", since: 1 },
+    { from: "q", to: "w", since: 1 },
+    { from: "w", to: "db", since: 1 },
+    { from: "w", to: "cache", since: 2 },
+    { from: "cache", to: "push", since: 2 },
+    { from: "push", to: "web", since: 2 }
+  ]}
+  flows={[
+    { id: "v1", label: "Vote, simple version", stage: 0, steps: [
+      { from: "web", to: "api", packet: "POST vote", say: "One endpoint, traced end to end." },
+      { from: "api", to: "db", packet: "insert", say: "A second vote from the same user is rejected." },
+      { from: "api", to: "web", packet: "200", say: "It works. Note the spike risk and move on." }
+    ] },
+    { id: "v2", label: "Vote during the spike", stage: 2, steps: [
+      { from: "web", to: "api", packet: "POST vote", say: "17,000 of these arrive every second." },
+      { from: "api", to: "q", packet: "vote", tone: "async", say: "Stored durably in the queue, then acknowledged." },
+      { from: "api", to: "web", packet: "202 accepted", say: "The trade-off: the vote is accepted but not yet counted." },
+      { from: "q", to: "w", packet: "batch", tone: "async", say: "The writer pulls as fast as the database can take." },
+      { from: "w", to: "db", packet: "insert batch", say: "Duplicates are skipped and totals updated together." },
+      { from: "w", to: "cache", packet: "totals", say: "Whole totals are written, so repeating this is harmless." },
+      { from: "cache", to: "push", packet: "new totals", tone: "async", say: "The stream service picks them up." },
+      { from: "push", to: "web", packet: "event", say: "Every viewer sees the bars move." }
+    ] },
+    { id: "crash", label: "Writer crashes mid-batch", stage: 1, steps: [
+      { from: "q", to: "w", packet: "batch", tone: "async", say: "The writer takes a batch." },
+      { from: "w", to: "db", packet: "commit", say: "The database commits it." },
+      { from: "w", to: "q", packet: "no ack", tone: "fail", down: ["w"], say: "The writer dies before telling the queue." },
+      { from: "q", to: "w", packet: "same batch", tone: "slow", say: "A restarted writer gets it again. The unique key skips every row, so nothing is counted twice." }
+    ] }
   ]}
 />
 
 </Section>
 
-<Section id="steering-and-recovery" title="Steering the Interviewer and Recovering Under Pressure" eyebrow="05 · Room Dynamics">
+<Section id="habits" title="Keep control of the room" eyebrow="04 · Habits">
 
-Great delivery feels like a collaborative architecture review, not a solo lecture. Use short **alignment checkpoints** every 5–8 minutes:
-- After requirements: *"Are these three core flows and the sub-200 ms read constraint the right target?"*
-- After HLD: *"This covers the baseline path. I see two big bottlenecks ahead: celebrity fan-out and cache stampedes. Which would you like to dig into first?"*
+- Announce each step, so the interviewer can redirect you early.
+- Pause after a decision. Leave room for questions.
+- If stuck, return to the requirements list and take the next unmet one.
 
-When the interviewer interrupts with a hint or a counter-example (*"What if the Kafka consumer lags by 10 minutes?"*), **never fight the constraint**. Acknowledge the failure immediately, adapt on the board, and trace the blast radius: *"Good catch—if consumer lag hits 10 minutes, stale search results break user expectations. We can add lag-based autoscaling on consumer partitions, isolate priority tenants onto a dedicated topic, and expose a read-your-writes fallback to the primary store for 60 seconds."*
-
-If you fall behind on time at minute 34, **triage openly**: state the two remaining concerns, resolve the critical one in depth, and summarize the second in three crisp bullets so you finish clean rather than trailing off mid-sentence.
+<FlipCards
+  cards={[
+    { front: "Ten minutes in, still on requirements. What do you do?", back: "State your assumptions, write them down, and move to entities. They can correct you as you go." },
+    { front: "The interviewer asks about something you planned to cover later.", back: "Answer it now, briefly or fully as they signal, then say where you are returning to." },
+    { front: "You do not know the technology they name.", back: "Say so, describe the property you need from it, and reason from that." }
+  ]}
+/>
 
 </Section>

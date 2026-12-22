@@ -1,0 +1,105 @@
+---
+id: "code/linked-list/palindrome-linked-list"
+subtitle: "Check that a list reads the same both ways by temporarily turning its second half around."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/linked-list/palindrome-linked-list"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Reading a one-way street backwards"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Fold the list in the middle"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The length is 5 and the middle node belongs to the reversed half. Why is that harmless?"
+      options:
+        - "The middle value is skipped by the loop condition"
+        - "It ends up compared with itself, which always matches"
+        - "Odd lengths can never be palindromes"
+        - "fast removes the middle node first"
+      correctIndex: 1
+      explanation: "Both walks finish on the middle node. A value equals itself, so no special case is needed."
+  - id: "traps"
+    title: "What interviewers probe"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What is the main cost of the constant-space solution?"
+      options:
+        - "It needs two full passes, so it is O(n²)"
+        - "It only works for even lengths"
+        - "It changes the list while running, which other readers of the list can see"
+        - "It copies the values into a second list"
+      correctIndex: 2
+      explanation: "Restoring afterwards fixes the final state, but during the call the list is cut short. That matters if it is shared."
+levelExpectations:
+  mid:
+    - "Gets the copy-to-array version working quickly, then reaches O(1) space with a middle finder and a reversal."
+  senior:
+    - "Handles odd and even lengths with one loop and can say why."
+    - "Restores the list and raises the shared-data concern without being asked."
+  staff:
+    - "Chooses between mutating and copying based on who else holds the list, and says so plainly."
+---
+
+<Section id="problem" title="Reading a one-way street backwards" eyebrow="01 · Understand">
+
+Given `head`, return `true` if the values read the same from the front and from the back. `4 → 1 → 4` does. `4 → 1 → 2` does not.
+
+With an array you would put a finger on each end. A singly linked list gives you no way to step back.
+
+<TradeoffTable
+  headers={["Approach", "Extra space", "List changes?"]}
+  rows={[
+    ["Copy values into an array", "O(n)", "No"],
+    ["Push the first half on a stack", "O(n)", "No"],
+    ["Reverse the second half", "O(1)", "Yes, then restored"]
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Fold the list in the middle" eyebrow="02 · Idea">
+
+You only need to read **half** of the list backwards. So:
+
+<Steps
+  items={[
+    { title: "Find the middle", text: "slow steps once while fast steps twice. When fast is done, slow starts the second half." },
+    { title: "Reverse from slow", text: "The old tail becomes the head of a second, shorter list." },
+    { title: "Compare inward", text: "Walk from both heads until the reversed half runs out." },
+    { title: "Reverse it back", text: "Put every arrow where you found it, whatever the answer was." }
+  ]}
+/>
+
+The reversed half is never longer than the other walk, so looping while `right` exists covers every mirrored pair.
+
+</Section>
+
+<Section id="traps" title="What interviewers probe" eyebrow="03 · Interview">
+
+<Callout tone="warn" title="Do not return from inside the compare loop">
+
+An early `return false` leaves the list broken for the caller. Record the answer, leave the loop, restore, then return.
+
+</Callout>
+
+<FollowUps
+  items={[
+    {
+      question: "The list is read by other threads while you check it. Now what?",
+      signal: "Do not mutate. Pay O(n) space for a copy, or lock the list for the whole call. Restoring at the end is not enough, because readers can see the half-reversed state.",
+      redFlag: "Says restoring the list makes it safe."
+    },
+    {
+      question: "Can recursion do it?",
+      signal: "Yes: recurse to the tail and compare on the way back with a pointer that advances from the head. It is O(n) stack space, and long lists can overflow the stack."
+    }
+  ]}
+/>
+
+</Section>

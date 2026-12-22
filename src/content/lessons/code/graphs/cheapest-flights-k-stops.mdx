@@ -1,0 +1,90 @@
+---
+id: "code/graphs/cheapest-flights-k-stops"
+subtitle: "The cheapest route may use too many flights, so count flights as carefully as money."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/graphs/cheapest-flights-k-stops"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its solution and later discussion were not compared"
+sections:
+  - id: "fare"
+    title: "Cheap, but not too many hops"
+    eyebrow: "01 · Understand"
+  - id: "rounds"
+    title: "One round, one more flight"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You drop the copy and update `cost` in place. What can go wrong?"
+      options:
+        - "Prices become negative"
+        - "One round can chain several flights and break the stop limit"
+        - "Some cities are never checked"
+        - "The loop does not terminate"
+      correctIndex: 1
+      explanation: "A price written early in the round can be extended again in the same round, adding two flights at once."
+  - id: "dijkstra"
+    title: "The Dijkstra trap"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "k = 2 stops. How many relaxation rounds are needed?"
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "n − 1"
+      correctIndex: 2
+      explanation: "k stops means k + 1 flights, and each round allows one more flight."
+levelExpectations:
+  mid:
+    - "Converts k stops into k + 1 flights and copies the cost table each round."
+  senior:
+    - "Shows why ordinary Dijkstra, which settles a city once, gives a wrong answer."
+    - "Offers Dijkstra over (city, flights used) as an alternative."
+  staff:
+    - "Compares the two by stop limit, density and whether a route must be reported."
+---
+
+<Section id="fare" title="Cheap, but not too many hops" eyebrow="01 · Understand">
+
+Cities are `0` to `n − 1` and each flight is `[from, to, price]`, one way. Find the cheapest fare from `src` to `dst` with **at most `k` stops**, or `-1`.
+
+A stop is a city in the middle, so `k` stops means up to `k + 1` flights. In the first example, `0→1→2→3` costs only 150 but has two stops. With one stop, the best is `0→2→3` at 250.
+
+</Section>
+
+<Section id="rounds" title="One round, one more flight" eyebrow="02 · Idea">
+
+Keep the cheapest price to each city using at most `r` flights. To get the table for `r + 1`, try adding every flight once to the **old** table.
+
+This is **Bellman-Ford** stopped early. After `k + 1` rounds every allowed route has been considered and no longer one has. Cost is `O(k × E)` time and `O(n)` space.
+
+Play the first example: city 2 costs 200 after one flight and 100 after two. Round two still builds the fare to city 3 from the **200**, because the 100 already spent its stop.
+
+</Section>
+
+<Section id="dijkstra" title="The Dijkstra trap" eyebrow="03 · Interview">
+
+Plain Dijkstra would settle city 2 at 100, ignore the 200 route, then find that from 100 it has no flights left. It answers 400 instead of 250.
+
+A city alone is not a full description of where you are. **City plus flights used** is.
+
+<BarCompare
+  title="Two ways to stand in city 2"
+  items={[
+    { label: "Via city 1", value: 100, note: "2 flights used, cannot continue with k = 1", tone: "bad" },
+    { label: "Direct", value: 200, note: "1 flight used, one more allowed", tone: "done" }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Can you still use a heap?", signal: "Yes: states are (cost, city, flights). Keep a dearer arrival if it used fewer flights than any cheaper one already popped.", redFlag: "Keeps one best cost per city and drops the rest." },
+    { question: "Return the route as well.", signal: "Store a parent per round, because the best predecessor differs with the flight count." }
+  ]}
+/>
+
+</Section>

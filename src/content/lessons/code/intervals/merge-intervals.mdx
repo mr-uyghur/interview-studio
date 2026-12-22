@@ -1,0 +1,97 @@
+---
+id: "code/intervals/merge-intervals"
+subtitle: "Flatten a pile of overlapping time ranges into the fewest separate blocks."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/intervals/merge-intervals"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Flatten the overlaps"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "One open block"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The next interval starts after the open block ends. Why is the block safe to close?"
+      options:
+        - "Blocks are limited to two intervals"
+        - "Its end can never be beaten"
+        - "Every remaining interval starts at least as late, so none can reach back into it"
+        - "Merging it later would be too slow"
+      correctIndex: 2
+      explanation: "Sorted starts only move right. Once one start is past the block's end, all the rest are too."
+  - id: "traps"
+    title: "Bugs and follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A solution writes `last[1] = end` when merging. Which input breaks it?"
+      options:
+        - "[1,10], [2,3]"
+        - "[1,3], [2,6]"
+        - "[1,2], [5,6]"
+        - "[4,4] alone"
+      correctIndex: 0
+      explanation: "The second interval is nested, so the block would shrink from 10 to 3. The max is required."
+levelExpectations:
+  mid:
+    - "Sorts by start, keeps one open block, and uses max for the new end."
+  senior:
+    - "Argues that closed blocks never reopen and handles nesting and touching."
+    - "Notes whether the input is mutated."
+  staff:
+    - "Covers input too large for memory with an external sort and a streaming merge."
+---
+
+<Section id="problem" title="Flatten the overlaps" eyebrow="01 · Understand">
+
+Given `[start, end]` intervals in any order, combine every set that overlaps or touches. Return the resulting blocks.
+
+```text
+[12,16] [2,9] [22,24] [4,6] [16,19] [8,11]
+→ [2,11] [12,19] [22,24]
+```
+
+Note the chain: `[2,9]` and `[8,11]` overlap, and `[12,16]` merely touches `[16,19]`.
+
+</Section>
+
+<Section id="idea" title="One open block" eyebrow="02 · Idea">
+
+Sort by start. Sweep left to right holding **one open block**.
+
+- Next interval starts **at or before** the block's end: it belongs. The end becomes the larger of the two.
+- It starts **after** the end: there is a gap. Close the block and open a new one.
+
+So you only ever compare with the last block, never with all of them. Sorting costs `O(n log n)` and the sweep `O(n)`.
+
+</Section>
+
+<Section id="traps" title="Bugs and follow-ups" eyebrow="03 · Interview">
+
+<FlipCards
+  cards={[
+    { front: "Why `max` and not just the new end?", back: "A later start does not mean a later end. A nested interval would shrink the block." },
+    { front: "Why sort by start, not end?", back: "By start, anything new can only attach to the last block. By end, a long interval can arrive late and swallow several blocks." },
+    { front: "Do `[1,4]` and `[4,5]` merge?", back: "Here yes, using `<=`. Ask first: half-open ranges are often kept separate." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Intervals arrive as a stream and you must answer at any time.",
+      signal: "Keep the blocks in an ordered map by start. Find the neighbour, absorb every block the new interval reaches, insert the result.",
+      redFlag: "Re-sorts and re-merges everything on each arrival."
+    },
+    {
+      question: "Can you beat O(n log n)?",
+      signal: "Only with a limit on the values. For small integers, record the furthest end at each start and scan the range in O(n + range)."
+    }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,180 @@
+---
+id: "system-design/problem-breakdowns/web-crawler"
+subtitle: "Fetch ten billion pages in a few days without losing your place or flattening anyone's server."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Page size, machine bandwidth and delays per site are our own assumptions."
+sections:
+  - id: "budget"
+    title: "The clock and the courtesy"
+    eyebrow: "01 · Size it"
+  - id: "loop"
+    title: "The crawl loop"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "When should a fetcher remove a URL from the queue for good?"
+      options:
+        - "As soon as it picks the URL up"
+        - "When the page is safely stored"
+        - "When the server sends the first byte"
+        - "After every link on the page has been crawled"
+      correctIndex: 1
+      explanation: "Acknowledge after the result is durable. A crash before that makes the queue hand the URL to someone else, so at worst a page is fetched twice."
+  - id: "polite"
+    title: "Do not be a nuisance"
+    eyebrow: "03 · Politeness"
+    checkpoint:
+      prompt: "You add 200 more fetchers, but almost all queued URLs belong to 50 sites. What happens to throughput?"
+      options:
+        - "It barely changes, because each site has a request limit"
+        - "It grows with the number of fetchers"
+        - "It falls to zero"
+        - "It doubles, then stops"
+      correctIndex: 0
+      explanation: "At one request per second per site, 50 sites allow about 50 pages a second no matter how many machines you own. Speed comes from crawling many sites at once."
+  - id: "seen"
+    title: "Have we been here?"
+    eyebrow: "04 · Duplicates and traps"
+levelExpectations:
+  mid:
+    - "A queue of URLs, workers that fetch and parse, and storage for the results."
+    - "Skips URLs already visited."
+    - "Knows that robots.txt exists and must be obeyed."
+  senior:
+    - "Splits fetching from parsing and retries safely."
+    - "Limits the request rate per site across many machines."
+    - "Works out bandwidth and finds the real bottleneck."
+  staff:
+    - "Designs the frontier so politeness and priority do not starve throughput."
+    - "Handles traps, duplicate content and hostile servers."
+    - "Plans for recrawling and for resuming a multi-day run."
+---
+
+<Section id="budget" title="The clock and the courtesy" eyebrow="01 · Size it">
+
+Start from a list of **seed** URLs. Download each page, keep its text, follow its links. Say the goal is text for training a language model: 10 billion pages within 5 days.
+
+<Estimator
+  title="What does the deadline demand?"
+  inputs={[
+    { id: "pages", label: "Pages", min: 100000000, max: 50000000000, value: 10000000000, log: true },
+    { id: "days", label: "Days", min: 1, max: 30, value: 5, step: 1 },
+    { id: "size", label: "Average page", min: 50000, max: 2000000, value: 500000, log: true, unit: "bytes" }
+  ]}
+  outputs={[
+    { id: "rate", label: "Pages per second", formula: "pages / (days * 86400)", unit: " /s" },
+    { id: "bw", label: "Download", formula: "rate * size", unit: "bytes/s" },
+    { label: "Machines at 400 MB/s each", formula: "ceil(bw / 400000000)", note: "Fetching mostly waits on the network, so each runs thousands of connections." },
+    { label: "Raw HTML stored", formula: "pages * size", unit: "bytes" }
+  ]}
+/>
+
+A few dozen machines can move the bytes. The harder limit is that you may only ask each website politely, so you need tens of thousands of sites in flight at once.
+
+</Section>
+
+<Section id="loop" title="The crawl loop" eyebrow="02 · Architecture">
+
+Split the work into stages joined by queues. Fetching fails often and is slow. Parsing is your own code and changes often. If they are separate, a parser bug means reparsing stored HTML instead of downloading it again.
+
+<ArchFlow
+  title="Web crawler"
+  stages={["A loop", "Polite", "No repeats"]}
+  nodes={[
+    { id: "front", kind: "queue", label: "URL frontier", sub: "queue per site", at: [0, 1], why: "Holds what to crawl next and releases a site's URL only when that site is due." },
+    { id: "fetch", kind: "worker", label: "Fetchers", at: [1.5, 1], copies: 3 },
+    { id: "web", kind: "external", label: "Websites", at: [3, 0] },
+    { id: "raw", kind: "blob", label: "Raw HTML", at: [3, 1], why: "Keeps every download so later stages can rerun." },
+    { id: "parseq", kind: "queue", label: "Parse queue", at: [4.5, 1] },
+    { id: "parse", kind: "worker", label: "Parsers", at: [4.5, 2.4], why: "Extract text and links." },
+    { id: "text", kind: "blob", label: "Clean text", at: [6, 2.4] },
+    { id: "dns", kind: "service", label: "DNS cache", at: [1.5, 0], since: 1, why: "Name lookups are slow, and resolvers limit how fast you can ask." },
+    { id: "rules", kind: "cache", label: "Site rules", sub: "robots, last fetch", at: [0, 2.4], since: 1, why: "Shared by all fetchers, so the limit holds across machines." },
+    { id: "meta", kind: "db", label: "URL records", sub: "status, hash", at: [2.6, 2.4], since: 2, why: "What we have seen, its state and a hash of its content." }
+  ]}
+  edges={[
+    { from: "front", to: "fetch" },
+    { from: "fetch", to: "web" },
+    { from: "fetch", to: "raw" },
+    { from: "raw", to: "parseq" },
+    { from: "parseq", to: "parse" },
+    { from: "parse", to: "text" },
+    { from: "parse", to: "front", label: "new links", until: 1 },
+    { from: "fetch", to: "dns", since: 1 },
+    { from: "fetch", to: "rules", since: 1 },
+    { from: "parse", to: "meta", since: 2 },
+    { from: "meta", to: "front", label: "unseen links", since: 2 }
+  ]}
+  flows={[
+    { id: "page", label: "One page", steps: [
+      { from: "front", to: "fetch", packet: "a.org/cats", say: "The frontier hands out a URL whose site is due." },
+      { from: "fetch", to: "rules", packet: "allowed?", say: "Check the site's robots rules and time of last request." },
+      { from: "fetch", to: "dns", packet: "a.org?", say: "Resolve the name, usually from cache." },
+      { from: "fetch", to: "web", packet: "GET /cats", say: "Download, with a size limit and a timeout." },
+      { from: "web", to: "fetch", packet: "200, HTML", say: "The page arrives." },
+      { from: "fetch", to: "raw", packet: "store", say: "Save it. Only now is the URL removed from the frontier." },
+      { from: "raw", to: "parseq", packet: "pointer", say: "Queue the file's location, not the page itself." },
+      { from: "parseq", to: "parse", say: "A parser picks it up." },
+      { from: "parse", to: "text", packet: "text", say: "The training text is written." },
+      { from: "parse", to: "meta", packet: "12 links", say: "Each link is normalised and checked against what we know." },
+      { from: "meta", to: "front", packet: "3 new", tone: "async", say: "Only unseen ones are queued." }
+    ] },
+    { id: "down", label: "A site is failing", steps: [
+      { from: "front", to: "fetch", packet: "b.net/x", say: "A URL is due." },
+      { from: "fetch", to: "web", packet: "GET /x", tone: "fail", down: ["web"], say: "The server times out." },
+      { from: "fetch", to: "front", packet: "retry in 1 min", tone: "slow", say: "Put it back with a delay that doubles each time. After 5 tries, park it on a dead-letter list." }
+    ] },
+    { id: "die", label: "A fetcher dies", steps: [
+      { from: "front", to: "fetch", packet: "c.io/y", say: "The URL is leased, not removed." },
+      { from: "fetch", to: "web", packet: "GET /y", tone: "fail", down: ["fetch"], say: "The machine crashes halfway." },
+      { from: "front", to: "fetch", packet: "c.io/y again", tone: "ok", say: "The lease expires and another fetcher gets it." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="polite" title="Do not be a nuisance" eyebrow="03 · Politeness">
+
+Each site may publish `robots.txt`, a file saying what crawlers should leave alone. Fetch it once per site and cache it for up to a day. If the file is missing, you may crawl. If the server errors, assume you may not.
+
+Then pace yourself, say one request per second per site unless it asks for slower. A clean way to enforce it:
+
+<Steps
+  items={[
+    { title: "One queue per site", text: "All URLs for a host wait in the same line." },
+    { title: "A ready list ordered by time", text: "Each site has a next-allowed time. Workers take whichever site is due soonest." },
+    { title: "One owner per site", text: "Assign hosts to frontier shards by hashing the host name, so one machine controls each pace." },
+    { title: "Back off when told", text: "On 429 or 503, or rising response times, wait longer before the next request." }
+  ]}
+/>
+
+</Section>
+
+<Section id="seen" title="Have we been here?" eyebrow="04 · Duplicates and traps">
+
+The same page hides behind many addresses. Normalise URLs first: lower-case the host, drop fragments and tracking parameters. Then check the content itself, because mirrors share text under different URLs.
+
+<DecisionPath
+  start="url"
+  nodes={{
+    url: { ask: "Is this normalised URL already recorded?", options: [{ label: "Yes", to: "skipUrl" }, { label: "No", to: "depth" }] },
+    depth: { ask: "Is it very deep, or one of endless pages on this site?", options: [{ label: "Yes", to: "trap" }, { label: "No", to: "hash" }] },
+    hash: { ask: "After download, is this content hash already stored?", options: [{ label: "Yes", to: "dup" }, { label: "No", to: "keep" }] },
+    skipUrl: { answer: "Skip it", why: "No download needed." },
+    trap: { answer: "Drop it", why: "Calendars and filter pages can generate links forever. Cap link depth and pages per site." },
+    dup: { answer: "Record the URL, discard the copy", why: "A hash catches exact copies. Near copies need a similarity fingerprint." },
+    keep: { answer: "Store it and follow its links", why: "New content." }
+  }}
+/>
+
+An index on the URL records handles this. A **Bloom filter** can sit in front to save lookups. Its rare false "seen it" means a page is skipped for good, so choose the error rate on purpose.
+
+<Concept3D scene="sketch" set={{ kind: "bloom", width: 32 }} title="Fill the filter and watch false positives appear" />
+
+</Section>

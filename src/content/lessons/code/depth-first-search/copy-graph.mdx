@@ -1,0 +1,98 @@
+---
+id: "code/depth-first-search/copy-graph"
+subtitle: "Clone a tangle of nodes that point at each other, using one map from each original to its twin."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/copy-graph"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "goal"
+    title: "A copy that shares nothing"
+    eyebrow: "01 · Understand"
+  - id: "map"
+    title: "Register first, wire second"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You add the twin to the map after the neighbour loop instead of before it. What happens on a two-node graph?"
+      options:
+        - "The two calls keep cloning each other until the stack overflows"
+        - "One edge is copied in one direction only"
+        - "The copy has one extra node and then stops"
+        - "Nothing changes, only the order of work"
+      correctIndex: 0
+      explanation: "Node 1 calls 2, 2 calls 1, and 1 is still missing from the map, so it starts over, forever."
+  - id: "extend"
+    title: "Follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why is the map keyed by the original node object and not only useful for marking visits?"
+      options:
+        - "Objects are faster to hash than numbers"
+        - "It keeps the neighbour lists sorted"
+        - "A later edge needs the exact twin to point at, not just the fact that it exists"
+        - "It frees the originals from memory"
+      correctIndex: 2
+      explanation: "A seen set says yes or no. Rewiring needs the answer to 'which new node stands for this old one?'."
+levelExpectations:
+  mid:
+    - "Explains deep against shallow copy and writes the map-based DFS."
+    - "Handles the empty graph."
+  senior:
+    - "Says why the twin is stored before recursing."
+    - "Keys by object identity and can say when values would be a safe key."
+  staff:
+    - "Relates this to serialising or migrating object graphs with cycles."
+---
+
+<Section id="goal" title="A copy that shares nothing" eyebrow="01 · Understand">
+
+You are given one node of a connected, undirected graph. Each node has a `val` and a list of `neighbors`. Return the matching node of a **deep copy**: all new objects, linked the same way.
+
+A shallow copy gets this wrong in a quiet way. The new node's list still points at old nodes, so editing the "copy" edits the original.
+
+The tests write a graph as neighbour lists: entry 0 lists the neighbours of node 1.
+
+</Section>
+
+<Section id="map" title="Register first, wire second" eyebrow="02 · Idea">
+
+A graph has no top and no bottom, so the search can come back to a node you are still building. Keep a map from **original to twin**, and order each call like this:
+
+<Steps
+  items={[
+    { title: "Already mapped?", text: "Return that twin. This one line stops the loops." },
+    { title: "Create an empty twin", text: "Value copied, neighbour list empty." },
+    { title: "Put it in the map", text: "Before any recursion, so deeper calls can find it even though it is unfinished." },
+    { title: "Fill its list", text: "For each neighbour, append whatever `clone(neighbor)` returns." }
+  ]}
+/>
+
+Watch the copy's arrows: each one appears as a call returns. Every link ends up as two arrows, one from each end.
+
+</Section>
+
+<Section id="extend" title="Follow-ups" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    {
+      question: "Could you key the map by `val` instead?",
+      signal: "Only if values are promised to be unique. Keying by the node itself is correct either way.",
+      redFlag: "Assumes uniqueness without asking."
+    },
+    {
+      question: "The graph is very deep. What do you change?",
+      signal: "Use an explicit stack or queue. Create the start twin, then for each popped original, create missing neighbour twins (and push them) and append."
+    },
+    {
+      question: "The graph is not connected.",
+      signal: "One start node cannot reach the other pieces. Ask for the full node list and call clone on each, sharing one map."
+    }
+  ]}
+/>
+
+</Section>

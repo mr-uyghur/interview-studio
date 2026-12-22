@@ -1,0 +1,101 @@
+---
+id: "code/intervals/can-attend-meetings"
+subtitle: "Sort the meetings by start time, and a double booking can only sit between two neighbours."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/intervals/can-attend-meetings"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "One calendar, one you"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Only neighbours matter"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "After sorting by start, every neighbouring pair is clean. Why can the 1st and 3rd meetings not clash?"
+      options:
+        - "The 1st ends by the time the 2nd starts, and the 3rd starts no earlier than that"
+        - "Sorting by start also sorts the end times"
+        - "Meetings are always shorter than the gaps"
+        - "The loop compares all pairs eventually"
+      correctIndex: 0
+      explanation: "end1 ≤ start2 ≤ start3, so the 3rd begins after the 1st is over. Cleanliness chains along the sorted list."
+  - id: "traps"
+    title: "Edges and the next question"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Meetings (9, 10) and (10, 11) are booked. What should the function return, given that touching is allowed?"
+      options:
+        - "False, because 10 appears in both"
+        - "True, because the clash test uses a strict less-than"
+        - "True only if the list was already sorted"
+        - "It depends on which one sorts first"
+      correctIndex: 1
+      explanation: "10 < 10 is false. Use `<=` only if the problem says a shared endpoint counts as a clash."
+levelExpectations:
+  mid:
+    - "Sorts by start and checks neighbours, with O(n log n) stated."
+    - "Asks whether back-to-back meetings conflict."
+  senior:
+    - "Explains why checking neighbours is enough."
+    - "Extends to counting the rooms needed without being walked through it."
+  staff:
+    - "Chooses a structure for bookings that arrive live and names the cost of inserting into each."
+---
+
+<Section id="problem" title="One calendar, one you" eyebrow="01 · Understand">
+
+You get meetings as `[start, end]` pairs, in no particular order. Return `true` if one person can attend all of them.
+
+```text
+[9,10] [11,13] [14,16] [15,17]  →  false   (the last two overlap)
+[9,11] [11,13] [13,14]          →  true    (touching is fine)
+```
+
+Two meetings overlap when **each starts before the other ends**. Testing that on every pair works and takes `O(n²)`.
+
+</Section>
+
+<Section id="idea" title="Only neighbours matter" eyebrow="02 · Idea">
+
+Sort by start time. Now ask one thing of each meeting: **does it start before the previous one ends?**
+
+A yes is a double booking, so stop. A no everywhere means the list is clean, because each meeting finishes before the next begins, and that order carries through the whole day.
+
+Press play on **One clash** and watch the dashed line: it marks where the previous meeting ends.
+
+<TradeoffTable
+  headers={["Approach", "Time", "Extra space"]}
+  rows={[
+    ["Test every pair", "O(n²)", "O(1)"],
+    ["Sort, test neighbours", "O(n log n)", "O(n) for a sorted copy"]
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Edges and the next question" eyebrow="03 · Interview">
+
+- **Strict or not.** `<` lets meetings touch. Confirm this before coding.
+- **Empty list** returns `true`, and the loop already does that.
+- **Sorting in place** changes the caller's data. Mention it, or copy.
+
+<FollowUps
+  items={[
+    {
+      question: "If not, how many rooms would you need?",
+      signal: "The most meetings running at one instant. Sort starts and ends separately and sweep, or keep a min-heap of end times. A room is reused when the earliest end is at or before the next start.",
+      redFlag: "Counts the number of clashing pairs."
+    },
+    {
+      question: "Meetings arrive one at a time. Can you reject clashes as they come?",
+      signal: "Keep accepted meetings sorted and binary search the two neighbours of the new one. A balanced tree makes insert O(log n); a plain array still shifts in O(n)."
+    }
+  ]}
+/>
+
+</Section>

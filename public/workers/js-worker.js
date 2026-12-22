@@ -156,7 +156,7 @@ function comparePrimitives(a, b) {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-function normalizeUnordered(val) {
+function normalizeUnordered(val, outerOnly = false) {
   if (!Array.isArray(val)) return val;
   if (val.length === 0) return [];
   const hasNestedArrays = val.some((item) => Array.isArray(item));
@@ -164,7 +164,7 @@ function normalizeUnordered(val) {
     return [...val].sort(comparePrimitives);
   }
   const normalizedChildren = val.map((item) =>
-    Array.isArray(item) ? normalizeUnordered(item) : item
+    Array.isArray(item) && !outerOnly ? normalizeUnordered(item) : item
   );
   return normalizedChildren.sort((a, b) => {
     const ka = displayValue(a);
@@ -382,8 +382,8 @@ self.onmessage = function onMessage(event) {
           : rawReturn;
       const durationMs = Math.round((performance.now() - t0) * 100) / 100;
 
-      const left = tc.unorderedArray ? normalizeUnordered(actual) : actual;
-      const right = tc.unorderedArray ? normalizeUnordered(tc.expected) : tc.expected;
+      const left = tc.unorderedArray ? normalizeUnordered(actual, tc.unorderedArray === 'outer') : actual;
+      const right = tc.unorderedArray ? normalizeUnordered(tc.expected, tc.unorderedArray === 'outer') : tc.expected;
       const passed = deepEqual(left, right);
       if (passed) passedCount++;
 

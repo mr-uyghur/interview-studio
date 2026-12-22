@@ -1,0 +1,194 @@
+---
+id: "system-design/problem-breakdowns/metrics-monitoring"
+subtitle: "Take in five million measurements a second, chart weeks of them quickly, and page someone within a minute of trouble."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so its design and deep dives were not compared."
+    - "Bytes per sample, rollup sizes and latency budgets are our own estimates."
+sections:
+  - id: "series"
+    title: "The unit is a series"
+    eyebrow: "01 · Data"
+    checkpoint:
+      prompt: "A metric has labels for endpoint (100 values), status (5) and host (1,000). A developer adds user id (1 million values). What happens?"
+      options:
+        - "Each point gets slightly larger, nothing else"
+        - "The number of possible series grows by up to a million times"
+        - "Writes per second grow by exactly a million"
+        - "Only dashboard colours suffer"
+      correctIndex: 1
+      explanation: "Every distinct combination of label values is its own series, with its own index entry and buffer. The index and memory blow up long before the raw bytes matter."
+  - id: "pipeline"
+    title: "From host to dashboard"
+    eyebrow: "02 · Architecture"
+  - id: "history"
+    title: "Weeks of data in seconds"
+    eyebrow: "03 · Rollups"
+    checkpoint:
+      prompt: "You keep one p99 latency value per host per minute. How do you get the p99 for the whole fleet?"
+      options:
+        - "Average the host p99 values"
+        - "Take the median of the host p99 values"
+        - "You cannot; store histogram buckets and add them up"
+        - "Take the newest host value"
+      correctIndex: 2
+      explanation: "Percentiles do not combine. Bucket counts do: add them across hosts and minutes, then read the percentile from the total."
+  - id: "alerts"
+    title: "Alerts inside a minute"
+    eyebrow: "04 · Alerting"
+levelExpectations:
+  mid:
+    - "Agent, ingest, time series store, query and alert path."
+    - "Batches writes and keeps raw data for a limited time."
+  senior:
+    - "Puts a durable buffer before storage and partitions it by series."
+    - "Explains rollups, and why cardinality is the real limit."
+  staff:
+    - "Keeps alerting alive when the main store or a region is unhealthy."
+    - "Enforces per-team series limits and says what gets dropped first under overload."
+---
+
+<Section id="series" title="The unit is a series" eyebrow="01 · Data">
+
+Services report numbers such as CPU, request counts and latency. People chart them and set alert rules. Say 200,000 hosts each send 250 values every 10 seconds: **5 million samples a second**.
+
+A **series** is a metric name plus one set of label values, like `http_requests{endpoint=/pay, status=500, host=h42}`. A sample is just a timestamp and a number appended to it. Writes are constant and appended in time order; reads ask for a few series over a time range.
+
+<Estimator
+  title="Storage, and the trap"
+  inputs={[
+    { id: "rate", label: "Samples per second", min: 100000, max: 50000000, value: 5000000, log: true },
+    { id: "size", label: "Bytes per stored sample", min: 1, max: 100, value: 1.5, step: 0.5 },
+    { id: "hosts", label: "Hosts reporting one metric", min: 100, max: 200000, value: 1000, log: true },
+    { id: "labels", label: "Values of one extra label", min: 1, max: 1000000, value: 1, log: true }
+  ]}
+  outputs={[
+    { label: "Stored per day", formula: "rate * 86400 * size", unit: "bytes", note: "Time series compression reaches a byte or two per sample." },
+    { label: "Series for that one metric", formula: "hosts * labels", note: "Drag the label slider. This is what takes monitoring systems down.", warnAbove: 10000000 }
+  ]}
+/>
+
+Compression works because neighbouring samples are alike: timestamps arrive at a steady interval and values change little, so you store the differences.
+
+Reject runaway labels at the door, with a series limit per team.
+
+</Section>
+
+<Section id="pipeline" title="From host to dashboard" eyebrow="02 · Architecture">
+
+An agent on each host batches samples and pushes them. The key choice is to put a durable log between ingest and storage, so a slow store delays data instead of losing it.
+
+<ArchFlow
+  title="Metrics platform"
+  stages={["It works", "Absorbs spikes", "Alerts"]}
+  nodes={[
+    { id: "agent", kind: "service", label: "Host agents", sub: "batch 10 s", at: [0, 1], copies: 3, why: "Buffers locally and retries, so a short network blip loses nothing." },
+    { id: "ingest", kind: "gateway", label: "Ingest API", sub: "limits series", at: [1.3, 1], why: "Authenticates, validates and enforces each team's series quota." },
+    { id: "log", kind: "stream", label: "Durable log", sub: "by series hash", at: [2.6, 1], since: 1, why: "Takes the spike. All samples of a series land on the same partition, in arrival order." },
+    { id: "writer", kind: "worker", label: "Writers", at: [3.9, 1], since: 1, copies: 3, why: "Builds compressed blocks in memory and writes them in bulk." },
+    { id: "tsdb", kind: "db", label: "Time series store", sub: "raw, recent", at: [5.2, 1], why: "Partitioned by series and time, replicated. Old time blocks are dropped whole." },
+    { id: "roll", kind: "worker", label: "Rollup job", at: [5.2, 0], since: 1, why: "Writes 1 minute and 1 hour summaries." },
+    { id: "query", kind: "service", label: "Query service", at: [3.9, 2.2], why: "Picks the coarsest resolution that still fills the chart, and caches results." },
+    { id: "dash", kind: "client", label: "Dashboards", at: [2.6, 2.2] },
+    { id: "eval", kind: "scheduler", label: "Alert evaluator", sub: "every 10 s", at: [5.2, 2.2], since: 2, why: "Runs each rule on a schedule and tracks its state. Rules are sharded across evaluators." },
+    { id: "notify", kind: "external", label: "Pager, chat, email", at: [5.2, 3.4], since: 2, why: "Grouped and deduplicated, with retries." }
+  ]}
+  edges={[
+    { from: "agent", to: "ingest" },
+    { from: "ingest", to: "tsdb", until: 0 },
+    { from: "ingest", to: "log", since: 1 },
+    { from: "log", to: "writer", since: 1 },
+    { from: "writer", to: "tsdb", since: 1 },
+    { from: "roll", to: "tsdb", since: 1 },
+    { from: "dash", to: "query" },
+    { from: "query", to: "tsdb" },
+    { from: "eval", to: "query", since: 2 },
+    { from: "eval", to: "notify", since: 2 }
+  ]}
+  flows={[
+    { id: "write", label: "A sample arrives", steps: [
+      { from: "agent", to: "ingest", packet: "2,500 samples", say: "One batch covers ten seconds from a host." },
+      { from: "ingest", to: "log", packet: "append", say: "Once the log has it, the agent gets its acknowledgement." },
+      { from: "log", to: "writer", packet: "batch", tone: "async", say: "Writers consume at their own pace." },
+      { from: "writer", to: "tsdb", packet: "compressed block", say: "Recent samples become queryable within a few seconds." }
+    ] },
+    { id: "chart", label: "A 30 day chart", steps: [
+      { from: "dash", to: "query", packet: "p99, 30 days", say: "The screen is about a thousand pixels wide." },
+      { from: "query", to: "tsdb", packet: "1 h rollups", say: "Hourly points are plenty, so raw data is never touched." },
+      { from: "query", to: "dash", packet: "720 points", say: "One point per hour for each line." }
+    ] },
+    { id: "alert", label: "An alert fires", steps: [
+      { from: "eval", to: "query", packet: "errors, last 5 m", say: "The evaluator asks for the rule's window." },
+      { from: "query", to: "tsdb", packet: "raw, recent", say: "Alerts read fresh raw samples, not rollups." },
+      { from: "eval", to: "notify", packet: "page on-call", tone: "async", say: "The threshold held for long enough, so the alert moves to firing." }
+    ] },
+    { id: "slow", label: "The store goes down", steps: [
+      { from: "agent", to: "ingest", packet: "batch", down: ["tsdb"], say: "Hosts keep sending. They do not know anything is wrong." },
+      { from: "ingest", to: "log", packet: "append", down: ["tsdb"], say: "The log accepts and retains the data." },
+      { from: "log", to: "writer", packet: "paused", tone: "fail", down: ["tsdb"], say: "Writers cannot flush, so they stop advancing. Charts and alerts go stale: page on that too." },
+      { from: "writer", to: "tsdb", packet: "replay", tone: "slow", say: "After recovery the writers catch up from where they stopped. No gap remains." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="history" title="Weeks of data in seconds" eyebrow="03 · Rollups">
+
+A 30 day chart over raw samples reads far more points than it can draw. Summarise ahead of time: for each series keep min, max, sum and count per minute and per hour. For latency, keep counts per histogram bucket, because percentiles cannot be averaged.
+
+<BarCompare
+  title="Points read: 30 days, 500 hosts, one line each"
+  log={true}
+  items={[
+    { label: "Raw, every 10 s", value: 129600000, tone: "bad" },
+    { label: "1 minute rollup", value: 21600000, tone: "compare" },
+    { label: "1 hour rollup", value: 360000, tone: "done", note: "Ample for a screen" }
+  ]}
+/>
+
+Keep raw data for days, minute rollups for weeks and hour rollups for a year. A **late sample** may belong to a window already summarised, so recompute recent windows for a while and overwrite them.
+
+</Section>
+
+<Section id="alerts" title="Alerts inside a minute" eyebrow="04 · Alerting">
+
+The minute is spent in small pieces: up to 10 s waiting in the agent's batch, a few seconds through the log and writers, up to 10 s until the next evaluation, then delivery. A rule that says "for 5 minutes" adds that wait on purpose.
+
+<StateFlow
+  title="One alert rule"
+  start="ok"
+  states={[
+    { id: "ok", label: "OK", at: [0, 1], tone: "done", note: "Condition is false." },
+    { id: "pending", label: "Pending", at: [2, 1], tone: "compare", note: "True, but not yet for the required duration. Stops noise from brief spikes." },
+    { id: "firing", label: "Firing", at: [4, 1], tone: "bad", note: "Notify once, then remind at a slow pace rather than every evaluation." },
+    { id: "nodata", label: "No data", at: [2, 3], tone: "alt", note: "Silence is not health. A dead host sends no high error rate, so decide what missing data means." }
+  ]}
+  moves={[
+    { from: "ok", to: "pending", label: "threshold crossed" },
+    { from: "pending", to: "ok", label: "recovered quickly" },
+    { from: "pending", to: "firing", label: "held 5 minutes" },
+    { from: "firing", to: "ok", label: "recovered" },
+    { from: "ok", to: "nodata", label: "samples stop" },
+    { from: "nodata", to: "ok", label: "samples return" }
+  ]}
+/>
+
+<Approaches
+  title="What does the evaluator read?"
+  items={[
+    { name: "Query the store on a schedule", verdict: "works", how: "Every few seconds, run the rule as an ordinary query.", good: ["One query language, simple to reason about"], bad: ["Heavy rules compete with dashboards", "Alerting stops when the store does"], pick: "The default. It meets a one minute target." },
+    { name: "Evaluate on the stream", verdict: "scales", how: "Consume the log and keep each rule's window in memory, checking as samples arrive.", good: ["Seconds of delay", "Survives a store outage"], bad: ["State must be rebuilt after a restart", "Late data is your problem"], pick: "A small set of critical rules." }
+  ]}
+/>
+
+<Callout tone="warn" title="Who watches the watcher?">
+Run a tiny separate check that expects a heartbeat alert from the platform and pages through another route when it stops.
+</Callout>
+
+</Section>

@@ -1,5 +1,6 @@
 'use client';
 
+import { Inline } from '@/visuals/Inline';
 import {
   useCallback,
   useEffect,
@@ -93,7 +94,7 @@ export function LessonCheckpointBlock({
       </div>
 
       <p className="mb-3 font-sans text-sm font-medium leading-relaxed text-ink">
-        {checkpoint.prompt}
+        <Inline>{checkpoint.prompt}</Inline>
       </p>
 
       <div className="space-y-2">
@@ -120,7 +121,7 @@ export function LessonCheckpointBlock({
               <span className="mt-0.5 font-mono text-xs font-medium text-ink-muted">
                 {String.fromCharCode(65 + idx)}.
               </span>
-              <span className="flex-1">{option}</span>
+              <span className="flex-1"><Inline>{option}</Inline></span>
             </button>
           );
         })}
@@ -129,7 +130,7 @@ export function LessonCheckpointBlock({
       {isAnswered && (
         <p className="mt-3 rounded-lg bg-subtle px-3.5 py-2.5 text-xs leading-relaxed text-ink-secondary">
           <span className="font-semibold text-ink">Why: </span>
-          {checkpoint.explanation}
+          <Inline>{checkpoint.explanation}</Inline>
         </p>
       )}
     </div>
@@ -212,7 +213,7 @@ export function LevelCalibrationPanel({
               className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-lens"
               aria-hidden
             />
-            <span>{point}</span>
+            <span><Inline>{point}</Inline></span>
           </li>
         ))}
       </ul>

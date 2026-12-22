@@ -1,0 +1,124 @@
+---
+id: "code/dynamic-programming/solving-a-question-with-dp"
+subtitle: "Five questions that turn an unfamiliar problem into a table you can fill, worked on a packing puzzle."
+readingMinutes: 6
+layout: "coding"
+tier: 1
+codingSpecId: "code/dynamic-programming/solving-a-question-with-dp"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "bag"
+    title: "The bag"
+    eyebrow: "01 · Problem"
+  - id: "recipe"
+    title: "Five questions"
+    eyebrow: "02 · Method"
+    checkpoint:
+      prompt: "Why is 'best value with w kg of room' not enough as a state here?"
+      options:
+        - "The values might be equal"
+        - "Capacity is not an integer"
+        - "It cannot tell which items are still available"
+        - "It needs the order the items were packed in"
+      correctIndex: 2
+      explanation: "Each item can be taken once, so the state must say which items are still open to choose. A count of items considered does that."
+  - id: "shrink"
+    title: "Shrink it, then avoid the traps"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "With a single row, why loop capacity from high to low?"
+      options:
+        - "So best[w - weight] still holds the value from before this item"
+        - "So the loop can exit early"
+        - "Because large capacities are more likely answers"
+        - "To keep the items sorted by weight"
+      correctIndex: 0
+      explanation: "Going upward, a smaller cell would already include the current item, so it could be taken twice."
+levelExpectations:
+  mid:
+    - "Reaches the take-or-skip recurrence and codes the table correctly."
+    - "States O(n × capacity) time."
+  senior:
+    - "Explains the state in one sentence before coding."
+    - "Compresses to one row and gets the loop direction right."
+  staff:
+    - "Points out that the cost grows with the capacity number, not its digit count, and proposes another state when capacity is huge."
+---
+
+<Section id="bag" title="The bag" eyebrow="01 · Problem">
+
+You are packing for a hike. The bag holds 4 kg. Each item can go in **once**.
+
+<TradeoffTable
+  headers={["Item", "Weight", "Value", "Value per kg"]}
+  rows={[
+    ["Camera", "3 kg", "5", "1.67"],
+    ["Stove", "2 kg", "3", "1.5"],
+    ["Filter", "2 kg", "3", "1.5"]
+  ]}
+/>
+
+Return the highest total value that fits.
+
+<TryFirst question="Pack by best value per kg. What do you get, and what is the real best?">
+
+The camera goes first and leaves 1 kg, so you finish with **5**. Stove plus filter gives **6**. A locally attractive pick can waste room, so you need to compare both choices.
+
+</TryFirst>
+
+</Section>
+
+<Section id="recipe" title="Five questions" eyebrow="02 · Method">
+
+Ask these in order, out loud. Code comes last.
+
+<Steps
+  items={[
+    { title: "What describes a smaller problem?", text: "State: best(i, w) = best value using only the first i items with w kg of room. If two situations share a state, they must have the same answer." },
+    { title: "What is the last decision?", text: "Item i is either out or in. Out: best(i−1, w). In, if it fits: value + best(i−1, w − weight). Take the larger." },
+    { title: "Where does it stop?", text: "No items or no room is worth 0." },
+    { title: "What must be ready first?", text: "Every formula reads row i−1, so fill row by row." },
+    { title: "Which cell is the answer?", text: "best(n, capacity). Then count cells for time and space: (n+1) × (capacity+1), each O(1)." }
+  ]}
+/>
+
+Watch the table: each cell has one arrow from above (skip) and, when the item fits, a second from further left (take).
+
+</Section>
+
+<Section id="shrink" title="Shrink it, then avoid the traps" eyebrow="03 · Interview">
+
+Each row only reads the one above it, so a single array is enough, if you walk capacity **downward**:
+
+<CodeTabs
+  title="One row"
+  python={`best = [0] * (capacity + 1)
+for weight, value in zip(weights, values):
+    for w in range(capacity, weight - 1, -1):
+        best[w] = max(best[w], best[w - weight] + value)
+return best[capacity]`}
+  typescript={`const best = new Array<number>(capacity + 1).fill(0);
+weights.forEach((weight, i) => {
+  for (let w = capacity; w >= weight; w--) {
+    best[w] = Math.max(best[w], best[w - weight] + values[i]);
+  }
+});
+return best[capacity];`}
+/>
+
+<Callout tone="warn" title="Loop direction changes the problem">
+
+Walking `w` upward lets one item be picked again and again. That is correct when supplies are unlimited, and a bug here.
+
+</Callout>
+
+<FollowUps
+  items={[
+    { question: "Which items did you pick?", signal: "Keep the full table and walk back from the last cell: if the value differs from the row above, the item was taken." },
+    { question: "Is this polynomial time?", signal: "No. It is pseudo-polynomial: it grows with the capacity's numeric value. A capacity of a billion makes the table too big.", redFlag: "Says O(n²)." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,171 @@
+---
+id: "system-design/in-the-wild/spotify-data-lake-point-queries"
+subtitle: "Finding one user's rows in a huge pile of files, without copying the pile into a database."
+readingMinutes: 7
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Spotify's July 2026 post; we did not read the original."
+    - "File counts, sizes and latencies are our own examples. We have no measured RAP results."
+    - "Handling of new and rewritten files is our own reasoning."
+sections:
+  - id: "scan"
+    title: "Built for scans"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "Why is one user's history slow to fetch from column files in object storage?"
+      options:
+        - "Object storage cannot read part of a file"
+        - "A few rows are spread over many files, each needing several reads in turn"
+        - "Columns cannot be filtered"
+        - "Compression forces the whole dataset to be read"
+      correctIndex: 1
+      explanation: "The bytes wanted are tiny. The cost is finding them: many candidate files and a chain of dependent requests."
+  - id: "index"
+    title: "An index beside the data"
+    eyebrow: "02 · The change"
+    checkpoint:
+      prompt: "How does an exact external index differ from a Bloom filter?"
+      options:
+        - "It says which rows hold the key, not just where the key cannot be"
+        - "It is smaller"
+        - "It can have false positives but no false negatives"
+        - "It replaces the data files"
+      correctIndex: 0
+      explanation: "A filter only rules places out. The index points at the file and row numbers."
+  - id: "smaller"
+    title: "Making the read small"
+    eyebrow: "03 · Layout"
+  - id: "choose"
+    title: "When to use this"
+    eyebrow: "04 · Say it"
+    checkpoint:
+      prompt: "You add an index by `seller_id` over files sorted by `buyer_id`. What should you expect?"
+      options:
+        - "Lookups as cheap as by buyer"
+        - "The files must be rewritten first"
+        - "It works, but touches many more places per lookup"
+        - "Writes to the lake become synchronous"
+      correctIndex: 2
+      explanation: "An index can locate rows, but cannot move them together. Only one physical order gets the benefit."
+levelExpectations:
+  mid:
+    - "Explains why analytics storage and a key-value store serve different queries."
+    - "Uses partitioning to prune files."
+  senior:
+    - "Stacks partitioning, bucketing, Bloom filters and an exact index, saying what each removes."
+    - "Weighs an index over the lake against copying into a database."
+  staff:
+    - "Handles index freshness, rewritten files and very popular keys."
+    - "Decides by access pattern and cost which data earns a second copy."
+---
+
+<Section id="scan" title="Built for scans" eyebrow="01 · The problem">
+
+A **data lake** is files in cheap object storage, often **Parquet**, which stores each column's values together. That is great for "average listening time by country" and poor for "what did this one person play?".
+
+The usual fix copies the hot slice into a key-value store, which you pay for twice. Spotify Engineering's July 2026 post describes another option: **Random Access Parquet (RAP)**.
+
+First, rule out files. Bucketing puts each user's rows into one bucket per day. A Bloom filter per file can then say "definitely not in here".
+
+<Estimator
+  title="How many files might hold this user?"
+  inputs={[
+    { id: "perDay", label: "Files written per day", min: 100, max: 20000, value: 2000, log: true },
+    { id: "days", label: "Days asked for", min: 1, max: 365, value: 60, step: 1 },
+    { id: "buckets", label: "Buckets by user ID", min: 1, max: 5000, value: 500, log: true },
+    { id: "active", label: "Days the user was active", min: 1, max: 100, value: 20, unit: "%" }
+  ]}
+  outputs={[
+    { id: "all", label: "No pruning", formula: "perDay * days", unit: "files" },
+    { id: "bucketed", label: "After bucketing", formula: "max(perDay / buckets, 1) * days", unit: "files" },
+    { label: "After Bloom filters", formula: "bucketed * active / 100", unit: "files", note: "Ignores false positives, which add a few." }
+  ]}
+/>
+
+Still, each survivor means reading its footer, then searching the key column, then fetching the matching pages. Each step waits for the one before.
+
+</Section>
+
+<Section id="index" title="An index beside the data" eyebrow="02 · The change">
+
+RAP's builder reads existing files and writes a separate map: **key → file and row numbers**. The data files are not touched. Each pipeline run appends a new piece of index instead of rebuilding it.
+
+<ArchFlow
+  title="Point lookups over a lake"
+  stages={["Scan only", "With an index"]}
+  nodes={[
+    { id: "pipe", kind: "worker", label: "Data pipeline", at: [0, 0] },
+    { id: "lake", kind: "blob", label: "Parquet files", sub: "object storage", at: [2, 0], why: "The single copy of the data, shared with analytics." },
+    { id: "build", kind: "worker", label: "Index builder", at: [4, 0], since: 1, why: "Reads footers and key columns, then records where each key lives." },
+    { id: "idx", kind: "db", label: "Key index", sub: "key → file, rows", at: [4, 1.6], since: 1, why: "Far smaller than the data. Large ones are split into buckets by key hash." },
+    { id: "app", kind: "client", label: "App", at: [0, 2.2] },
+    { id: "api", kind: "service", label: "Lookup service", at: [2, 1.6], why: "Plans the read and fetches byte ranges." }
+  ]}
+  edges={[
+    { from: "pipe", to: "lake" },
+    { from: "lake", to: "build", since: 1 },
+    { from: "build", to: "idx", since: 1 },
+    { from: "app", to: "api" },
+    { from: "api", to: "lake" },
+    { from: "api", to: "idx", since: 1 }
+  ]}
+  flows={[
+    { id: "slow", label: "Without an index", stage: 0, steps: [
+      { from: "app", to: "api", packet: "user 42", say: "One person's history, please." },
+      { from: "api", to: "lake", packet: "footers", tone: "slow", say: "Open every candidate file to learn its structure." },
+      { from: "api", to: "lake", packet: "key column", tone: "slow", say: "Only now can it search for the user." },
+      { from: "api", to: "lake", packet: "pages", tone: "slow", say: "And only now fetch the rows." }
+    ] },
+    { id: "fast", label: "With the index", steps: [
+      { from: "app", to: "api", packet: "user 42", say: "The same request." },
+      { from: "api", to: "idx", packet: "42?", say: "One lookup returns the files and row numbers." },
+      { from: "api", to: "lake", packet: "ranged reads", say: "Cached file metadata turns rows into byte ranges, fetched all at once." },
+      { from: "api", to: "app", packet: "history", say: "No scan and no query engine to schedule." }
+    ] },
+    { id: "lag", label: "Index is behind", steps: [
+      { from: "pipe", to: "lake", packet: "new file", down: ["build"], say: "Fresh data lands, but the builder is down." },
+      { from: "api", to: "idx", packet: "42?", down: ["build"], say: "The index knows nothing about the new file." },
+      { from: "api", to: "lake", packet: "scan newest", tone: "slow", down: ["build"], say: "Our suggestion: scan files newer than the index, or state how stale answers may be." }
+    ] }
+  ]}
+/>
+
+A file that gets compacted or deleted leaves stale pointers, so publish the new index entries before removing the old file.
+
+</Section>
+
+<Section id="smaller" title="Making the read small" eyebrow="03 · Layout">
+
+The index finds a row, but the reader still fetches and decompresses the whole **page** around it. In old files one page mixes many users. Changing how new files are written fixes that.
+
+<StepPlayer
+  title="The same rows, written differently"
+  frames={[
+    { title: "Arrival order", note: "User 42's rows sit in all three pages, so all three are fetched.", panels: [{ kind: "grid", label: "one row of cells per page (user IDs)", cells: [[7, 42, 9, 3], [42, 8, 7, 1], [5, 9, 42, 3]], tones: { "0,1": "active", "1,0": "active", "2,2": "active" } }] },
+    { title: "Sorted by user", note: "42's rows are now neighbours, but still share pages with others.", panels: [{ kind: "grid", label: "one row of cells per page (user IDs)", cells: [[1, 3, 3, 5], [7, 7, 8, 9], [9, 42, 42, 42]], tones: { "2,1": "active", "2,2": "active", "2,3": "active" } }] },
+    { title: "New page at each new user", note: "A page holds only one key, so every byte fetched is wanted. It costs a small header per boundary.", panels: [{ kind: "grid", label: "one row of cells per page (user IDs)", cells: [[8], [9, 9], [42, 42, 42]], tones: { "2,0": "done", "2,1": "done", "2,2": "done" } }] }
+  ]}
+/>
+
+The files remain ordinary Parquet. The builder can also copy small values or per-key totals into the index, so some questions need **no file read at all**.
+
+</Section>
+
+<Section id="choose" title="When to use this" eyebrow="04 · Say it">
+
+The transferable idea: when you only lack a way to **find** data, add an index, not a second copy.
+
+<Approaches
+  title="Serving one key from a lake"
+  items={[
+    { name: "Ask a query engine", verdict: "breaks", how: "Send each lookup to the analytics engine.", bad: ["Planning a distributed job dwarfs the work", "Too slow and costly for page loads"] },
+    { name: "Copy into a key-value store", verdict: "works", how: "A pipeline loads the needed data into a serving database.", good: ["Millisecond reads, mature tooling"], bad: ["Pays for storage twice", "Teams ration what they copy"], pick: "Traffic is heavy and latency is tight." },
+    { name: "Index the files in place", verdict: "scales", how: "Keep one copy and point into it, as RAP does.", good: ["Long history stays reachable", "New indexes need no rewrite"], bad: ["You own the index and its freshness", "Object storage sets the latency floor"], pick: "Lots of data, modest traffic, tens of milliseconds is fine." }
+  ]}
+/>
+
+</Section>

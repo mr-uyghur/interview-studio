@@ -1,0 +1,101 @@
+---
+id: "code/breadth-first-search/zigzag-level-order"
+subtitle: "Return tree levels in alternating directions without ever changing the order in which you search."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/zigzag-level-order"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Rows that alternate"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Flip the slot, not the search"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "What goes wrong if you push right before left on the odd levels and keep popping from the front?"
+      options:
+        - "Nothing; it is the standard solution"
+        - "It only fails on perfect trees"
+        - "The reversed child order also shapes the levels below, so later rows come out scrambled"
+        - "The queue grows without bound"
+      correctIndex: 2
+      explanation: "Push order is inherited: the grandchildren follow their parents' order in the queue. Keep the queue left to right and change only where you write."
+  - id: "traps"
+    title: "Cost of reversing"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A level has `k` nodes. You build it by inserting each value at the front of an array. What does that level cost?"
+      options:
+        - "O(k)"
+        - "O(k²)"
+        - "O(log k)"
+        - "O(1)"
+      correctIndex: 1
+      explanation: "Each front insert shifts everything already there: 0 + 1 + … + (k − 1) moves."
+levelExpectations:
+  mid:
+    - "Keeps the search unchanged and alternates how each row is built."
+  senior:
+    - "Avoids front insertion into an array and explains why."
+    - "Flips direction once per level, not once per node."
+  staff:
+    - "Separates traversal order from output format and keeps them in different lines of code."
+---
+
+<Section id="problem" title="Rows that alternate" eyebrow="01 · Understand">
+
+Return the tree's levels, reading the first left to right, the second right to left, and so on.
+
+<TradeoffTable
+  headers={["Depth", "Nodes in the tree", "Returned"]}
+  rows={[
+    ["0", "1", "[1]"],
+    ["1", "2  3", "[3, 2]"],
+    ["2", "4  5  6  7", "[4, 5, 6, 7]"]
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Flip the slot, not the search" eyebrow="02 · Idea">
+
+Only the **output** zigzags. The search can stay exactly as it was: left child first, pop from the front.
+
+You know the level's size before filling it, so make a row of that length. Pop number `i` goes to:
+
+- slot `i` when reading left to right
+- slot `size - 1 - i` when reading right to left
+
+<BarCompare
+  title="Writes needed to build one reversed row of 1,000 values"
+  items={[
+    { label: "Write to the mirrored slot", value: 1000, tone: "done" },
+    { label: "Append, then reverse", value: 2000, note: "1,000 appends, then 500 swaps of 2 writes" },
+    { label: "Insert at the front each time", value: 500500, tone: "bad" }
+  ]}
+  log={true}
+/>
+
+Change direction after the inner loop, once per level.
+
+</Section>
+
+<Section id="traps" title="Cost of reversing" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    { question: "Is appending then reversing acceptable?", signal: "Yes. It is still O(n) overall and arguably the clearest version.", redFlag: "Calls it O(n²)." },
+    { question: "What about a double-ended queue per row?", signal: "Append to the back or the front depending on direction. Both ends are O(1), then convert to a list." },
+    { question: "Can two stacks replace the queue?", signal: "Yes. Pop one stack and push children onto the other, swapping the push order each level. It is correct but easier to get wrong." }
+  ]}
+/>
+
+<Callout tone="warn" title="Easy bug">
+Toggling the direction inside the inner loop alternates per node. A one-node test will not catch it.
+</Callout>
+
+</Section>

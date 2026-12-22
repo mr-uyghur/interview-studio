@@ -1,0 +1,102 @@
+---
+id: "code/depth-first-search/surrounded-regions"
+subtitle: "Instead of proving a region is trapped, find the ones that can escape and capture the rest."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/surrounded-regions"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "trapped"
+    title: "Who is trapped?"
+    eyebrow: "01 · Understand"
+  - id: "flip"
+    title: "Start from the exits"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why do the searches start only on border cells?"
+      options:
+        - "Border cells have fewer neighbours, so it is faster"
+        - "A region escapes exactly when one of its cells lies on the border"
+        - "Inner cells can never be O"
+        - "The recursion is shallower from the edge"
+      correctIndex: 1
+      explanation: "A search from the border reaches every escaping region and no trapped one."
+  - id: "marks"
+    title: "Three states in one board"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why mark safe cells with a third letter instead of leaving them as O?"
+      options:
+        - "So the final pass can tell safe cells from trapped ones"
+        - "Because O cannot be written twice"
+        - "To make the search visit diagonals"
+        - "To count the regions"
+      correctIndex: 0
+      explanation: "The letter is both the visited mark and the verdict. Without it you would need a second grid."
+levelExpectations:
+  mid:
+    - "Finds the border idea, with a hint if needed, and codes the marking pass."
+    - "Modifies the board in place and handles one-row boards."
+  senior:
+    - "Reaches the reversed view unprompted and explains why it is complete."
+    - "Mentions recursion depth and the alternative."
+  staff:
+    - "Recognises the same reversal in other problems, such as reachability to any of many targets."
+---
+
+<Section id="trapped" title="Who is trapped?" eyebrow="01 · Understand">
+
+The board holds `"X"` and `"O"`. A region is a group of `O` cells joined side to side. If no cell of a region lies on the outer edge, it is **surrounded**: turn all of it into `X`. Change the board in place.
+
+One `O` on the edge saves its whole region, however far the region winds inward.
+
+</Section>
+
+<Section id="flip" title="Start from the exits" eyebrow="02 · Idea">
+
+The direct way searches a region, remembers whether it touched the edge, and then goes back to flip it or not. That works, but it needs a list of cells and a flag per region.
+
+Turn it round. Start a DFS at every `O` on the border and mark all it reaches as `S`, for safe. When those searches finish, the board sorts itself:
+
+<TradeoffTable
+  headers={["Cell after marking", "Meaning", "Becomes"]}
+  rows={[
+    ["`S`", "can reach the border", "`O`"],
+    ["`O`", "never reached, so trapped", "`X`"],
+    ["`X`", "wall", "`X`"]
+  ]}
+/>
+
+</Section>
+
+<Section id="marks" title="Three states in one board" eyebrow="03 · Interview">
+
+<Callout tone="warn" title="Order matters">
+
+Finish **all** border searches before rewriting anything. Flipping an `O` early can destroy a cell that a later search would have saved.
+
+</Callout>
+
+<FollowUps
+  items={[
+    {
+      question: "The board has one row. Does your border loop still work?",
+      signal: "Yes: top and bottom are the same row, and marking a cell twice returns at once because it is already S.",
+      redFlag: "Adds special cases instead of relying on the guard."
+    },
+    {
+      question: "Diagonal neighbours now count as connected.",
+      signal: "Add four more calls. The border argument does not change."
+    },
+    {
+      question: "Could union-find do this?",
+      signal: "Yes: join every border O to one virtual node, then keep the O cells connected to it. More code for a fixed board."
+    }
+  ]}
+/>
+
+</Section>

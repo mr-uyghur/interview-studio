@@ -1,0 +1,87 @@
+---
+id: "code/graphs/path-minimum-effort"
+subtitle: "Cross a height map so that the single steepest step along the way is as small as possible."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/graphs/path-minimum-effort"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its solution and later discussion were not compared"
+sections:
+  - id: "robot"
+    title: "The steepest step is the price"
+    eyebrow: "01 · Understand"
+  - id: "minimax"
+    title: "Dijkstra with max instead of plus"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You reach a cell with worst step 4 and move to a neighbour that differs by 1. What is the new cost?"
+      options:
+        - "5"
+        - "1"
+        - "4"
+        - "3"
+      correctIndex: 2
+      explanation: "The cost is the largest step on the whole route, so it is max(4, 1). It never shrinks as the route grows."
+  - id: "other"
+    title: "Other ways in"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why can you binary search on the answer?"
+      options:
+        - "The heights are sorted"
+        - "If a limit allows a crossing, every larger limit does too"
+        - "The grid is always square"
+        - "BFS returns the shortest route"
+      correctIndex: 1
+      explanation: "Raising the limit only adds edges, so the yes or no answer flips exactly once."
+levelExpectations:
+  mid:
+    - "Sees the grid as a graph and uses a heap or binary search plus BFS."
+    - "Allows moves in all four directions."
+  senior:
+    - "Explains why Dijkstra still works when the path cost is a maximum."
+    - "Compares heap, binary search and union-find."
+  staff:
+    - "Picks an approach for many queries on one map, where sorting edges once pays off."
+---
+
+<Section id="robot" title="The steepest step is the price" eyebrow="01 · Understand">
+
+A delivery robot drives from the top-left to the bottom-right of a grid of heights, moving up, down, left or right. Its motor is sized for the **biggest height change in one move**; how long the route is does not matter.
+
+Return the smallest motor rating that makes the trip possible. In the first example, going along the top and down the right side includes a change of 6. Going down the middle never changes by more than 2.
+
+</Section>
+
+<Section id="minimax" title="Dijkstra with max instead of plus" eyebrow="02 · Idea">
+
+Normally Dijkstra adds edge weights. Here the cost of extending a route is:
+
+`new cost = max(cost so far, |height difference|)`
+
+Nothing else changes. The method needs one promise: extending a route never makes it cheaper. A maximum keeps that promise, so the smallest entry in the heap is final, and the first time the far corner is popped you have the answer.
+
+<Callout tone="insight" title="Four directions">
+Do not restrict moves to right and down. A gentle route may have to double back, so this is not a simple grid DP.
+</Callout>
+
+</Section>
+
+<Section id="other" title="Other ways in" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three correct plans"
+  items={[
+    { name: "Try every path", verdict: "breaks", how: "Depth-first over all simple routes, keeping the best worst step.", bad: ["Exponential in the number of cells"] },
+    { name: "Binary search the limit", verdict: "works", how: "Guess a limit, then BFS using only steps within it. Cost is O(R·C log H) for height range H.", good: ["Only needs BFS"], pick: "The easiest to explain if the heap version escapes you." },
+    { name: "Heap on the worst step", verdict: "scales", how: "Grow the cheapest frontier until the corner is popped.", good: ["One pass", "No dependence on the height range"] }
+  ]}
+/>
+
+A fourth option: sort all neighbouring pairs by difference and merge them with union-find until the two corners connect. The last difference you merged is the answer.
+
+</Section>

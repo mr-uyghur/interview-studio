@@ -1,0 +1,95 @@
+---
+id: "code/breadth-first-search/01-matrix"
+subtitle: "Find every cell's distance to its nearest zero with one search that starts from all zeros together."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/breadth-first-search/01-matrix"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "The nearest zero"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Search backwards, all at once"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "All zeros go into the queue before the loop starts. What does a cell's distance then mean?"
+      options:
+        - "Steps from the first zero in reading order"
+        - "Steps from the closest of all the zeros"
+        - "Average steps over all zeros"
+        - "Steps from the zero in the same row"
+      correctIndex: 1
+      explanation: "It is as if one extra source were joined to every zero. The first wave to arrive comes from the nearest."
+  - id: "traps"
+    title: "Alternatives and slips"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why can one pass from top left to bottom right not solve this?"
+      options:
+        - "It visits cells twice"
+        - "The nearest zero may lie below or to the right, which that pass has not seen"
+        - "Grids have no ordering"
+        - "It needs a heap"
+      correctIndex: 1
+      explanation: "A sweep only learns from cells already processed, so a second pass in the opposite direction is required."
+levelExpectations:
+  mid:
+    - "Spots that searching from each 1 repeats work, and seeds the queue with the zeros."
+  senior:
+    - "Uses the distance grid as the visited set."
+    - "Offers the two-pass DP as a way to drop the queue."
+  staff:
+    - "Discusses very large grids: the sweeps read memory in order, the queue jumps around."
+---
+
+<Section id="problem" title="The nearest zero" eyebrow="01 · Understand">
+
+Each cell of a grid is 0 or 1, and there is at least one 0. Return a grid where each cell holds the number of up, down, left or right steps to the closest 0.
+
+<BarCompare
+  title="Upper bound on cell visits, 100 × 100 grid with one zero"
+  log={true}
+  items={[
+    { label: "A search from every 1", value: 100000000, note: "Up to 10,000 cells each, 9,999 times", tone: "bad" },
+    { label: "One search from the zeros", value: 10000, tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Search backwards, all at once" eyebrow="02 · Idea">
+
+Instead of each 1 looking for a 0, let every 0 spread outward.
+
+Put **all** zeros in the queue with distance 0. Their wave moves out one ring at a time, and whichever zero reaches a cell first is its nearest. Fill the distance then and never change it.
+
+<TryFirst question="Do you need a separate visited set?">
+
+No. Start the answer grid at -1. A cell that is no longer -1 has been reached, so the output doubles as the visited set.
+
+</TryFirst>
+
+In the animation, the queue starts with several cells at level 0. That is the only difference from a single-source search. Time and space are `O(rows × cols)`.
+
+</Section>
+
+<Section id="traps" title="Alternatives and slips" eyebrow="03 · Interview">
+
+<Approaches
+  title="Ways to fill the grid"
+  items={[
+    { name: "Search from each 1", verdict: "breaks", how: "A fresh BFS per cell until it meets a 0.", bad: ["Quadratic in the number of cells"] },
+    { name: "BFS from all zeros", verdict: "scales", how: "One shared wave.", good: ["Works with walls and other move sets"], bad: ["Needs a queue"] },
+    { name: "Two sweeps", verdict: "scales", how: "Take 1 + the top or left neighbour going forward, then improve from bottom or right going back.", good: ["No queue"], bad: ["Relies on an open grid: walls break it"] }
+  ]}
+/>
+
+<Callout tone="warn" title="Do not test the input for visited">
+The input's 1s never change, so checking them lets a cell be queued again and overwritten with a longer distance.
+</Callout>
+
+</Section>

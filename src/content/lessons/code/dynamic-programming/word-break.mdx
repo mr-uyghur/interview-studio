@@ -1,0 +1,104 @@
+---
+id: "code/dynamic-programming/word-break"
+subtitle: "Decide whether a string with no spaces can be cut into dictionary words, one cut point at a time."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/word-break"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "spaces"
+    title: "The missing spaces"
+    eyebrow: "01 · Problem"
+  - id: "cuts"
+    title: "Mark the good cuts"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "`reachable[7]` is true. What does that tell you?"
+      options:
+        - "The seventh letter ends every possible split"
+        - "The whole string can be split"
+        - "The first 7 letters can be split into words"
+        - "There is a word of length 7"
+      correctIndex: 2
+      explanation: "Each entry is a yes or no about one prefix. It does not say which split, and it promises nothing about the letters after it."
+  - id: "followups"
+    title: "Where it goes next"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You must return every possible sentence, not just true or false. What changes most?"
+      options:
+        - "The answer itself can be exponentially long"
+        - "The table needs a second dimension for word length"
+        - "Sorting the dictionary becomes necessary"
+        - "Nothing, the same booleans are enough"
+      correctIndex: 0
+      explanation: "A string like `aaaaaaa` with words `a` and `aa` has many splits. Listing them all costs as much as their total size."
+levelExpectations:
+  mid:
+    - "Defines the table as a fact about a prefix and codes it."
+    - "Puts the words in a set, or loops over words."
+  senior:
+    - "Shows why greedy matching fails with a small example."
+    - "Counts the cost of substring comparison in the complexity."
+  staff:
+    - "Chooses a trie for a large dictionary or a streaming input, and explains the trade."
+---
+
+<Section id="spaces" title="The missing spaces" eyebrow="01 · Problem">
+
+A search box receives `cartonart`. Can it be read as words from the list `cart, car, ton, art`? Every letter must be used, and a word may be used many times. Answer true or false.
+
+<TryFirst question="Take the longest matching word each time. What happens here?">
+
+You take `cart`, then face `onart`, and nothing matches. But `car · ton · art` works. An early choice can only be judged by what comes later, so greedy matching is out.
+
+</TryFirst>
+
+</Section>
+
+<Section id="cuts" title="Mark the good cuts" eyebrow="02 · Idea">
+
+Ask a smaller question for every position: **can the first `end` letters be split?**
+
+The answer is yes if some word finishes exactly there, **and** the position where that word starts was already a yes. How the earlier part was split does not matter, so one boolean per position is enough. That is what saves the work: many splits collapse into one remembered fact.
+
+In the animation the arrow goes from the good cut a word starts at to the word that reaches a new cut.
+
+<TradeoffTable
+  headers={["How you find the last word", "Work", "Good when"]}
+  rows={[
+    ["Try every dictionary word", "n × w × L", "Few words"],
+    ["Try every start position, look up in a set", "up to n³ with slicing", "Huge dictionary, short text"],
+    ["Walk a trie from each good cut", "up to n × L", "Many words with shared beginnings"]
+  ]}
+/>
+
+Here `n` is the text length, `w` the number of words and `L` the longest word. If no word is longer than `L`, the second row only needs the last `L` start positions.
+
+</Section>
+
+<Section id="followups" title="Where it goes next" eyebrow="03 · Interview">
+
+- **The empty prefix is true.** Without it no first word can ever start.
+- **Stop at the first word that works.** One proof is enough for a yes.
+- **Recursion is fine too** if you cache the failed positions. Without the cache, `aaaa…ab` blows up.
+
+<FollowUps
+  items={[
+    {
+      question: "Return one valid sentence.",
+      signal: "Store the word that made each cut good, then walk backwards from the end, jumping by that word's length."
+    },
+    {
+      question: "Use as few words as possible.",
+      signal: "Store the smallest word count per cut instead of a boolean, and check every word without stopping early.",
+      redFlag: "Keeps the early break and reports whichever split came first."
+    }
+  ]}
+/>
+
+</Section>

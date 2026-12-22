@@ -40,6 +40,9 @@ export interface StudyActionsValue {
   saveNote: UseStudyStateReturn['saveNote'];
   deleteNote: UseStudyStateReturn['deleteNote'];
   saveSubmission: UseStudyStateReturn['saveSubmission'];
+  saveStory: UseStudyStateReturn['saveStory'];
+  deleteStory: UseStudyStateReturn['deleteStory'];
+  savePractice: UseStudyStateReturn['savePractice'];
   updatePreferences: UseStudyStateReturn['updatePreferences'];
   clearError: () => void;
 }
@@ -90,6 +93,9 @@ export function AppProvider({
     saveNote,
     deleteNote,
     saveSubmission,
+    saveStory,
+    deleteStory,
+    savePractice,
     updatePreferences,
     clearError,
   } = study;
@@ -215,10 +221,13 @@ export function AppProvider({
       saveNote,
       deleteNote,
       saveSubmission,
+      saveStory,
+      deleteStory,
+      savePractice,
       updatePreferences,
       clearError,
     }),
-    [refresh, saveProgress, saveNote, deleteNote, saveSubmission, updatePreferences, clearError]
+    [refresh, saveProgress, saveNote, deleteNote, saveSubmission, saveStory, deleteStory, savePractice, updatePreferences, clearError]
   );
 
   const uiValue = useMemo<UiValue>(

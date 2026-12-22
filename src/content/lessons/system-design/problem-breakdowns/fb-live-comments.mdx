@@ -1,0 +1,181 @@
+---
+id: "system-design/problem-breakdowns/fb-live-comments"
+subtitle: "Deliver a stream of comments to everyone watching a live video, even when everyone means millions."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Audience sizes, comment rates and connections per server are illustrative assumptions."
+    - "This is a generic design, not a description of how Facebook built the feature."
+sections:
+  - id: "math"
+    title: "One comment, a million copies"
+    eyebrow: "01 · Shape of the load"
+  - id: "push"
+    title: "Holding the line open"
+    eyebrow: "02 · Delivery"
+  - id: "fan"
+    title: "Who needs this comment?"
+    eyebrow: "03 · Fan-out"
+    checkpoint:
+      prompt: "Viewers of one video are spread across 40 real-time servers. A comment is posted. What should the comment service do?"
+      options:
+        - "Send it to each of the million viewers itself"
+        - "Publish it once to the video's channel, which each interested server subscribes to"
+        - "Write it to the database and let viewers poll"
+        - "Send it to one server, which holds every connection"
+      correctIndex: 1
+      explanation: "The publisher sends one message, the channel copies it to about 40 servers, and each server copies it to its own connections."
+  - id: "catchup"
+    title: "Arriving late, dropping out"
+    eyebrow: "04 · History"
+    checkpoint:
+      prompt: "Why page through older comments with `before=comment_id` instead of `page=3`?"
+      options:
+        - "Page numbers need a WebSocket"
+        - "New comments keep arriving and shift page boundaries, causing repeats and gaps"
+        - "Comment IDs compress better"
+        - "Page numbers cannot be cached at all"
+      correctIndex: 1
+      explanation: "An offset counts from a moving start. A cursor names a fixed comment, and an index can jump straight to it."
+levelExpectations:
+  mid:
+    - "Posting, storing and pushing comments to open connections."
+    - "Explains why polling does not scale here, and pages history by cursor."
+  senior:
+    - "Fans out through pub/sub to connection servers that are easy to replace, and sizes them."
+    - "Recovers missed comments after a reconnect."
+  staff:
+    - "Treats a mega-stream differently: sampling, batching and what is promised to whom."
+    - "Routes viewers so subscriptions stay small, and plans for a connection server dying."
+---
+
+<Section id="math" title="One comment, a million copies" eyebrow="01 · Shape of the load">
+
+Viewers post comments, see new ones within a second or two, and can scroll back. Writing comments is easy. Copying each one to every viewer is the problem.
+
+<Estimator
+  title="Deliveries for one popular stream"
+  inputs={[
+    { id: "viewers", label: "Viewers", min: 100, max: 10000000, value: 2000000, log: true },
+    { id: "rate", label: "Comments posted per second", min: 1, max: 2000, value: 200, log: true },
+    { id: "conn", label: "Open connections per server", min: 10000, max: 500000, value: 100000, step: 10000 }
+  ]}
+  outputs={[
+    { label: "Deliveries if everyone gets everything", formula: "viewers * rate", unit: "/s", warnAbove: 10000000 },
+    { label: "Messages with one batch a second", formula: "viewers", unit: "/s", note: "Ten comments in a message cost far less than ten messages." },
+    { label: "Real-time servers", formula: "ceil(viewers / conn)" }
+  ]}
+/>
+
+Nobody can read 200 comments a second. For a huge stream, showing each viewer a sample of about 10 a second is a better product and a cheaper system. All comments are still saved. The author always sees their own.
+
+</Section>
+
+<Section id="push" title="Holding the line open" eyebrow="02 · Delivery">
+
+<Approaches
+  title="How does a viewer hear about new comments?"
+  items={[
+    { name: "Poll every few seconds", verdict: "breaks", how: "Each viewer asks for anything new.", good: ["Trivial to build"], bad: ["2 million viewers every 2 s is 1 million requests a second, mostly returning little", "Always late by up to the interval"] },
+    { name: "WebSockets", verdict: "works", how: "A two-way connection per viewer.", good: ["Fast both ways"], bad: ["Viewers mostly listen, so the upward half is wasted", "Reconnect and resume are your job"], pick: "Chat-like products where clients send often." },
+    { name: "Server-sent events", verdict: "scales", how: "One long HTTP response per viewer, down only. Posting stays an ordinary POST.", good: ["Matches many readers and few writers", "The browser reconnects and reports the last event ID"], bad: ["Buffering proxies must be configured"], pick: "Default for live comments." }
+  ]}
+/>
+
+</Section>
+
+<Section id="fan" title="Who needs this comment?" eyebrow="03 · Fan-out">
+
+A **real-time server** holds viewers' connections and a map from video to the connections watching it. **Pub/sub** is a relay: a server subscribes to a video's channel and receives what is published there.
+
+<ArchFlow
+  title="Live comments"
+  stages={["One server", "Many servers", "Mega-stream"]}
+  nodes={[
+    { id: "poster", kind: "client", label: "Commenter", at: [0, 0] },
+    { id: "api", kind: "service", label: "Comment service", sub: "check + save", at: [1.4, 0], copies: 2, why: "Validates, moderates, assigns a time-ordered ID and stores the comment." },
+    { id: "db", kind: "db", label: "Comments", sub: "by video, ID", at: [1.4, 1.2], why: "Partition by video, sort by comment ID. History is one range read." },
+    { id: "solo", kind: "service", label: "Stream server", at: [3.9, 0], until: 0, why: "Holds every connection. It runs out of sockets and is a single point of failure." },
+    { id: "pub", kind: "queue", label: "Pub/sub", sub: "channel per video", at: [2.8, 0], since: 1, why: "Publishers do not need to know where viewers are connected." },
+    { id: "sample", kind: "worker", label: "Sampler", sub: "10/s, batched", at: [2.8, 1.2], since: 2, why: "For very busy videos only. Picks what to show and publishes one batch a second." },
+    { id: "rt1", kind: "service", label: "Real-time server 1", at: [4.2, 0], since: 1, why: "Subscribes only to videos its own viewers are watching." },
+    { id: "rt2", kind: "service", label: "Real-time server 2", at: [4.2, 1.2], since: 1 },
+    { id: "lb", kind: "lb", label: "Load balancer", sub: "by video ID", at: [4.2, 2.4], since: 1, why: "Sends viewers of a video to the same few servers, so each server follows fewer channels." },
+    { id: "viewer", kind: "client", label: "Viewers", at: [5.6, 1.2], copies: 3 }
+  ]}
+  edges={[
+    { from: "poster", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "solo", until: 0 },
+    { from: "solo", to: "viewer", until: 0 },
+    { from: "api", to: "pub", since: 1 },
+    { from: "pub", to: "rt1", since: 1 },
+    { from: "pub", to: "rt2", since: 1 },
+    { from: "api", to: "sample", since: 2 },
+    { from: "sample", to: "pub", since: 2 },
+    { from: "rt1", to: "viewer", since: 1 },
+    { from: "rt2", to: "viewer", since: 1 },
+    { from: "viewer", to: "lb", since: 1 },
+    { from: "lb", to: "rt1", since: 1 },
+    { from: "lb", to: "rt2", since: 1 },
+    { from: "rt2", to: "db", label: "catch up", since: 1 }
+  ]}
+  flows={[
+    { id: "post", label: "Post a comment", stage: 1, steps: [
+      { from: "poster", to: "api", packet: "POST comment", say: "An ordinary request." },
+      { from: "api", to: "db", packet: "save #901", say: "Saved first, so it can be recovered." },
+      { from: "api", to: "pub", packet: "publish #901", say: "Published once on this video's channel." },
+      { from: "pub", to: "rt1", packet: "#901", say: "Each subscribed server gets one copy." },
+      { from: "pub", to: "rt2", packet: "#901", say: "Server 2 gets its copy too." },
+      { from: "rt1", to: "viewer", packet: "event 901", say: "Each server writes it to its own open connections." }
+    ] },
+    { id: "mega", label: "Mega-stream", steps: [
+      { from: "poster", to: "api", packet: "200 /s in total", say: "Comments pour in from the whole audience." },
+      { from: "api", to: "sample", packet: "all comments", tone: "async", say: "All are saved; all go to the sampler." },
+      { from: "sample", to: "pub", packet: "batch of 10", say: "Once a second it publishes a readable selection." },
+      { from: "pub", to: "rt1", packet: "batch", say: "Each server receives one message a second for this video." },
+      { from: "rt1", to: "viewer", packet: "batch", say: "Each viewer gets one message holding ten comments." }
+    ] },
+    { id: "die", label: "A server dies", steps: [
+      { from: "rt1", to: "viewer", packet: "✕", tone: "fail", down: ["rt1"], say: "Server 1 crashes and its connections drop." },
+      { from: "viewer", to: "lb", packet: "last id 901", down: ["rt1"], say: "Browsers reconnect after a random delay, so they do not all arrive at once." },
+      { from: "lb", to: "rt2", down: ["rt1"], say: "A healthy server takes them. Spare capacity has to exist." },
+      { from: "rt2", to: "db", packet: "after 901", down: ["rt1"], say: "It fetches what was missed, from a recent-comments cache in a real system." },
+      { from: "rt2", to: "viewer", packet: "902 to 950", down: ["rt1"], say: "The gap is filled, then live delivery resumes." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="catchup" title="Arriving late, dropping out" eyebrow="04 · History">
+
+A newcomer should not see an empty box. Load the latest 50, then scroll with `GET /videos/{id}/comments?before={comment_id}&limit=50`.
+
+Basic pub/sub such as Redis Pub/Sub does not store messages: whoever is not listening misses them. The stored comments close that hole.
+
+<SequencePlayer
+  title="Join without a gap"
+  actors={[
+    { id: "v", label: "Viewer" },
+    { id: "s", label: "Real-time server" },
+    { id: "d", label: "Comment store" }
+  ]}
+  steps={[
+    { from: "v", to: "s", text: "open stream", note: "Subscribe first and hold what arrives.", state: { shown: "nothing", held: "nothing" } },
+    { from: "s", to: "v", text: "live: 51, 52", state: { shown: "nothing", held: "51, 52" } },
+    { from: "v", to: "d", text: "latest comments?", state: { shown: "nothing", held: "51, 52" } },
+    { from: "d", to: "v", text: "up to 51", state: { shown: "up to 51", held: "51, 52" } },
+    { from: "v", to: "v", text: "merge by ID", tone: "done", note: "51 is a duplicate and is dropped; 52 is added. Fetching history first and subscribing later could have lost 52.", state: { shown: "up to 52", held: "nothing" } }
+  ]}
+/>
+
+<Callout tone="insight" title="Order is approximate, and that is fine">
+Comments from different servers can arrive slightly out of order. Sort by ID on the screen. A global strict order would cost much and no viewer would notice.
+</Callout>
+
+</Section>

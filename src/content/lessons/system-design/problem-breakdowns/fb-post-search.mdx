@@ -1,0 +1,208 @@
+---
+id: "system-design/problem-breakdowns/fb-post-search"
+subtitle: "Keyword search over social posts, where keeping the index fresh is far more work than answering queries."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic and storage figures are our own round assumptions, not real Facebook numbers."
+sections:
+  - id: "invert"
+    title: "Turn the posts inside out"
+    eyebrow: "01 · The index"
+  - id: "pipeline"
+    title: "Feed the index without falling over"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "Each post has about 40 distinct words. Why is a log such as Kafka useful between the post service and the indexers?"
+      options:
+        - "It makes each index write cheaper"
+        - "It lets a burst of posts wait safely while indexers catch up"
+        - "It sorts posts by like count, so indexers can skip the unpopular ones entirely"
+        - "It removes the need to keep the original posts"
+      correctIndex: 1
+      explanation: "The log does not reduce the work. It holds it, so a spike becomes a short delay instead of lost posts, and a lost index can be replayed."
+  - id: "likes"
+    title: "Likes are the real flood"
+    eyebrow: "03 · Sort by likes"
+    checkpoint:
+      prompt: "The index is updated only when a post's like count reaches 1, 2, 4, 8 and so on. What must the search service do to return a correct top 10?"
+      options:
+        - "Trust the index order, since doubling steps are exact"
+        - "Replay every like event ever recorded for that term before answering each query"
+        - "Fetch more than 10 candidates and re-sort them by exact counts"
+        - "Ask users to refresh"
+      correctIndex: 2
+      explanation: "Posts with 520 and 900 likes both sit at the 512 step. Over-fetching and re-sorting with the true counts fixes the order near the top."
+  - id: "queries"
+    title: "Fast answers, and phrases"
+    eyebrow: "04 · Read path"
+  - id: "size"
+    title: "Where it gets too big"
+    eyebrow: "05 · Scale"
+levelExpectations:
+  mid:
+    - "Explains why scanning posts fails and builds a term to post ID index."
+    - "Separate write and read paths, with a sensible order for recency and likes."
+  senior:
+    - "Shows with numbers that index writes, mostly from likes, dominate."
+    - "Uses coarse like updates plus re-ranking, and names what that can get wrong."
+    - "Caches results within the freshness budget."
+  staff:
+    - "Chooses how to split the index and handles very common terms."
+    - "Treats the index as rebuildable and plans the rebuild."
+    - "Spends memory only on terms people actually search."
+---
+
+<Section id="invert" title="Turn the posts inside out" eyebrow="01 · The index">
+
+You type a word and get the posts that contain it, newest first or most liked first. A new post should be findable within a minute, and a search should answer in under half a second. Friend-only visibility and personal ranking are out of scope.
+
+Scanning billions of posts per query is hopeless. So store the answer the other way round: for each word, a list of post IDs. This is an **inverted index**.
+
+<StepPlayer
+  title="Indexing three posts"
+  frames={[
+    { title: "Post 1 arrives: \"red panda video\"", note: "The indexer splits the text into lowercase terms and appends the post ID to each term's list.", panels: [{ kind: "text", label: "New post", value: "1: red panda video" }, { kind: "map", label: "Term → post IDs", entries: [{ key: "red", value: "1", tone: "active" }, { key: "panda", value: "1", tone: "active" }, { key: "video", value: "1", tone: "active" }] }] },
+    { title: "Post 2: \"panda sleeping\"", note: "An existing term grows. A new term gets a new list. IDs increase with time, so each list is already in date order.", panels: [{ kind: "text", label: "New post", value: "2: panda sleeping" }, { kind: "map", label: "Term → post IDs", entries: [{ key: "red", value: "1" }, { key: "panda", value: "1, 2", tone: "active" }, { key: "video", value: "1" }, { key: "sleeping", value: "2", tone: "active" }] }] },
+    { title: "Post 3: \"red bike\"", note: "One short post caused one write per distinct term. Real posts have dozens.", panels: [{ kind: "text", label: "New post", value: "3: red bike" }, { kind: "map", label: "Term → post IDs", entries: [{ key: "red", value: "1, 3", tone: "active" }, { key: "panda", value: "1, 2" }, { key: "video", value: "1" }, { key: "sleeping", value: "2" }, { key: "bike", value: "3", tone: "active" }] }] },
+    { title: "Search \"panda\", newest first", note: "Read one list from its end. No post text is scanned.", panels: [{ kind: "text", label: "Query", value: "panda" }, { kind: "map", label: "Term → post IDs", entries: [{ key: "red", value: "1, 3", tone: "mute" }, { key: "panda", value: "2, then 1", tone: "done" }, { key: "video", value: "1", tone: "mute" }, { key: "sleeping", value: "2", tone: "mute" }, { key: "bike", value: "3", tone: "mute" }] }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="pipeline" title="Feed the index without falling over" eyebrow="02 · Architecture">
+
+Size the writes before drawing boxes, because the answer is surprising.
+
+<Estimator
+  title="Index writes against searches"
+  inputs={[
+    { id: "posts", label: "New posts per day", min: 10000000, max: 5000000000, value: 500000000, log: true },
+    { id: "terms", label: "Distinct terms per post", min: 5, max: 200, value: 40, step: 5 },
+    { id: "likes", label: "Likes per day", min: 100000000, max: 50000000000, value: 5000000000, log: true },
+    { id: "searches", label: "Searches per day", min: 10000000, max: 5000000000, value: 300000000, log: true }
+  ]}
+  outputs={[
+    { label: "Index appends from new posts", formula: "posts * terms / 86400", unit: "/s" },
+    { label: "Score updates if every like re-ranks", formula: "likes * terms / 86400", unit: "/s", note: "One like touches every term of the post." },
+    { label: "Searches", formula: "searches / 86400", unit: "/s" }
+  ]}
+/>
+
+<ArchFlow
+  title="Post search"
+  stages={["It works", "Absorb writes", "Cheap reads and storage"]}
+  nodes={[
+    { id: "author", kind: "client", label: "Author or liker", at: [0, 0] },
+    { id: "write", kind: "service", label: "Post + like services", at: [1.4, 0], why: "Owned by the wider product. They save the truth and tell search about changes." },
+    { id: "log", kind: "stream", label: "Kafka", sub: "posts, milestones", at: [2.8, 0], since: 1, why: "Holds work during spikes and lets you replay it to rebuild the index." },
+    { id: "indexer", kind: "worker", label: "Indexers", sub: "split into terms", at: [4.2, 0], copies: 3, why: "Stateless workers, so add more when the log backs up." },
+    { id: "posts", kind: "db", label: "Posts and like counts", at: [2.8, 1], why: "The source of truth. The index can always be rebuilt from it." },
+    { id: "index", kind: "search", label: "Term index", sub: "by date, by likes", at: [5.6, 1], copies: 3, why: "Sharded by term, kept in memory, with replicas." },
+    { id: "user", kind: "client", label: "Searcher", at: [0, 2] },
+    { id: "cache", kind: "cache", label: "Result cache", sub: "short TTL", at: [1.4, 2], since: 2, why: "Without personalisation, everyone asking the same thing gets the same page." },
+    { id: "search", kind: "service", label: "Search service", at: [4.2, 2], copies: 2, why: "Reads term lists, merges them and re-sorts candidates." },
+    { id: "cold", kind: "blob", label: "Cold term lists", at: [5.6, 2.4], since: 2, why: "Rarely searched terms live here: slower, far cheaper than memory." }
+  ]}
+  edges={[
+    { from: "author", to: "write" },
+    { from: "write", to: "posts" },
+    { from: "write", to: "indexer", until: 0 },
+    { from: "write", to: "log", since: 1 },
+    { from: "log", to: "indexer", since: 1 },
+    { from: "indexer", to: "index" },
+    { from: "user", to: "search", until: 1 },
+    { from: "user", to: "cache", since: 2 },
+    { from: "cache", to: "search", since: 2 },
+    { from: "search", to: "index" },
+    { from: "search", to: "posts", label: "exact counts" },
+    { from: "search", to: "cold", since: 2 }
+  ]}
+  flows={[
+    { id: "publish", label: "Publish a post", steps: [
+      { from: "author", to: "write", packet: "new post", say: "The author publishes." },
+      { from: "write", to: "posts", say: "The post is saved first. Search is a copy, never the only home." },
+      { from: "write", to: "log", packet: "post 91", tone: "async", say: "An event goes on the log and the author gets a reply at once." },
+      { from: "log", to: "indexer", packet: "post 91", tone: "async", say: "An indexer picks it up within seconds." },
+      { from: "indexer", to: "index", packet: "40 appends", say: "The ID is added under each term, spread across many shards." }
+    ] },
+    { id: "search", label: "Search, not cached", steps: [
+      { from: "user", to: "cache", packet: "panda, likes", say: "A searcher asks for the most liked posts." },
+      { from: "cache", to: "search", packet: "miss", tone: "slow", say: "Nobody asked in the last few seconds." },
+      { from: "search", to: "index", packet: "top 50", say: "Fetch more candidates than the page needs." },
+      { from: "search", to: "posts", packet: "true counts", say: "Re-sort with exact like counts and hide deleted posts." },
+      { from: "search", to: "cache", packet: "page", say: "The page is cached with a short lifetime." },
+      { from: "cache", to: "user", packet: "results", say: "The next identical search stops at the cache." }
+    ] },
+    { id: "lost", label: "An index shard dies", steps: [
+      { from: "user", to: "cache", packet: "rare words", say: "An uncached search arrives." },
+      { from: "cache", to: "search", say: "It goes to the search service." },
+      { from: "search", to: "index", packet: "no answer", tone: "fail", down: ["index"], say: "The shard and its replicas are gone. Return an error or partial results for those terms. Other terms still work." },
+      { from: "log", to: "indexer", packet: "replay", tone: "async", say: "Indexers rebuild the shard: a saved snapshot first, then replay the log from that point." },
+      { from: "indexer", to: "index", say: "No post was lost, because the index was never the source of truth." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="likes" title="Likes are the real flood" eyebrow="03 · Sort by likes">
+
+Keep two lists per term: one ordered by post ID for "recent", one ordered by score for "top". The second is the problem, because scores keep changing.
+
+<Approaches
+  title="Keeping the like order current"
+  items={[
+    { name: "Sort at query time", verdict: "breaks", how: "Keep only the date list. At search time, fetch like counts for every match and sort.", bad: ["A common word matches millions of posts", "Far too slow for a 500 ms budget"] },
+    { name: "Update on every like", verdict: "works", how: "Each like raises the post's score in the list of every term it contains. Batching a few seconds of likes helps posts that are going viral.", good: ["Order is almost exact"], bad: ["One like becomes dozens of writes", "Batching does little for the many posts with a trickle of likes"] },
+    { name: "Update at milestones, then re-rank", verdict: "scales", how: "Touch the index only when the count doubles. A post with 1,000 likes causes 10 updates per term instead of 1,000. At search time, over-fetch and re-sort using exact counts.", good: ["Write load falls sharply", "Shown order uses true counts"], bad: ["A post just below the cut can be missed", "An extra lookup per search"], pick: "The default at this scale. Say the accuracy cost out loud." }
+  ]}
+/>
+
+</Section>
+
+<Section id="queries" title="Fast answers, and phrases" eyebrow="04 · Read path">
+
+**Caching.** Freshness is one minute in total, so split it. For example, allow 30 seconds for indexing and 30 seconds of cache lifetime. Popular searches then cost almost nothing, and a CDN can hold them near users.
+
+**Several words.** "red panda" must not match "a panda on a red bike".
+
+<TradeoffTable
+  headers={["Method", "How it answers", "Cost"]}
+  rows={[
+    ["Intersect, then check text", "Take IDs present in both lists, then confirm the words are adjacent", "Huge lists and many discarded results for common words"],
+    ["Store word positions", "Each entry records where the word appears, so adjacency is checked inside the index", "Bigger index, still an intersection"],
+    ["Index word pairs", "Keep a list for `red panda` itself", "Far more keys, so do it only for popular pairs"]
+  ]}
+/>
+
+A good answer combines them: pair lists for phrases people often search, intersection for the rest.
+
+</Section>
+
+<Section id="size" title="Where it gets too big" eyebrow="05 · Scale">
+
+At the sliders' defaults, one ordering gains 20 billion entries a day. At 8 bytes each that is 160 GB a day before replicas, which cannot all stay in memory.
+
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "Cap each list", text: "Keep the newest or highest few thousand IDs per term. Older pages fall through to cheaper storage." },
+    { icon: "money", title: "Tier by demand", text: "Terms nobody searched this month move to object storage. They load back on request, a little slower." },
+    { icon: "scale", title: "Split hot terms", text: "Sharding by term sends one search to one shard, but `love` overloads it. Split such terms across several shards and merge." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Why not shard by post ID instead?", signal: "Writes spread evenly and one post lives on one shard, but every search must ask all shards and merge. Fine at modest search volume, painful at high volume.", redFlag: "Calls either choice free." },
+    { question: "A post is deleted. What happens?", signal: "Filter it out at read time against the post store straight away, then remove it from lists in the background. Shorten or purge cached pages." },
+    { question: "Could you just use Elasticsearch?", signal: "In production, often yes. Explain what it does underneath, and that constant like updates are costly there too." }
+  ]}
+/>
+
+</Section>

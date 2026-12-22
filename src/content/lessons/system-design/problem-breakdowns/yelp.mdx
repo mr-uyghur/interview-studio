@@ -1,0 +1,186 @@
+---
+id: "system-design/problem-breakdowns/yelp"
+subtitle: "Find good tacos nearby: search by place, words and category, with ratings that stay honest."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public source page stops at its headings part way, so its design and deep dives could not be compared. Ours come from general engineering knowledge."
+    - "Search rates, record sizes and review volume are our own estimates."
+sections:
+  - id: "scale"
+    title: "Smaller than it sounds"
+    eyebrow: "01 · Size it"
+  - id: "find"
+    title: "Searching a map"
+    eyebrow: "02 · Geo and text"
+    checkpoint:
+      prompt: "Why is an ordinary B-tree on latitude plus one on longitude a poor way to find places within 2 km?"
+      options:
+        - "B-trees cannot store decimals"
+        - "Each index narrows to a long strip around the whole planet, and most of it is thrown away"
+        - "Latitude and longitude change too often"
+        - "B-trees only support exact matches"
+      correctIndex: 1
+      explanation: "A range on one coordinate matches a band thousands of kilometres long. A geospatial index treats the two as one position, so it narrows to an area."
+  - id: "rating"
+    title: "Keeping the stars right"
+    eyebrow: "03 · Reviews"
+    checkpoint:
+      prompt: "What best enforces one review per user per business?"
+      options:
+        - "The app hides the review button after use"
+        - "The service checks for an existing review, then inserts"
+        - "A nightly job deletes extra reviews"
+        - "A unique constraint on user and business in the database"
+      correctIndex: 3
+      explanation: "Two requests can both pass a check before either inserts. Only the database sees every write and can refuse the second one."
+  - id: "areas"
+    title: "\"In the Old Town\""
+    eyebrow: "04 · Named places"
+levelExpectations:
+  mid:
+    - "Endpoints to search, view a business and post a review."
+    - "A schema with businesses, users and reviews."
+    - "Knows that location search needs a special index."
+  senior:
+    - "Uses the numbers to avoid needless sharding."
+    - "Updates the average rating safely under concurrent reviews."
+    - "Picks a search setup and explains how it stays in step with the database."
+  staff:
+    - "Argues for the fewest moving parts and says what would force more."
+    - "Handles named areas with boundaries, not circles."
+    - "Raises review fraud and how removed reviews change ratings."
+---
+
+<Section id="scale" title="Smaller than it sounds" eyebrow="01 · Size it">
+
+People search for businesses near a point, by name or category, open one, and leave a review of 1 to 5 stars with optional text. Aim for search under 500 ms. A new review may take a few seconds to show up.
+
+"100 million daily users and 10 million businesses" sounds huge. Check before designing for it.
+
+<BackOfEnvelope
+  items={[
+    { label: "Searches", formula: "100M users × 5 a day ÷ 86,400", result: "about 5,800/s", note: "Peaks a few times higher. Read replicas and caches handle it." },
+    { label: "New reviews", formula: "100,000 a day ÷ 86,400", result: "about 1/s", note: "Assuming 1 user in 1,000 writes one." },
+    { label: "All businesses", formula: "10M × 1 KB", result: "10 GB", note: "Fits in memory on one machine." },
+    { label: "A decade of reviews", formula: "100,000 × 3,650 × 1 KB", result: "about 365 GB", note: "Still one database." }
+  ]}
+/>
+
+The load is reads. There is no write problem to solve, so do not invent one.
+
+</Section>
+
+<Section id="find" title="Searching a map" eyebrow="02 · Geo and text">
+
+A location query needs an index that understands two dimensions. A **geohash** turns a position into a short string where a shared prefix means the same cell. A **quadtree** splits crowded areas into smaller squares. Compare them with no index at all.
+
+<Concept3D scene="geo" set={{ index: "quad", where: "city" }} title="Narrowing a search to nearby places" />
+
+Words need their own index too. An **inverted index** maps each word to the businesses containing it, so "taco" is a lookup and not a scan.
+
+<TradeoffTable
+  headers={["Setup", "What you get", "What it costs"]}
+  rows={[
+    ["Postgres with PostGIS and full-text search", "One system, always current", "Weaker ranking and typo handling"],
+    ["Separate search engine", "Geo, text and ranking in one query", "A second copy to sync, slightly behind"]
+  ]}
+/>
+
+Start with the first. Move to a search engine when ranking and fuzzy matching matter, and feed it from the database's change log. It is never the source of truth.
+
+<ArchFlow
+  title="Local business search"
+  stages={["One database", "Search engine"]}
+  nodes={[
+    { id: "user", kind: "client", label: "User", at: [0, 1] },
+    { id: "gw", kind: "gateway", label: "Gateway", at: [1.3, 1] },
+    { id: "search", kind: "service", label: "Search service", at: [2.7, 0], copies: 2 },
+    { id: "biz", kind: "service", label: "Business service", at: [2.7, 1.2], why: "Serves a business page with its latest reviews." },
+    { id: "rev", kind: "service", label: "Review service", at: [2.7, 2.4] },
+    { id: "db", kind: "db", label: "Postgres", sub: "primary + replicas", at: [4.4, 1.2], why: "Businesses, reviews and the rating totals. The source of truth." },
+    { id: "cdc", kind: "stream", label: "Change stream", at: [5.6, 0.6], since: 1 },
+    { id: "es", kind: "search", label: "Search index", at: [4.4, 0], since: 1, why: "A copy shaped for queries. Can be rebuilt from the database at any time." }
+  ]}
+  edges={[
+    { from: "user", to: "gw" },
+    { from: "gw", to: "search" },
+    { from: "gw", to: "biz" },
+    { from: "gw", to: "rev" },
+    { from: "search", to: "db", until: 0 },
+    { from: "biz", to: "db" },
+    { from: "rev", to: "db" },
+    { from: "search", to: "es", since: 1 },
+    { from: "db", to: "cdc", since: 1 },
+    { from: "cdc", to: "es", since: 1 }
+  ]}
+  flows={[
+    { id: "q", label: "Search", steps: [
+      { from: "user", to: "gw", packet: "tacos, 2 km", say: "A query with a position." },
+      { from: "gw", to: "search", say: "Routed to search." },
+      { from: "search", to: "es", packet: "geo + text", say: "One query filters by area and category, then ranks matches." },
+      { from: "es", to: "search", packet: "20 results", say: "The best matches come back." },
+      { from: "search", to: "gw", say: "Passed back." },
+      { from: "gw", to: "user", tone: "ok", say: "Names, distances and stars." }
+    ] },
+    { id: "review", label: "Post a review", steps: [
+      { from: "user", to: "gw", packet: "5 stars", say: "A signed-in user submits." },
+      { from: "gw", to: "rev", say: "Routed to reviews." },
+      { from: "rev", to: "db", packet: "insert + totals", say: "One transaction adds the review and updates the totals." },
+      { from: "db", to: "cdc", packet: "row changed", tone: "async", say: "The change is picked up." },
+      { from: "cdc", to: "es", packet: "new rating", tone: "async", say: "The index catches up seconds later." }
+    ] },
+    { id: "esdown", label: "Index is down", steps: [
+      { from: "search", to: "es", packet: "query", tone: "fail", down: ["es"], say: "The search engine is unreachable. Search fails or serves cached results." },
+      { from: "user", to: "gw", packet: "open a business", say: "Pages and reviews do not depend on the index." },
+      { from: "gw", to: "biz", say: "Routed to the business service." },
+      { from: "biz", to: "db", tone: "ok", say: "They keep working from the database." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="rating" title="Keeping the stars right" eyebrow="03 · Reviews">
+
+Averaging every review on each search is wasteful. Store `rating_sum` and `rating_count` on the business. The trap is updating them by reading first.
+
+<SequencePlayer
+  title="A lost update"
+  actors={[
+    { id: "a", label: "Request A" },
+    { id: "db", label: "Business row" },
+    { id: "b", label: "Request B" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "read count", state: { count: 10 } },
+    { from: "b", to: "db", text: "read count", state: { count: 10 } },
+    { from: "a", to: "db", text: "write 11", state: { count: 11 } },
+    { from: "b", to: "db", text: "write 11", tone: "bad", note: "Two reviews arrived but the count rose by one.", state: { count: 11 } },
+    { from: "db", to: "db", text: "count = count + 1", tone: "done", note: "Let the database add. It locks the row, so both increments apply. Do this in the same transaction as the insert.", state: { count: 12 } }
+  ]}
+/>
+
+At one review a second, this is cheap. No queue is needed. Edits and deletions must adjust the same totals.
+
+</Section>
+
+<Section id="areas" title={'"In the Old Town"'} eyebrow="04 · Named places">
+
+People search by neighbourhood or city, and those have irregular edges. A circle around the middle would be wrong.
+
+Store each area as a polygon. When a business is added or moves, work out which areas contain it and save those names on its record. Searching "Old Town" then becomes a plain filter, with no geometry at query time.
+
+<FollowUps
+  items={[
+    { question: "A chain has 500 branches. What does a name search return?", signal: "Ranks by distance and relevance together, using the user's position." },
+    { question: "How would you stop fake five-star reviews?", signal: "Rate limits, account age and pattern checks in the background, with ratings recomputed when reviews are removed.", redFlag: "Claims one review per user solves it." },
+    { question: "Should a 5.0 from 2 reviews beat a 4.8 from 900?", signal: "No. Blend each average with a global prior so small samples are pulled toward the middle." }
+  ]}
+/>
+
+</Section>

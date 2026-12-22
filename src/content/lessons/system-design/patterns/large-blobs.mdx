@@ -1,240 +1,194 @@
 ---
 id: "system-design/patterns/large-blobs"
-subtitle: "How to move large files without dragging them through your servers: direct uploads, resumable transfers, fast downloads, and records that stay in step with storage."
-readingMinutes: 13
+subtitle: "Keep big files off your servers: hand the client a short-lived link, then track what really arrived."
+readingMinutes: 7
 layout: "editorial"
-tier: 1
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be read. Failure handling, abuse controls and delivery are our own."
+    - "Traffic figures in the estimator are our own examples."
 sections:
-  - id: "the-problem"
-    title: "Why Files Should Skip Your Servers"
-    eyebrow: "01 · Recognizing the Pattern"
-  - id: "direct-upload"
-    title: "Direct Upload With Presigned URLs"
-    eyebrow: "02 · The Basic Flow"
+  - id: "cost"
+    title: "The cost of being the middleman"
+    eyebrow: "01 · Why"
+  - id: "path"
+    title: "Ticket, then direct transfer"
+    eyebrow: "02 · The design"
     checkpoint:
-      prompt: "You hand out presigned upload URLs so users can add profile pictures. Someone uses theirs to upload a 4 GB file. What should have prevented it?"
+      prompt: "A client gets a signed upload URL for `avatars/42.jpg`. What stops them from using it to overwrite another user's file?"
       options:
-        - "Checking the file size in the browser"
-        - "Making the URL expire after 5 minutes"
-        - "Including an allowed size and content type in what the server signs"
-        - "Compressing images after upload"
-      correctIndex: 2
-      explanation: "Storage enforces only what was signed. With the size included, storage itself rejects a different upload. Browser checks can be bypassed, a short expiry does not limit size, and compressing afterwards is too late."
-  - id: "resumable-uploads"
-    title: "Resumable Uploads for Large Files"
-    eyebrow: "03 · Chunks"
-  - id: "keeping-state-in-sync"
-    title: "Keeping the Database and Storage in Step"
-    eyebrow: "04 · Two Sources of Truth"
+        - "The signature covers the exact method, key and expiry"
+        - "Object storage asks your API on each request"
+        - "The client cannot read the URL"
+        - "The bucket is public but hard to guess"
+      correctIndex: 0
+      explanation: "Change the key and the signature no longer matches. Your API chooses the key, so it decides what each user may write."
+  - id: "big"
+    title: "Uploads that survive a bad network"
+    eyebrow: "03 · Resume"
     checkpoint:
-      prompt: "The browser uploads a file directly to storage, then calls your API to say it finished. Sometimes the user closes the tab just before that call. How do you make sure the file is still recorded?"
+      prompt: "A 2 GB upload in 8 MB parts loses the connection at 90%. What does the client do on reconnect?"
       options:
-        - "Ask users to keep the tab open"
-        - "Have storage send an event when an object is created, and run a periodic check for records stuck as pending"
-        - "Send the file through your API instead"
-        - "Mark every file as ready before the upload starts"
+        - "Restart from byte zero"
+        - "Ask which parts were received and send the rest"
+        - "Send the final part again and complete"
+        - "Wait for storage to fetch the missing bytes"
       correctIndex: 1
-      explanation: "The storage event does not depend on the browser, so it covers the closed tab. Events can be delayed or missed, so a periodic check compares old pending records with what is actually in storage. The browser's call is still useful for a quick response."
-  - id: "downloads"
-    title: "Fast, Private Downloads"
+      explanation: "Storage keeps the finished parts under the upload id. The client lists them and uploads only what is missing."
+  - id: "truth"
+    title: "Two records of one file"
+    eyebrow: "04 · Consistency"
+  - id: "serve"
+    title: "Downloads and abuse"
     eyebrow: "05 · Delivery"
-  - id: "in-the-interview"
-    title: "Using This in an Interview"
-    eyebrow: "06 · Delivery & Follow-Ups"
 levelExpectations:
   mid:
-    - "Store files in object storage and keep only metadata in the database."
-    - "Explain the presigned URL flow, step by step."
-    - "Put a CDN in front of popular downloads."
+    - "Puts bytes in object storage and metadata in a database."
+    - "Uses signed URLs for direct upload and download."
   senior:
-    - "Design chunked, resumable uploads, and explain what happens at 99%."
-    - "Keep metadata accurate with storage events and a reconciliation job."
-    - "Restrict what a presigned URL allows, and scan files before others can open them."
+    - "Handles resume with multipart upload and cleans up abandoned parts."
+    - "Treats upload completion as something to verify, not to trust."
   staff:
-    - "Control storage and transfer costs with lifecycle rules, tiers, and deduplication."
-    - "Reason about deduplication across users and what it can reveal."
-    - "Plan deletion across the database, storage, derived files, and CDN copies."
+    - "Covers quarantine, takedown, cost of egress and regional placement."
+    - "Knows when a proxy is still the right choice."
 ---
 
-<Section id="the-problem" title="Why Files Should Skip Your Servers" eyebrow="01 · Recognizing the Pattern">
+<Section id="cost" title="The cost of being the middleman" eyebrow="01 · Why">
 
-The obvious way to accept an upload is to receive it in your API and pass it to storage. For a small icon, fine. For a 2 GB video, your server spends minutes moving bytes it has no interest in, and pays for them **twice**: once coming in, once going out.
+If a video passes through your API on its way to storage, your server pays for every byte twice (in, then out) and holds a connection open for minutes. It adds nothing to the file.
 
-```text
-Through your server:   Client ==2 GB==> API ==2 GB==> Storage
-
-Direct:                Client --"may I?"--> API
-                       Client <--signed URL-- API
-                       Client ==2 GB=====================> Storage
-```
-
-<BackOfEnvelope
-  title="What passing files through costs"
-  items={[
-    {
-      label: "1,000 people uploading at 20 Mbps",
-      formula: "1,000 * 20 Mbps",
-      result: "20 Gbps in",
-      note: "Plus the same again going out to storage, all to do no useful work."
-    },
-    {
-      label: "One 5 GB upload at 100 Mbps",
-      formula: "5 GB * 8 / 100 Mbps",
-      result: "400 s",
-      note: "Nearly 7 minutes on one request. Gateways and load balancers usually give up long before that."
-    }
+<Estimator
+  title="What proxying would cost in bandwidth"
+  inputs={[
+    { id: "uploads", label: "Uploads per day", min: 1000, max: 10000000, value: 200000, log: true },
+    { id: "size", label: "Average file size", min: 1, max: 2000, value: 50, unit: "MB", log: true },
+    { id: "mbps", label: "A user's upload speed", min: 1, max: 100, value: 10, unit: "Mbit/s", log: true }
+  ]}
+  outputs={[
+    { label: "Average inbound traffic", formula: "uploads * size * 1000000 / 86400", unit: "bytes/s", note: "Proxying sends the same again out to storage. Peaks are higher." },
+    { id: "secs", label: "One upload takes", formula: "size * 8 / mbps", unit: "seconds" },
+    { label: "Uploads in flight", formula: "uploads / 86400 * secs", note: "Each would occupy a connection on your servers." }
   ]}
 />
 
-**Object storage** such as Amazon S3 is built for this: practically unlimited space, extremely durable, and cheap per gigabyte. Databases are not. Large files in database rows bloat backups, slow replication, and push useful data out of memory.
-
-The rule: **files go in object storage, facts about files go in the database.** Consider this pattern once files pass a few megabytes. Below that, sending them through your API may be simpler, and it lets you check them on the way in.
+Small files are different. A 20 KB form field can go through the API: it is simpler and you can check it in place.
 
 </Section>
 
-<Section id="direct-upload" title="Direct Upload With Presigned URLs" eyebrow="02 · The Basic Flow">
+<Section id="path" title="Ticket, then direct transfer" eyebrow="02 · The design">
 
-A **presigned URL** is a temporary permission slip. Your server, which holds the storage credentials, signs a statement such as "whoever has this link may upload this one object in the next 15 minutes". Storage verifies the signature by itself, so your server is not involved in the transfer.
+Your service only hands out a **signed URL**: a link that allows one action on one object until it expires. The client then talks to storage itself.
 
-1. The client asks to upload and sends the file's name, size, and type.
-2. Your API checks that the user is allowed and has space left. It saves a record with status `PENDING` and **chooses the storage key itself**.
-3. It returns a presigned URL. Signing is a local calculation, so this is quick.
-4. The client uploads directly to storage.
-5. Storage tells your system the object exists, and the record becomes `READY`.
-
-```json
-{
-  "id": "file_81c",
-  "owner_id": "user_123",
-  "storage_key": "uploads/user_123/file_81c",
-  "original_name": "holiday.mp4",
-  "size_bytes": 2147483648,
-  "status": "PENDING"
-}
-```
-
-Never build the storage key from the user's file name. Names collide, and a crafted one could overwrite somebody else's file. Keep the original name in the database for display only.
-
-### Preventing Abuse
-
-- **Sign the limits.** Storage enforces only what is in the signature, so include the size and content type. On S3, a presigned `POST` policy can set a size range; a presigned `PUT` can sign an exact length.
-- **Keep the lifetime short.** Anyone holding the link can use it.
-- **Do not trust the contents.** A file labeled `image/png` may be anything. Upload to a separate quarantine area, inspect and scan it, then make it available.
-- **Limit users.** Apply quotas and rate limits when issuing URLs.
-
-</Section>
-
-<Section id="resumable-uploads" title="Resumable Uploads for Large Files" eyebrow="03 · Chunks">
-
-An upload that fails at 99% and starts over will infuriate people. Split the file into **parts**, upload each separately, and only repeat the parts that failed. S3 calls this **multipart upload**; Google Cloud Storage and Azure have their own versions.
-
-1. Start the upload and receive an **upload ID**.
-2. Split the file into parts and get a presigned URL for each.
-3. Upload several parts at once. Storage returns a checksum-like tag (`ETag`) for each.
-4. Finish by sending the list of part numbers and tags. Storage assembles the object.
-
-To **resume**, even after restarting the app, ask storage which parts it already has and upload the rest. Storage is the authority here, not your own notes about progress.
-
-**Choosing a part size** is a balance. Small parts waste little when one fails but add requests. Large parts do the opposite. S3 requires at least 5 MiB for every part except the last, and allows at most 10,000 parts, so very large files need larger parts.
-
-<BackOfEnvelope
-  title="A 5 GB file in 10 MB parts"
-  items={[
-    {
-      label: "Number of parts",
-      formula: "5,000 MB / 10 MB",
-      result: "500 parts"
-    },
-    {
-      label: "Lost when a connection drops",
-      formula: "10 MB per part in progress * 4 at a time",
-      result: "40 MB at most",
-      note: "About 3 seconds of work at 100 Mbps, compared with starting the whole 400 seconds again."
-    }
+<ArchFlow
+  title="Video upload and playback"
+  stages={["Direct upload", "Verify and process", "Fast delivery"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Phone", at: [0, 1] },
+    { id: "api", kind: "service", label: "Media API", sub: "signs URLs", at: [1.5, 0], why: "Checks who you are and what you may upload, then signs. Never touches the bytes." },
+    { id: "db", kind: "db", label: "Metadata DB", sub: "owner, status", at: [3, 0], why: "The list of files and their state. The app reads this, not the bucket." },
+    { id: "s3", kind: "blob", label: "Object storage", sub: "the bytes", at: [3, 2], why: "Built to store huge files cheaply and accept them over plain HTTP." },
+    { id: "q", kind: "queue", label: "Upload events", at: [4.4, 2], since: 1, why: "Storage announces a new object. Delivery can be late or repeated." },
+    { id: "w", kind: "worker", label: "Processor", sub: "scan, transcode", at: [4.4, 0], since: 1, why: "Checks the real content before anyone else can see it." },
+    { id: "cdn", kind: "cdn", label: "CDN", at: [1.5, 2], since: 2, why: "Serves copies near viewers, checking a signed URL or cookie." }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "db" },
+    { from: "app", to: "s3" },
+    { from: "s3", to: "q", since: 1 },
+    { from: "q", to: "w", since: 1 },
+    { from: "w", to: "db", since: 1 },
+    { from: "w", to: "s3", since: 1 },
+    { from: "app", to: "cdn", since: 2 },
+    { from: "cdn", to: "s3", since: 2 }
+  ]}
+  flows={[
+    { id: "up", label: "Upload", steps: [
+      { from: "app", to: "api", packet: "I have 80 MB", say: "Name, size and type, before any bytes." },
+      { from: "api", to: "db", packet: "pending", say: "A row is created first, with a key the server chose." },
+      { from: "api", to: "app", packet: "signed URL", say: "Valid for a few minutes, for that key only." },
+      { from: "app", to: "s3", packet: "PUT 80 MB", tone: "slow", say: "The bytes skip your servers." },
+      { from: "s3", to: "q", packet: "created", tone: "async", say: "Storage reports the object." },
+      { from: "q", to: "w", tone: "async", say: "A processor picks it up." },
+      { from: "w", to: "db", packet: "ready", tone: "ok", say: "Only now is the file visible." }
+    ] },
+    { id: "play", label: "Watch", steps: [
+      { from: "app", to: "api", packet: "video 9?", say: "The API checks permission." },
+      { from: "api", to: "app", packet: "signed link", say: "A short-lived CDN link." },
+      { from: "app", to: "cdn", packet: "Range 0–1MB", say: "The player asks for a slice at a time." },
+      { from: "cdn", to: "s3", packet: "miss", tone: "slow", say: "Only the first viewer in a region reaches storage." },
+      { from: "cdn", to: "app", packet: "bytes", tone: "ok", say: "Later viewers are served from the edge." }
+    ] },
+    { id: "lost", label: "Event never arrives", steps: [
+      { from: "app", to: "s3", packet: "PUT", say: "The upload succeeds." },
+      { from: "s3", to: "q", packet: "created", tone: "fail", down: ["q"], say: "The notification is lost or stuck. The row stays pending." },
+      { from: "w", to: "db", packet: "old pending?", tone: "async", down: ["q"], say: "A sweep finds rows pending too long." },
+      { from: "w", to: "s3", packet: "exists?", tone: "ok", down: ["q"], say: "If the object is there, process it. If not, expire the row." }
+    ] }
   ]}
 />
 
-### Fingerprints
+</Section>
 
-Hash the file's contents, for example with SHA-256, and you get a **fingerprint**. It confirms the upload arrived intact, and it lets you skip uploading something you already have. Dropbox-style sync goes further by fingerprinting each chunk, so changing one part of a big file re-sends only the affected chunks.
+<Section id="big" title="Uploads that survive a bad network" eyebrow="03 · Resume">
 
-Sharing one stored copy **between different users** saves space but can leak information: if an upload finishes instantly, the user learns that someone else already has that file. It also makes a claimed hash dangerous, because knowing a fingerprint must not be enough to gain access to the file. Deduplicating within one account avoids both problems.
+One long request that fails at 99% loses everything. **Multipart upload** splits the file into parts that are sent, retried and tracked separately.
 
-<Callout tone="warn" title="Clean up abandoned uploads">
-Parts from unfinished uploads are stored, and billed, until someone removes them, and they do not appear in a normal file listing. Add a storage lifecycle rule that deletes incomplete uploads after a few days.
+<Steps
+  items={[
+    { title: "Start", text: "The API opens an upload and saves its id on the file's row." },
+    { title: "Sign parts", text: "Each part gets its own signed URL. Sign them in batches so they do not expire while waiting." },
+    { title: "Send in parallel", text: "A few parts at once. A failed part is retried alone. Storage returns a tag (ETag) for each." },
+    { title: "Complete", text: "The client sends the list of tags. The object appears only when this succeeds." },
+    { title: "Clean up", text: "A lifecycle rule deletes unfinished uploads after some days, or you keep paying for orphan parts." }
+  ]}
+/>
+
+On Amazon S3, parts are at least 5 MiB (except the last), there are at most 10,000 of them, and a single non-multipart PUT stops at 5 GB. Google Cloud Storage and Azure offer the same idea under other names.
+
+</Section>
+
+<Section id="truth" title="Two records of one file" eyebrow="04 · Consistency">
+
+The database says what should exist. Storage says what does. No transaction spans both, so give the file a lifecycle and reconcile.
+
+<StateFlow
+  start="pending"
+  states={[
+    { id: "pending", label: "Pending", at: [0, 1], note: "Row exists, bytes may not." },
+    { id: "checking", label: "Checking", at: [2, 1], tone: "compare", note: "In a private area while size, type and malware checks run." },
+    { id: "ready", label: "Ready", at: [4, 0], tone: "done", note: "Downloads are allowed." },
+    { id: "rejected", label: "Rejected", at: [4, 2], tone: "bad", note: "Delete the object, keep the row for the message to the user." }
+  ]}
+  moves={[
+    { from: "pending", to: "checking", label: "object seen" },
+    { from: "checking", to: "ready", label: "passes" },
+    { from: "checking", to: "rejected", label: "fails" },
+    { from: "pending", to: "rejected", label: "timed out" }
+  ]}
+/>
+
+A client saying "done" is a hint. Confirm with storage before moving on, and make the processor safe to run twice.
+
+</Section>
+
+<Section id="serve" title="Downloads and abuse" eyebrow="05 · Delivery">
+
+<TradeoffTable
+  headers={["Risk", "Guard"]}
+  rows={[
+    ["A 50 GB file sent with a 5 MB ticket", "Limit size in the upload policy (an S3 POST policy can; a plain signed PUT cannot set a range), and check after upload"],
+    ["An HTML file posing as an image", "Inspect the bytes, not the file name. Serve user files from a separate domain"],
+    ["A signed link passed around", "Short expiry. It works for anyone who holds it until then"],
+    ["One user filling the bucket", "Quotas and rate limits when you sign"]
+  ]}
+/>
+
+<Callout tone="note" title="When to keep the proxy">
+If every byte must be inspected or transformed before it may be stored, or clients can only reach your domain, stream through your service and budget for it.
 </Callout>
-
-</Section>
-
-<Section id="keeping-state-in-sync" title="Keeping the Database and Storage in Step" eyebrow="04 · Two Sources of Truth">
-
-The file is in one system and its record is in another. No transaction covers both, so they can disagree:
-
-- The upload finished, but the record still says `PENDING`, because the browser closed.
-- The record says `READY`, but the file is missing, because a client lied or a bug marked it early.
-- A file exists with no record, because something failed partway.
-
-Use three layers, each covering the one before:
-
-1. **The client reports completion.** Fast, so the interface updates right away. It can be missing or false, so verify that the object exists and has the expected size before believing it.
-2. **Storage sends an event** when the object is created. It does not depend on the client. It may arrive twice or out of order, so handling it must be safe to repeat.
-3. **A periodic job reconciles.** It finds records that have been `PENDING` too long and checks storage. If the object is there, mark it `READY`. If not, mark the upload failed.
-
-**Move the status forward with a conditional update**, such as `PENDING` to `PROCESSING` only if it is still `PENDING`. Then a repeated event does nothing.
-
-Processing such as making thumbnails, transcoding video, or scanning for viruses starts from that same event and runs in the background.
-
-**Deleting** goes in the opposite order. Mark the record deleted first, so that nobody can open the file, then remove the object, its thumbnails, and any CDN copies in the background. If that fails, you have a wasted file rather than a broken link.
-
-</Section>
-
-<Section id="downloads" title="Fast, Private Downloads" eyebrow="05 · Delivery">
-
-The same reasoning applies on the way out: your API decides **whether** someone may download, and something else sends the bytes.
-
-**Use a CDN.** A reader in Sydney fetching from Virginia waits on every round trip. A CDN keeps copies nearby and takes the load off storage. It helps most when many people want the same files. For a private backup only its owner opens, a signed storage URL is enough.
-
-**Protect private files** with a **signed URL** or signed cookie, which the CDN checks before serving. Use cookies when one page or video loads many files, so you do not sign each one. A signed link works for anyone who has it until it expires, so keep lifetimes short for sensitive files.
-
-**Support partial downloads.** HTTP **range requests** let a client ask for bytes 1,000,000 to 2,000,000. That is how a download resumes and how a video player jumps to the middle. Object storage and CDNs already support it.
-
-**For video, do not send one big file.** Cut it into segments a few seconds long, each at several quality levels, plus a small index file listing them. The player picks a quality for each segment based on the current connection. This is **adaptive bitrate streaming**, and HLS and DASH are the common formats.
-
-**Manage cost.** Sending data out usually costs more than storing it, which is another reason for a CDN. Move files that are rarely opened to cheaper storage tiers automatically, and remember that the cheapest tiers can take hours to retrieve from.
-
-</Section>
-
-<Section id="in-the-interview" title="Using This in an Interview" eyebrow="06 · Delivery & Follow-Ups">
-
-Say it as soon as files appear: "Videos upload directly to S3 with presigned multipart URLs, so our API only handles metadata. An S3 event starts processing, and viewers stream from a CDN." Then spend your time on what is particular to the problem.
-
-Where it shows up:
-
-- **YouTube:** multipart upload, transcoding, adaptive streaming.
-- **Dropbox:** chunk fingerprints, sync, and resuming.
-- **Instagram:** direct upload, several image sizes, CDN.
-- **WhatsApp:** encrypted attachments uploaded separately, with only a reference in the message.
-
-**When not to use it:** small files; uploads you must inspect before accepting, such as a CSV import that should report errors immediately; or rules that require every byte to be checked before it is stored.
-
-<FollowUps
-  items={[
-    {
-      question: "How would you show an accurate progress bar for a large upload?",
-      signal: "The client already knows which parts have finished and how much of each has been sent, so it computes progress locally. After a restart it asks storage which parts exist.",
-      redFlag: "Has the client report progress to the API every second and stores it in the database."
-    },
-    {
-      question: "How do you stop someone sharing a paid video by passing the link around?",
-      signal: "Short-lived signed cookies or URLs tied to a session, and limits on simultaneous streams. Mentions DRM for high-value content, and admits that nothing stops screen recording completely.",
-      redFlag: "Relies on the URL being hard to guess."
-    },
-    {
-      question: "A user deletes a photo. When is it really gone?",
-      signal: "Hidden at once through the database, then removed from storage, resized copies, and the CDN by a background job that retries. Mentions backups, legal deadlines, and links signed before the deletion.",
-      redFlag: "Deletes the database row and forgets the object and its CDN copies."
-    }
-  ]}
-/>
 
 </Section>

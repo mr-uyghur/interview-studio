@@ -1,0 +1,99 @@
+---
+id: "code/linked-list/linked-list-cycle"
+subtitle: "Tell whether a list loops back on itself, using two pointers that move at different speeds."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/linked-list/linked-list-cycle"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "A walk with no exit"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Race two pointers"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Both pointers are inside the loop. Why can fast never skip over slow?"
+      options:
+        - "The distance between them changes by exactly one node per turn"
+        - "The loop always has an even length"
+        - "fast slows down once it enters the loop"
+        - "slow waits for fast at the loop entrance"
+      correctIndex: 0
+      explanation: "fast moves 2 and slow moves 1, so the gap shrinks by 1 each turn. A number that drops by 1 has to pass through 0."
+  - id: "traps"
+    title: "Traps and the harder follow-up"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The pointers have met. How do you find the node where the loop starts?"
+      options:
+        - "It is always the meeting node"
+        - "Put one pointer back at the head, then move both one step at a time until they meet"
+        - "Count the loop length and halve it"
+        - "Keep racing at the same speeds until they meet twice"
+      correctIndex: 1
+      explanation: "The distance from head to entrance matches the distance from the meeting node to the entrance, up to whole laps."
+levelExpectations:
+  mid:
+    - "Writes the two-pointer loop with a safe condition and states O(n) time, O(1) space."
+    - "Compares nodes, not values."
+  senior:
+    - "Argues why the pointers must meet, and within how many turns."
+    - "Finds the loop entrance when asked and explains why that works."
+  staff:
+    - "Spots the same structure in problems with no list, such as repeatedly applying a function until a state repeats."
+---
+
+<Section id="problem" title="A walk with no exit" eyebrow="01 · Understand">
+
+You get the `head` of a linked list. Follow `next` from node to node. Either you reach `null`, or some node points back to an earlier one and you go round forever. Return `true` for the second case.
+
+In the tests, `pos` says which node the last one points back to (`-1` for none). Your function never sees `pos`.
+
+<TryFirst question="How would you solve it if memory did not matter?">
+
+Keep a set of the **nodes** you have visited. Seeing one twice means a loop. That is `O(n)` time and `O(n)` space, and the interviewer will ask for `O(1)` space.
+
+</TryFirst>
+
+</Section>
+
+<Section id="idea" title="Race two pointers" eyebrow="02 · Idea">
+
+Send `slow` one node at a time and `fast` two.
+
+- **No loop:** `fast` hits the end first. Done.
+- **Loop:** neither can leave it. Once both are inside, count the steps from `fast` forward to `slow`. Each turn that number drops by exactly 1, so it reaches 0.
+
+Play the animation and watch the `gap` value. The catch comes before `slow` finishes its first lap, so the total work is `O(n)`.
+
+</Section>
+
+<Section id="traps" title="Traps and the harder follow-up" eyebrow="03 · Interview">
+
+<KeyIdeas
+  items={[
+    { icon: "alert", title: "Guard both hops", text: "Check fast and fast.next before reading fast.next.next. Otherwise a straight list crashes at its end." },
+    { icon: "target", title: "Same node, not same value", text: "Lists can repeat values. Compare the node objects (is in Python, === in TypeScript)." },
+    { icon: "clock", title: "Move, then compare", text: "Both start at the head, so comparing before moving reports a loop in every non-empty list." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Return the node where the loop begins.",
+      signal: "After the meeting, restart one pointer at head and step both by one. Say the tail is a nodes long. fast walked twice as far as slow, so slow's distance is a whole number of laps. Walking a more steps from the meeting node therefore lands on the entrance.",
+      redFlag: "Falls back to a visited set without trying to reason about the distances."
+    },
+    {
+      question: "Where else does this trick work?",
+      signal: "Any sequence where each state has one next state: the happy number problem, or finding the duplicate in an array of n+1 values from 1 to n."
+    }
+  ]}
+/>
+
+</Section>

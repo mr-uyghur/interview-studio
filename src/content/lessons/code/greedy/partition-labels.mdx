@@ -1,0 +1,90 @@
+---
+id: "code/greedy/partition-labels"
+subtitle: "Cut a string into as many pieces as possible while keeping every copy of a letter in one piece."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/greedy/partition-labels"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way: only the problem statement and section titles could be compared. The explanation, proof and follow-ups are our own"
+sections:
+  - id: "cuts"
+    title: "Where may you cut?"
+    eyebrow: "01 · Understand"
+  - id: "stretch"
+    title: "Stretch, then cut"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why cut as soon as a cut is allowed, instead of waiting for a better place?"
+      options:
+        - "Longer pieces are not allowed"
+        - "Whether a later position is a legal cut does not depend on the cuts made before it, so an early cut costs nothing"
+        - "The next letter is always new"
+        - "It keeps all pieces the same size"
+      correctIndex: 1
+      explanation: "A position is legal when no letter appears on both sides of it. That is a fact about the string alone, so taking every legal cut is best."
+  - id: "cousins"
+    title: "The same move elsewhere"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "In `abcab`, how many pieces can you get?"
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "5"
+      correctIndex: 0
+      explanation: "`a` spans positions 0 to 3 and `b` spans 1 to 4. The spans overlap and cover everything, so no cut is possible."
+levelExpectations:
+  mid:
+    - "Records last positions first, then makes one pass that grows the current end."
+  senior:
+    - "Explains why cutting at the first legal position is optimal."
+    - "States the space as bounded by the alphabet."
+  staff:
+    - "Sees it as merging the letters' intervals, and handles the streaming case where last positions are unknown."
+---
+
+<Section id="cuts" title="Where may you cut?" eyebrow="01 · Understand">
+
+Split a lowercase string into consecutive pieces so that **no letter shows up in two pieces**. Make as many pieces as you can, and return their sizes in order.
+
+For `xyxzz` the answer is `[3, 2]`: `xyx` then `zz`. Cutting between the two `z`s would put `z` in two places.
+
+A cut after position `i` is legal when nothing on the left appears again on the right. Checking that by rescanning at every position is `O(n²)`.
+
+</Section>
+
+<Section id="stretch" title="Stretch, then cut" eyebrow="02 · Idea">
+
+First record where each letter appears **last**.
+
+Then walk the string holding one piece open. Each letter you meet may push the piece's `end` further out, to that letter's last position. When `i` catches up with `end`, every letter inside is finished: cut.
+
+The greedy step is safe for two reasons. Before `i` reaches `end`, some letter in the piece still appears later, so cutting is **impossible**. At `end`, cutting is possible, and it never spoils a later cut.
+
+</Section>
+
+<Section id="cousins" title="The same move elsewhere" eyebrow="03 · Interview">
+
+Each letter covers a span, from its first position to its last. The pieces are what you get after merging overlapping spans.
+
+<StepPlayer
+  title="The spans in xyxzz"
+  frames={[
+    { title: "One span per letter", note: "x covers 0 to 2, y covers 1 to 1, z covers 3 to 4.", panels: [{ kind: "intervals", label: "letter spans", items: [{ start: 0, end: 2, label: "x", row: 0, id: "x" }, { start: 1, end: 1, label: "y", row: 1, id: "y" }, { start: 3, end: 4, label: "z", row: 0, id: "z" }], min: 0, max: 5 }] },
+    { title: "Merge the spans that overlap", note: "y lies inside x. z starts after x ends, so it stays separate: two pieces, of sizes 3 and 2.", panels: [{ kind: "intervals", label: "letter spans", items: [{ start: 0, end: 2, label: "size 3", row: 0, id: "x", tone: "done" }, { start: 3, end: 4, label: "size 2", row: 0, id: "z", tone: "done" }], min: 0, max: 5 }] }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "What is the space cost?", signal: "`O(1)` beyond the output for this problem: at most 26 entries. With an arbitrary alphabet it is `O(k)` for k distinct symbols." },
+    { question: "The string is a stream and you cannot look ahead.", signal: "No cut is ever final: any earlier letter may return. You would merge pieces when a known letter reappears.", redFlag: "Emits pieces as soon as they look closed." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,182 @@
+---
+id: "system-design/problem-breakdowns/leetcode"
+subtitle: "An online judge: run code from strangers safely, survive contest spikes, and keep a live ranking."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Submission rates, CPU seconds per submission and sandbox limits are our own example values."
+sections:
+  - id: "problem"
+    title: "Where the difficulty hides"
+    eyebrow: "01 · Scope"
+  - id: "design"
+    title: "Grow the judge"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "Where should the comparison with the expected outputs happen?"
+      options:
+        - "Inside the sandbox, next to the user's code"
+        - "In the browser, after downloading the answers"
+        - "In a trusted process outside the sandbox"
+        - "In the database with a trigger"
+      correctIndex: 2
+      explanation: "Code in the sandbox may read any file there. If the answers sit beside it, a submission can print them without solving anything."
+  - id: "cage"
+    title: "The cage around user code"
+    eyebrow: "03 · Isolation"
+  - id: "board"
+    title: "A ranking that stays right"
+    eyebrow: "04 · Leaderboard"
+    checkpoint:
+      prompt: "A queue delivers the same accepted submission twice. Which leaderboard update is safe?"
+      options:
+        - "Add the problem's points to the user's score"
+        - "Recompute the user's score from their solved problems and overwrite it"
+        - "Ignore all updates during the contest"
+        - "Lock the whole leaderboard for each verdict"
+      correctIndex: 1
+      explanation: "Overwriting with a value derived from stored results gives the same answer however often it runs. Adding points counts the duplicate twice."
+levelExpectations:
+  mid:
+    - "Problem, submission and result model with a working submit path."
+    - "Runs code somewhere isolated, with a time limit."
+  senior:
+    - "Queues submissions and returns results asynchronously."
+    - "Names concrete sandbox limits and says what containers do not protect against."
+    - "Serves the ranking from a sorted set instead of a repeated database aggregate."
+  staff:
+    - "Sizes the runner fleet for a contest start and end, and plans for it ahead of time."
+    - "Keeps verdicts fair: same hardware class, repeatable limits, rejudging."
+---
+
+<Section id="problem" title="Where the difficulty hides" eyebrow="01 · Scope">
+
+Users browse problems, submit solutions, get a verdict within a few seconds, and compete in timed contests with a live ranking. The catalogue is tiny: a few thousand problems. Nothing here needs sharding.
+
+The hard parts are that you **execute untrusted code**, and that a contest sends everyone at once.
+
+<Estimator
+  title="Contest load"
+  inputs={[
+    { id: "people", label: "Contestants", min: 1000, max: 500000, value: 100000, log: true },
+    { id: "subs", label: "Submissions each", min: 1, max: 40, value: 10, step: 1 },
+    { id: "mins", label: "Contest length", min: 30, max: 180, value: 90, step: 15, unit: "min" },
+    { id: "peak", label: "Peak over average", min: 1, max: 20, value: 5, step: 1, unit: "×" },
+    { id: "cpu", label: "CPU seconds per submission", min: 0.5, max: 30, value: 5, step: 0.5, unit: "s" }
+  ]}
+  outputs={[
+    { id: "avg", label: "Average submissions per second", formula: "people * subs / (mins * 60)", unit: "/s" },
+    { id: "top", label: "Peak submissions per second", formula: "avg * peak", unit: "/s" },
+    { label: "CPU cores busy at peak", formula: "ceil(top * cpu)", note: "Judging dominates the bill. The web tier is small beside it." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Grow the judge" eyebrow="02 · Architecture">
+
+`POST /submissions` returns an id at once. The browser then polls `GET /submissions/{id}` about once a second until a verdict appears. Polling is enough for a wait of a few seconds.
+
+<ArchFlow
+  title="Online judge"
+  stages={["It works", "Safe and buffered", "Contest day"]}
+  nodes={[
+    { id: "user", kind: "client", label: "Coder", at: [0, 1] },
+    { id: "cdn", kind: "cdn", label: "CDN", sub: "problem pages", at: [1.3, 0], since: 2, why: "Statements are identical for everyone, so the contest start does not hit your servers." },
+    { id: "api", kind: "service", label: "Web API", at: [1.3, 1], why: "Lists problems, records submissions, answers status polls." },
+    { id: "run", kind: "service", label: "Runner", sub: "one machine", at: [3.9, 1], until: 0, why: "Takes work straight from the API. A burst leaves requests hanging." },
+    { id: "queue", kind: "queue", label: "Submission queue", at: [2.6, 2], since: 1, why: "Absorbs spikes. A message is removed only after its verdict is stored." },
+    { id: "box", kind: "worker", label: "Sandbox fleet", sub: "one use each", at: [4, 2], since: 1, copies: 3, why: "Runs one submission in a locked sandbox, then throws the sandbox away." },
+    { id: "db", kind: "db", label: "Main database", sub: "problems, verdicts", at: [2.6, 1], why: "Problems, test file references, submissions and results." },
+    { id: "rank", kind: "cache", label: "Ranking", sub: "Redis sorted set", at: [2.6, 0], since: 2, why: "Keeps users ordered by score, so top 50 and my rank are cheap." }
+  ]}
+  edges={[
+    { from: "user", to: "api" },
+    { from: "api", to: "db" },
+    { from: "api", to: "run", until: 0 },
+    { from: "run", to: "db", until: 0 },
+    { from: "api", to: "queue", since: 1 },
+    { from: "queue", to: "box", since: 1 },
+    { from: "box", to: "db", since: 1 },
+    { from: "user", to: "cdn", since: 2 },
+    { from: "cdn", to: "api", label: "on a miss", since: 2 },
+    { from: "box", to: "rank", since: 2 },
+    { from: "api", to: "rank", since: 2 }
+  ]}
+  flows={[
+    { id: "submit", label: "Submit a solution", steps: [
+      { from: "user", to: "api", packet: "code, Python", say: "The source arrives. Size and rate limits are checked first." },
+      { from: "api", to: "db", packet: "pending", say: "The submission is saved, then its id is returned." },
+      { from: "api", to: "queue", packet: "sub 9812", tone: "async", say: "Only the id travels. The worker reads the rest." },
+      { from: "queue", to: "box", packet: "sub 9812", say: "A free worker starts a fresh sandbox and runs the tests." },
+      { from: "box", to: "db", packet: "accepted, 84 ms", say: "The trusted side compares output and stores the verdict." },
+      { from: "box", to: "rank", packet: "set score", tone: "async", say: "An accepted contest submission updates the ranking." }
+    ] },
+    { id: "board", label: "Watch the ranking", steps: [
+      { from: "user", to: "api", packet: "GET top 50", say: "Browsers ask every few seconds." },
+      { from: "api", to: "rank", packet: "ZREVRANGE", say: "The sorted set returns the top page. The database is not asked to sort anything." },
+      { from: "api", to: "user", packet: "ranks", say: "A few seconds of staleness is fine here." }
+    ] },
+    { id: "crash", label: "A runner is lost", steps: [
+      { from: "queue", to: "box", packet: "sub 9813", say: "A worker takes a submission." },
+      { from: "queue", to: "box", packet: "machine dies", tone: "fail", down: ["box"], say: "No verdict is stored and the message is never removed." },
+      { from: "queue", to: "box", packet: "redelivered", tone: "slow", say: "After a timeout another worker gets it. After a few failures, park it and report an internal error rather than a wrong answer." }
+    ] }
+  ]}
+/>
+
+At a contest start, scale the fleet up **before** the clock. New machines take minutes, and the queue turns that delay into waiting. See how fast a small shortfall grows, then add workers until it drains.
+
+<Concept3D scene="backpressure" set={{ rate: 12, workers: 5 }} title="Submissions against runners" />
+
+</Section>
+
+<Section id="cage" title="The cage around user code" eyebrow="03 · Isolation">
+
+Assume every submission is hostile. It may loop forever, fork endlessly, fill the disk, read secrets or attack your network.
+
+<Approaches
+  title="Where does the code run?"
+  items={[
+    { name: "Inside the API process", verdict: "breaks", how: "Call the interpreter from the web server. One submission can read database passwords or take the site down.", bad: ["No boundary at all"] },
+    { name: "Container per submission", verdict: "works", how: "A fresh container with limits and a system call filter. It starts fast and packs tightly, but all containers share one host kernel.", good: ["Cheap and quick to start"], bad: ["A kernel bug can cross the boundary"], pick: "Hardened, on machines that hold nothing valuable." },
+    { name: "MicroVM per submission", verdict: "scales", how: "Each run gets a small virtual machine with its own kernel, for example Firecracker. Keep a warm pool so boot time is not added to the verdict.", good: ["A much stronger wall", "Still starts in well under a second"], bad: ["More to operate"], pick: "The public can submit anything." }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["Attack", "Limit that stops it"]}
+  rows={[
+    ["Endless loop", "CPU time and wall-clock limits, enforced from outside"],
+    ["Fork bomb", "Cap on processes"],
+    ["Memory hog", "Hard memory limit, reported as its own verdict"],
+    ["Stealing data, calling out", "No network at all"],
+    ["Tampering with the machine", "Read-only filesystem, small scratch space, non-root user"],
+    ["Gigabytes of printing", "Cap on output size"]
+  ]}
+/>
+
+One test set should serve every language. Store inputs and expected values as JSON, and write one small harness per language that parses input, calls the user's function and serialises the result. Trees and linked lists travel as arrays.
+
+</Section>
+
+<Section id="board" title="A ranking that stays right" eyebrow="04 · Leaderboard">
+
+Rank by points, then by lower penalty time. A sorted set holds one number per member, so pack both into it: `score = points × 10,000,000 − penalty_seconds`. Penalty stays far below ten million, so points always win.
+
+The database stays the truth. After an accepted verdict, recompute that user's score from their stored results and `ZADD` it. If Redis is lost, replay the results to rebuild it.
+
+<FlipCards
+  cards={[
+    { front: "Why not `ORDER BY` in the database?", back: "Thousands of viewers polling would re-aggregate every submission again and again. A sorted set updates one member in logarithmic time." },
+    { front: "Verdict times vary between machines. So what?", back: "Use one machine type per contest, do not overpack cores, and allow per-language limits. Borderline results can be rejudged." },
+    { front: "A test case turns out to be wrong.", back: "Keep every submission and a test version. Fix the data, rejudge the affected ones through the same queue, then rebuild the ranking." },
+    { front: "Someone floods you with submissions.", back: "Rate limit per user, and keep practice traffic in a separate queue so it cannot slow the contest." }
+  ]}
+/>
+
+</Section>

@@ -1,5 +1,6 @@
 'use client';
 
+import { Inline } from '../Inline';
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { PanelView } from './Panels';
@@ -102,7 +103,7 @@ export function VizPlayer({ frames, onFrame, compact = false, globalKeys = false
       onKeyDown={globalKeys ? undefined : onKey}
     >
       <div className={`flex items-baseline justify-between gap-3 ${compact ? 'px-3 pt-2' : 'px-5 pt-4'}`}>
-        <p className="font-sans text-sm font-semibold text-ink">{frame.title}</p>
+        <p className="font-sans text-sm font-semibold text-ink"><Inline>{frame.title}</Inline></p>
         <p className="shrink-0 font-mono text-xs tabular-nums text-ink-muted">
           {i + 1} / {frames.length}
         </p>
@@ -113,7 +114,7 @@ export function VizPlayer({ frames, onFrame, compact = false, globalKeys = false
           compact ? 'min-h-10 px-3 pt-0.5' : 'min-h-12 px-5 pt-1'
         }`}
       >
-        {frame.note}
+        <Inline>{frame.note}</Inline>
       </p>
 
       <div

@@ -1,0 +1,101 @@
+---
+id: "code/prefix-sum/subarray-sum-equals-k"
+subtitle: "Count the contiguous blocks that add up to k, even with negative numbers, in one pass."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/prefix-sum/subarray-sum-equals-k"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "count"
+    title: "Count the blocks"
+    eyebrow: "01 · Understand"
+  - id: "lookback"
+    title: "Look back, not across"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The running total is 9 and `k` is 4. What do you look up?"
+      options:
+        - "How many earlier totals were 4"
+        - "How many earlier totals were 5"
+        - "How many earlier totals were 13"
+        - "Whether any item equals 5"
+      correctIndex: 1
+      explanation: "A block ending here is the current total minus an earlier one. 9 - x = 4 gives x = 5."
+  - id: "traps"
+    title: "Traps"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why does a sliding window fail on this problem?"
+      options:
+        - "It costs more memory than a map"
+        - "It only works on sorted arrays"
+        - "With negatives, growing the window can lower the sum, so there is no rule for moving its ends"
+        - "It cannot count more than one answer"
+      correctIndex: 2
+      explanation: "The window needs sums that only rise when it grows. Negative numbers break that."
+levelExpectations:
+  mid:
+    - "Explains the total-minus-k lookup and seeds the map with 0."
+    - "Stores counts, not just which totals were seen."
+  senior:
+    - "Justifies why a sliding window is wrong here."
+    - "Mentions that hash lookups are O(1) on average, not worst case."
+  staff:
+    - "Carries the same remember-the-earlier-prefix pattern to remainders, balances and tree paths."
+---
+
+<Section id="count" title="Count the blocks" eyebrow="01 · Understand">
+
+Given whole numbers `nums`, which may be negative, and a target `k`, return **how many** contiguous subarrays sum to `k`.
+
+In `[2, 3, -2, 4, -1, 2]` with `k = 5` there are three: `[2, 3]`, `[3, -2, 4]` and `[4, -1, 2]`.
+
+Trying every start and end, keeping a running sum, takes `O(n²)`.
+
+</Section>
+
+<Section id="lookback" title="Look back, not across" eyebrow="02 · Idea">
+
+A block is a long prefix with a shorter prefix cut off its front:
+
+`sum of block = total at its end - total just before its start`
+
+So while standing at one end, you do not search for starts. You ask: **how many earlier totals equal `total - k`?** Each of those is one block ending here.
+
+A hash map of totals seen so far answers that instantly.
+
+<SequencePlayer
+  actors={[{ id: "scan", label: "Scan" }, { id: "map", label: "Totals map" }]}
+  steps={[
+    { from: "scan", to: "map", text: "start: total 0, once", state: { total: 0, found: 0 } },
+    { from: "scan", to: "map", text: "total 2: seen -3?", note: "No. Then record 2.", state: { total: 2, found: 0 } },
+    { from: "map", to: "scan", text: "total 5: 0 seen once", note: "Block [2, 3]. Then record 5.", tone: "done", state: { total: 5, found: 1 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Traps" eyebrow="03 · Interview">
+
+- **Forgetting `{0: 1}`** misses every block that starts at index 0.
+- **Recording before looking up** counts empty blocks when `k = 0`.
+- **A set instead of counts** undercounts: the same total can occur many times, and each is a different start.
+
+<FollowUps
+  items={[
+    {
+      question: "Find the longest such subarray instead.",
+      signal: "Store the first index where each total appeared, never overwrite it, and take the widest gap."
+    },
+    {
+      question: "Count subarrays whose sum is divisible by k.",
+      signal: "Two prefixes must leave the same remainder, so count remainders. In languages where % can be negative, shift it into the range 0 to k - 1.",
+      redFlag: "Tests every multiple of k."
+    }
+  ]}
+/>
+
+</Section>

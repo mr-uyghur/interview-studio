@@ -1,0 +1,105 @@
+---
+id: "code/breadth-first-search/rightmost-node"
+subtitle: "See a tree from its right side by keeping the last node popped from every level."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/breadth-first-search/rightmost-node"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "The view from the right"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "The left subtree is two levels deeper than the right subtree. Can a left-subtree node be in the answer?"
+      options:
+        - "No, only right children qualify"
+        - "Only if it is a right child itself"
+        - "Yes, on any depth the right subtree does not reach"
+        - "Only if the tree is a search tree"
+      correctIndex: 2
+      explanation: "Rightmost is decided per depth. Where nothing exists further right, the left subtree's node is the visible one."
+  - id: "idea"
+    title: "Keep the last pop"
+    eyebrow: "02 · Idea"
+  - id: "traps"
+    title: "The other way in"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You write it with DFS, visiting the right child first. When should a value be recorded?"
+      options:
+        - "At every leaf"
+        - "When its depth equals the number of values recorded so far"
+        - "When the node has no right child"
+        - "After both recursive calls return"
+      correctIndex: 1
+      explanation: "Right-first order means the first visit to a new depth is its rightmost node. The list length tells you whether this depth is new."
+levelExpectations:
+  mid:
+    - "Avoids the trap of walking only right child pointers."
+    - "Records the node at index `size - 1`."
+  senior:
+    - "Offers both BFS and right-first DFS, with their memory costs."
+  staff:
+    - "Picks between them from the tree's shape: wide trees favour DFS, long chains favour BFS."
+---
+
+<Section id="problem" title="The view from the right" eyebrow="01 · Understand">
+
+Stand to the right of a binary tree and look left. At each depth you see one node. Return those values from top to bottom.
+
+The tempting shortcut is to follow `node.right` from the root. It fails here:
+
+<StepPlayer
+  title="Following right pointers only"
+  frames={[
+    { title: "Walk 2, then 4, then 5", note: "The right spine ends at depth 2.", panels: [
+      { kind: "tree", root: "a", nodes: [
+        { id: "a", value: 2, left: "b", right: "c", tone: "done" },
+        { id: "b", value: 7, left: "d" },
+        { id: "c", value: 4, right: "e", tone: "done" },
+        { id: "d", value: 9, left: "f" },
+        { id: "e", value: 5, tone: "done" },
+        { id: "f", value: 1 }
+      ] }
+    ] },
+    { title: "Depth 3 was missed", note: "Node 1 is alone at depth 3, so nothing hides it, although it is far to the left.", panels: [
+      { kind: "tree", root: "a", nodes: [
+        { id: "a", value: 2, left: "b", right: "c", tone: "done" },
+        { id: "b", value: 7, left: "d" },
+        { id: "c", value: 4, right: "e", tone: "done" },
+        { id: "d", value: 9, left: "f" },
+        { id: "e", value: 5, tone: "done" },
+        { id: "f", value: 1, tone: "bad" }
+      ] }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="idea" title="Keep the last pop" eyebrow="02 · Idea">
+
+"Rightmost at each depth" is a question about levels, so search level by level.
+
+Children are pushed left before right, and parents are processed left to right. Each level therefore sits in the queue in left-to-right order. The pop number `size - 1` is the last of its level, so it is the one you see.
+
+Every node still has to be popped, even the hidden ones, because any of them may have the only deeper child. That makes it `O(n)` time.
+
+</Section>
+
+<Section id="traps" title="The other way in" eyebrow="03 · Interview">
+
+<Approaches
+  title="Two good answers"
+  items={[
+    { name: "Level-order search", verdict: "scales", how: "Keep the last pop of each level.", good: ["Reads like the problem statement", "No recursion limit"], bad: ["Queue holds a whole level"] },
+    { name: "DFS, right child first", verdict: "scales", how: "Carry the depth. The first node to reach a new depth is its rightmost one.", good: ["Memory follows height, not width"], bad: ["A long chain can exceed the recursion limit"] }
+  ]}
+/>
+
+For the **left** view, keep pop number 0 instead. For the bottom-left value of the tree, keep pop number 0 of the final level.
+
+</Section>

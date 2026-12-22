@@ -1,0 +1,90 @@
+---
+id: "code/trie/prefix-matching"
+subtitle: "List every word under a prefix: walk down to it, then collect everything below."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/trie/prefix-matching"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "What a search box suggests"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Walk, then collect"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "During the depth-first search, why pop a letter after returning from a child?"
+      options:
+        - "To delete the word from the trie"
+        - "So the path matches the node you are back on before trying a sibling"
+        - "To keep the results sorted"
+        - "Popping is only needed for duplicates"
+      correctIndex: 1
+      explanation: "The list is shared by all calls. Without the pop, a sibling's word would carry the previous branch's letters."
+  - id: "traps"
+    title: "Cost and the real version"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "A prefix matches a million words but you show five. What is the best change?"
+      options:
+        - "Collect all, then sort and cut to five"
+        - "Use a longer prefix"
+        - "Keep each node's top five words, updated when words or scores change"
+        - "Switch to breadth-first search"
+      correctIndex: 2
+      explanation: "The read becomes a walk plus five items. You pay on writes and in memory, which suits a read-heavy suggestion box."
+levelExpectations:
+  mid:
+    - "Walks to the prefix node and collects words with a depth-first search."
+  senior:
+    - "States cost in terms of the subtree and output, and builds strings only at word ends."
+  staff:
+    - "Designs ranked top-k suggestions and discusses memory and update cost."
+---
+
+<Section id="problem" title="What a search box suggests" eyebrow="01 · Understand">
+
+Given a list of words and a prefix, return every word that starts with it. Order does not matter.
+
+```text
+words = map, maple, march, mat, sun     prefix = "ma"
+→ map, maple, march, mat
+```
+
+Checking each word is fine once. It hurts when the list is large and every keystroke asks again.
+
+</Section>
+
+<Section id="idea" title="Walk, then collect" eyebrow="02 · Idea">
+
+Build the trie once, then answer in two moves.
+
+1. **Walk** one child per prefix letter. A missing child means no matches.
+2. **Collect** with a depth-first search below that node, recording a word at every end mark.
+
+Keep one shared list of letters for the current path: push going down, pop coming back. Join it into a string only when you record a word, so dead-end letters cost nothing extra.
+
+Follow the stack panel as the search backs out of `maple` and into `march`.
+
+</Section>
+
+<Section id="traps" title="Cost and the real version" eyebrow="03 · Interview">
+
+The walk costs the prefix length `P`. The search visits every node under it, `S`, and writing the answers costs their total length.
+
+- **A matched word can have children.** Record it and continue.
+- **Deep recursion** is bounded by the longest word, so it is safe for ordinary text.
+
+<Approaches
+  title="Serving suggestions"
+  items={[
+    { name: "Scan every word", verdict: "works", how: "Test each word's beginning.", good: ["No setup"], bad: ["Cost grows with the dictionary"] },
+    { name: "Sorted array", verdict: "works", how: "Binary search to the first match, then read forward.", good: ["Compact", "Matches are adjacent"], bad: ["Inserts shift elements"] },
+    { name: "Trie with top-k per node", verdict: "scales", how: "Each node caches its best few words.", good: ["Read cost ignores dictionary size"], bad: ["More memory, slower updates"] }
+  ]}
+/>
+
+</Section>

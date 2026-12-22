@@ -1,0 +1,103 @@
+---
+id: "code/heap/kth-largest-element-in-an-array"
+subtitle: "Find the k-th largest number by keeping only the k best seen so far."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/heap/kth-largest-element-in-an-array"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "ask"
+    title: "What is being asked"
+    eyebrow: "01 · Understand"
+  - id: "club"
+    title: "A club with k seats"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You want the k-th largest. Why is a min-heap the right choice?"
+      options:
+        - "It sorts the input"
+        - "The value to evict is the smallest of the k kept, and it must be on top"
+        - "Max-heaps cannot hold duplicates"
+        - "It makes each push O(1)"
+      correctIndex: 1
+      explanation: "Each newcomer is compared with the weakest member. A min-heap shows that member instantly."
+  - id: "choose"
+    title: "Choosing a method"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Numbers arrive forever and you must report the k-th largest after each one. What still works?"
+      options:
+        - "Quickselect once"
+        - "Sorting once"
+        - "The size-k min-heap"
+        - "A max-heap of size one"
+      correctIndex: 2
+      explanation: "The heap only needs the current k best, so it handles a stream in O(k) memory."
+levelExpectations:
+  mid:
+    - "Codes the size-k heap and states O(n log k) time."
+    - "Confirms that duplicates count as separate ranks."
+  senior:
+    - "Compares heap, sorting and quickselect, including worst cases."
+    - "Notes that the heap works on a stream."
+  staff:
+    - "Discusses data split across machines: take the top k on each, then merge those."
+---
+
+<Section id="ask" title="What is being asked" eyebrow="01 · Understand">
+
+Given exam scores `[71, 88, 93, 88]` and `k = 2`, the order from the top is 93, 88, 88, 71, so the answer is **88**.
+
+Duplicates take separate places. This is the k-th item in descending order, not the k-th distinct value.
+
+</Section>
+
+<Section id="club" title="A club with k seats" eyebrow="02 · Idea">
+
+Read the numbers once. Keep a min-heap of at most `k`.
+
+- A seat is free: the number joins.
+- Full, and the number beats the weakest member: it replaces them.
+- Otherwise: ignore it.
+
+At the end the weakest member is the k-th largest.
+
+It is safe to drop a value because k others already rank at or above it, and more numbers can only push it further down.
+
+<Estimator
+  inputs={[
+    { id: "n", label: "Numbers", min: 1000, max: 1000000000, value: 10000000, log: true },
+    { id: "k", label: "k", min: 2, max: 100000, value: 100, log: true }
+  ]}
+  outputs={[
+    { id: "sortwork", label: "Sort: about n log2 n steps", formula: "n * log2(n)" },
+    { id: "heapwork", label: "Heap: at most about n log2 k steps", formula: "n * log2(k)" },
+    { label: "Heap memory (8 bytes each)", formula: "k * 8", unit: "bytes" }
+  ]}
+/>
+
+</Section>
+
+<Section id="choose" title="Choosing a method" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three answers, and when each wins"
+  items={[
+    { name: "Sort, then index", verdict: "works", how: "Sort descending and take position k − 1.", good: ["One or two lines"], bad: ["O(n log n) even when k is tiny"] },
+    { name: "Quickselect", verdict: "scales", how: "Partition around a random pivot and keep only the side that holds rank k.", good: ["O(n) expected", "O(1) extra space if iterative and in place"], bad: ["O(n²) worst case", "Needs all data at once and reorders it"] },
+    { name: "Min-heap of size k", verdict: "scales", how: "Keep the k largest and evict the smallest.", good: ["O(n log k) worst case", "Works on a stream"], bad: ["Slower than quickselect when k is near n"], pick: "Code this unless the interviewer asks for average O(n)." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "What if k is close to n?", signal: "Look for the (n − k + 1)-th smallest with a max-heap of that size, which is now small." },
+    { question: "Values are integers from 0 to 1000. Better?", signal: "Count each value, then walk down from 1000 until k items are covered. O(n + range).", redFlag: "Sorts anyway." }
+  ]}
+/>
+
+</Section>

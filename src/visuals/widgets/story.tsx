@@ -1,5 +1,6 @@
 'use client';
 
+import { Inline } from '../Inline';
 import {
   AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, Clock, Database, Eye, Gauge, GitBranch, Key, Layers, Lightbulb,
   Lock, MessageSquare, Pause, Play, RefreshCw, RotateCcw, Scale, Search, Server, Shield, Target, TrendingUp, Users, X, Zap,
@@ -36,8 +37,8 @@ export function KeyIdeas(props: z.infer<typeof KeyIdeasSchema>) {
         return (
           <li key={i.title} className="rounded-xl border border-hairline bg-surface p-4">
             <Icon className="h-5 w-5 text-accent" aria-hidden />
-            <p className="mt-2.5 font-sans text-sm font-semibold leading-snug text-ink">{i.title}</p>
-            <p className="mt-1 font-sans text-sm leading-relaxed text-ink-secondary">{i.text}</p>
+            <p className="mt-2.5 font-sans text-sm font-semibold leading-snug text-ink"><Inline>{i.title}</Inline></p>
+            <p className="mt-1 font-sans text-sm leading-relaxed text-ink-secondary"><Inline>{i.text}</Inline></p>
           </li>
         );
       })}
@@ -86,7 +87,7 @@ export function Approaches(props: z.infer<typeof ApproachesSchema>) {
         })}
       </div>
       <div role="tabpanel" className="px-5 py-4">
-        <p className="max-w-measure font-sans text-[0.9375rem] leading-relaxed text-ink-secondary">{it.how}</p>
+        <p className="max-w-measure font-sans text-[0.9375rem] leading-relaxed text-ink-secondary"><Inline>{it.how}</Inline></p>
         {(it.good || it.bad) && (
           <div className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
             {([['good', it.good, Check, 'done'], ['bad', it.bad, X, 'bad']] as const).map(([k, list, Icon, tone]) =>
@@ -95,7 +96,7 @@ export function Approaches(props: z.infer<typeof ApproachesSchema>) {
                   {list.map((s) => (
                     <li key={s} className="flex gap-2 font-sans text-sm leading-relaxed text-ink-secondary">
                       <Icon className="mt-1 h-3.5 w-3.5 shrink-0" style={{ color: TONE_VAR[tone] }} aria-label={k === 'good' ? 'Strength' : 'Weakness'} />
-                      {s}
+                      <span><Inline>{s}</Inline></span>
                     </li>
                   ))}
                 </ul>
@@ -105,7 +106,7 @@ export function Approaches(props: z.infer<typeof ApproachesSchema>) {
         )}
         {it.pick && (
           <p className="mt-3.5 rounded-lg bg-accent-soft px-3.5 py-2.5 font-sans text-sm leading-relaxed text-ink">
-            <strong className="font-semibold">Pick it when:</strong> {it.pick}
+            <strong className="font-semibold">Pick it when:</strong> <Inline>{it.pick}</Inline>
           </p>
         )}
       </div>
@@ -123,7 +124,7 @@ const SequenceSchema = z.object({
     to: z.string(),
     text: z.string().max(46),
     note: z.string().max(240).optional(),
-    tone: z.enum(['active', 'compare', 'done', 'bad', 'alt']).optional(),
+    tone: z.enum(['idle', 'active', 'compare', 'done', 'bad', 'alt', 'mute']).optional(),
     dashed: z.boolean().optional(),
     /** Shared values after this step, e.g. { balance: 100 }. */
     state: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
@@ -232,7 +233,7 @@ const StateFlowSchema = z.object({
     /** [column, row], columns 0–4, rows 0–3. */
     at: z.tuple([z.number().min(0).max(5), z.number().min(0).max(4)]),
     note: z.string().max(200).optional(),
-    tone: z.enum(['active', 'compare', 'done', 'bad', 'alt']).optional(),
+    tone: z.enum(['idle', 'active', 'compare', 'done', 'bad', 'alt', 'mute']).optional(),
   })).min(2).max(12),
   moves: z.array(z.strictObject({ from: z.string(), to: z.string(), label: z.string().max(34) })).min(1).max(24),
 }).superRefine((p, ctx) => {
@@ -284,7 +285,7 @@ export function StateFlow(props: z.infer<typeof StateFlowSchema>) {
         </svg>
       </div>
       <div className="border-t border-hairline px-5 py-3">
-        <p className="min-h-6 font-sans text-sm leading-relaxed text-ink" aria-live="polite"><strong className="font-semibold">{cur.label}.</strong> {cur.note}</p>
+        <p className="min-h-6 font-sans text-sm leading-relaxed text-ink" aria-live="polite"><strong className="font-semibold">{cur.label}.</strong> <Inline>{cur.note}</Inline></p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {next.length ? next.map((m) => (
             <button key={m.label + m.to} type="button" onClick={() => setPath((h) => [...h, m.to])} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 font-sans text-xs font-semibold text-canvas">{m.label}<ArrowRight className="h-3 w-3" aria-hidden /></button>
@@ -320,13 +321,13 @@ export function DecisionPath(props: z.infer<typeof DecisionSchema>) {
           <ol className="mb-3 space-y-1">
             {trail.slice(0, -1).map((t, i) => {
               const n = props.nodes[t.id];
-              return 'ask' in n ? <li key={i} className="font-sans text-sm text-ink-muted">{n.ask} <button type="button" onClick={() => setTrail((h) => [...h.slice(0, i), { id: t.id }])} className="font-semibold text-accent underline-offset-2 hover:underline">{t.picked}</button></li> : null;
+              return 'ask' in n ? <li key={i} className="font-sans text-sm text-ink-muted"><Inline>{n.ask}</Inline> <button type="button" onClick={() => setTrail((h) => [...h.slice(0, i), { id: t.id }])} className="font-semibold text-accent underline-offset-2 hover:underline">{t.picked}</button></li> : null;
             })}
           </ol>
         )}
         {'ask' in cur ? (
           <>
-            <p className="font-sans text-base font-semibold text-ink">{cur.ask}</p>
+            <p className="font-sans text-base font-semibold text-ink"><Inline>{cur.ask}</Inline></p>
             <div className="mt-3 flex flex-wrap gap-2">
               {cur.options.map((o) => (
                 <button key={o.label} type="button" onClick={() => setTrail((h) => [...h.slice(0, -1), { id: h[h.length - 1].id, picked: o.label }, { id: o.to }])} className="rounded-lg border border-hairline bg-subtle px-3.5 py-2 text-left font-sans text-sm font-medium text-ink transition-colors hover:border-accent">{o.label}</button>
@@ -335,8 +336,8 @@ export function DecisionPath(props: z.infer<typeof DecisionSchema>) {
           </>
         ) : (
           <div className="rounded-lg bg-accent-soft px-4 py-3">
-            <p className="font-sans text-base font-semibold text-ink">{cur.answer}</p>
-            <p className="mt-1 font-sans text-sm leading-relaxed text-ink-secondary">{cur.why}</p>
+            <p className="font-sans text-base font-semibold text-ink"><Inline>{cur.answer}</Inline></p>
+            <p className="mt-1 font-sans text-sm leading-relaxed text-ink-secondary"><Inline>{cur.why}</Inline></p>
             <button type="button" onClick={() => setTrail([{ id: props.start }])} className="mt-2 inline-flex items-center gap-1 font-sans text-xs font-medium text-accent"><RotateCcw className="h-3 w-3" aria-hidden />Try another path</button>
           </div>
         )}
@@ -360,8 +361,8 @@ export function FlipCards(props: z.infer<typeof FlipSchema>) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {props.cards.map((c, i) => (
           <button key={c.front} type="button" aria-expanded={!!open[i]} onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${open[i] ? 'border-accent/50 bg-accent-soft' : 'border-hairline bg-surface hover:border-strong'}`}>
-            <span className="block font-sans text-sm font-semibold leading-snug text-ink">{c.front}</span>
-            <span className={`mt-2 block font-sans text-sm leading-relaxed ${open[i] ? 'text-ink-secondary' : 'text-ink-muted'}`}>{open[i] ? c.back : 'Answer in your head, then tap.'}</span>
+            <span className="block font-sans text-sm font-semibold leading-snug text-ink"><Inline>{c.front}</Inline></span>
+            <span className={`mt-2 block font-sans text-sm leading-relaxed ${open[i] ? 'text-ink-secondary' : 'text-ink-muted'}`}><Inline>{open[i] ? c.back : 'Answer in your head, then tap.'}</Inline></span>
           </button>
         ))}
       </div>
@@ -374,7 +375,7 @@ export function TryFirst({ question, children }: { question: string; children?: 
   const [open, setOpen] = useState(false);
   return (
     <div className="my-7 max-w-measure rounded-xl border border-hairline bg-surface px-5 py-4">
-      <p className="font-sans text-base font-semibold leading-snug text-ink">{question}</p>
+      <p className="font-sans text-base font-semibold leading-snug text-ink"><Inline>{question}</Inline></p>
       {open ? (
         <div className="mt-2 font-sans text-[0.9375rem] leading-relaxed text-ink-secondary [&_p]:my-2 [&_p]:max-w-none [&_p]:font-sans [&_p]:text-[0.9375rem] [&_p]:leading-relaxed">{children}</div>
       ) : (
@@ -417,7 +418,7 @@ export function ClassMap(props: z.infer<typeof ClassMapSchema>) {
               <span className="block border-b border-hairline bg-subtle px-3 py-2">
                 {c.kind && c.kind !== 'class' && <span className="block font-sans text-[11px] text-ink-muted">{c.kind}</span>}
                 <span className="block font-mono text-sm font-bold text-ink">{c.name}</span>
-                <span className="mt-0.5 block font-sans text-xs leading-snug text-ink-secondary">{c.job}</span>
+                <span className="mt-0.5 block font-sans text-xs leading-snug text-ink-secondary"><Inline>{c.job}</Inline></span>
               </span>
               {[c.fields, c.methods].map((list, i) => list?.length ? (
                 <span key={i} className={`block px-3 py-2 ${i && c.fields?.length ? 'border-t border-hairline' : ''}`}>
@@ -452,8 +453,8 @@ export function Steps(props: z.infer<typeof StepsSchema>) {
           {i < props.items.length - 1 && <span className="absolute left-[15px] top-8 h-[calc(100%-2rem)] w-px bg-hairline" aria-hidden />}
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-sm font-bold text-accent">{i + 1}</span>
           <span className="pt-1">
-            <span className="font-sans text-[0.9375rem] font-semibold text-ink">{s.title}{s.time && <span className="ml-2 font-mono text-xs font-medium text-ink-muted">{s.time}</span>}</span>
-            <span className="mt-0.5 block font-sans text-[0.9375rem] leading-relaxed text-ink-secondary">{s.text}</span>
+            <span className="font-sans text-[0.9375rem] font-semibold text-ink"><Inline>{s.title}</Inline>{s.time && <span className="ml-2 font-mono text-xs font-medium text-ink-muted">{s.time}</span>}</span>
+            <span className="mt-0.5 block font-sans text-[0.9375rem] leading-relaxed text-ink-secondary"><Inline>{s.text}</Inline></span>
           </span>
         </li>
       ))}

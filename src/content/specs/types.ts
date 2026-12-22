@@ -24,11 +24,6 @@ export interface CodingSpec {
   /** Step-by-step animation driving the workspace and `<AlgoTrace />`. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   trace?: AlgoTrace<any>;
-  /** Legacy two-pointer traces; removed once every spec carries `trace`. */
-  traceGeneratorId?: string;
-  defaultInput?: string;
-  inputLabel?: string;
-  inputPlaceholder?: string;
   /** Hand-written blank exercise, only when the automatic stub is not good enough. */
   stub?: Partial<Record<'python' | 'typescript', string>>;
   complexity: {

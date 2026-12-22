@@ -1,0 +1,100 @@
+---
+id: "code/sliding-window/longest-substring-without-repeating-characters"
+subtitle: "Remember where each character was last seen, so the left edge can jump straight past a repeat."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/sliding-window/longest-substring-without-repeating-characters"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "question"
+    title: "All different, as long as possible"
+    eyebrow: "01 · Understand"
+  - id: "jump"
+    title: "Jump, do not crawl"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The window starts at index 4. The new letter was last seen at index 1. What happens to left?"
+      options:
+        - "It moves to 2"
+        - "It moves to 1"
+        - "It stays at 4"
+        - "It resets to 0"
+      correctIndex: 2
+      explanation: "Index 1 is already outside the window, so there is no repeat inside it. left never moves backwards."
+  - id: "edges"
+    title: "What interviewers poke at"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What bounds the size of the map?"
+      options:
+        - "The number of distinct characters that can occur, and never more than n"
+        - "The length of the answer"
+        - "Always 26"
+        - "Nothing, it grows with every character read"
+      correctIndex: 0
+      explanation: "There is one entry per distinct character. The input may hold digits, spaces or symbols, so 26 is an assumption."
+levelExpectations:
+  mid:
+    - "Writes a correct set or map window in O(n)."
+  senior:
+    - "Uses last-seen indices and guards against moving left backwards."
+    - "Asks about the alphabet and case before stating space."
+  staff:
+    - "Discusses Unicode: code units, code points and visible characters give different answers."
+---
+
+<Section id="question" title="All different, as long as possible" eyebrow="01 · Understand">
+
+Given a string `s`, find the length of the longest **substring** (neighbouring characters) in which no character appears twice.
+
+<TryFirst question="What is the answer for notebooks? Find the run yourself before pressing play.">
+
+It is 5, from `"noteb"`. It cannot grow, because the next letter is a second `o`. Every later run hits an `o` sooner.
+
+</TryFirst>
+
+</Section>
+
+<Section id="jump" title="Jump, do not crawl" eyebrow="02 · Idea">
+
+The plain window removes characters from the left one at a time until the repeat is gone. But you know exactly which character is in the way. Store each character's **last index** and set `left` just past it.
+
+One condition matters. The stored index may be old, from before the window. Only react when `last_seen[ch] >= left`.
+
+<SequencePlayer
+  actors={[{ id: "r", label: "right" }, { id: "m", label: "last-seen map" }, { id: "l", label: "left" }]}
+  steps={[
+    { from: "r", to: "m", text: "read a, b (indices 0, 1)", state: { window: "ab", left: 0 } },
+    { from: "r", to: "m", text: "read b again (index 2)", tone: "compare", state: { window: "ab + b", left: 0 } },
+    { from: "m", to: "l", text: "b was at 1: go to 2", note: "Index 1 is inside the window.", state: { window: "b", left: 2 } },
+    { from: "r", to: "m", text: "read a (index 3)", state: { window: "b + a", left: 2 } },
+    { from: "m", to: "l", text: "a was at 0: ignore", note: "Index 0 is behind left. Obeying it would drag left back to 1 and let both b's in.", tone: "bad", state: { window: "ba", left: 2 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="edges" title="What interviewers poke at" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    {
+      question: "Return the substring, not its length.",
+      signal: "Save left whenever best improves, then slice once at the end."
+    },
+    {
+      question: "Allow each character at most twice.",
+      signal: "One last index is no longer enough. Keep counts and shrink from the left while the new character's count is 3.",
+      redFlag: "Keeps the jump and patches it with special cases."
+    },
+    {
+      question: "Why is it O(n) with a set and a while loop too?",
+      signal: "Each character is added once and removed at most once."
+    }
+  ]}
+/>
+
+</Section>

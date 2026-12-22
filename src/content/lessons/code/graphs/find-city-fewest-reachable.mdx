@@ -1,0 +1,91 @@
+---
+id: "code/graphs/find-city-fewest-reachable"
+subtitle: "You need the distance between every pair of towns, which three short loops can deliver."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/graphs/find-city-fewest-reachable"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its solution and later discussion were not compared"
+sections:
+  - id: "remote"
+    title: "Which town is most cut off?"
+    eyebrow: "01 · Understand"
+  - id: "through"
+    title: "Open one waypoint at a time"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why must the `mid` loop be the outermost one?"
+      options:
+        - "It makes the code run faster"
+        - "All pairs must be finished for one set of waypoints before adding the next"
+        - "The grid is symmetric"
+        - "Otherwise the diagonal is overwritten"
+      correctIndex: 1
+      explanation: "Each step builds on distances that use only earlier waypoints. With `mid` inside, a pair would be settled before its parts are."
+  - id: "cost"
+    title: "Is it the right tool?"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "10,000 towns and 20,000 roads. What would you use for all pairs?"
+      options:
+        - "Floyd-Warshall, since it is shortest"
+        - "Dijkstra from every town"
+        - "One BFS from town 0"
+        - "Bellman-Ford from every town"
+      correctIndex: 1
+      explanation: "n³ is a trillion here, while n runs of Dijkstra cost on the order of n × E log n, a few billion."
+levelExpectations:
+  mid:
+    - "Recognises an all-pairs question and applies the tie rule correctly."
+  senior:
+    - "Explains the waypoint invariant behind the loop order."
+    - "Chooses between Floyd-Warshall and repeated Dijkstra from n and E."
+  staff:
+    - "Notes the memory cost of an n by n table and prunes each search at the limit instead."
+---
+
+<Section id="remote" title="Which town is most cut off?" eyebrow="01 · Understand">
+
+Towns `0` to `n − 1` are joined by two-way roads `[a, b, length]`. A town **reaches** another if the shortest route between them is at most `distanceThreshold`.
+
+Return the town that reaches the **fewest** others. If several tie, return the **largest** number. The tie rule is why the final comparison is `<=` while scanning upwards.
+
+</Section>
+
+<Section id="through" title="Open one waypoint at a time" eyebrow="02 · Idea">
+
+**Floyd-Warshall** starts with direct roads only. Then it allows town 0 as a waypoint, then town 1, and so on. When town `mid` opens, each pair asks one question:
+
+`is i → mid → j shorter than what I have?`
+
+That is enough, because a shortest route visits `mid` at most once, and both halves use only earlier waypoints. Those are already in the table.
+
+Play the first example and watch the highlighted row and column of the current waypoint feed the improvements.
+
+</Section>
+
+<Section id="cost" title="Is it the right tool?" eyebrow="03 · Interview">
+
+<Estimator
+  title="Work for all pairs, roughly"
+  inputs={[
+    { id: "n", label: "Towns", min: 10, max: 10000, value: 100, log: true },
+    { id: "e", label: "Roads", min: 10, max: 100000, value: 1000, log: true }
+  ]}
+  outputs={[
+    { id: "floyd", label: "Floyd-Warshall", formula: "n^3", unit: "ops", note: "ignores how many roads exist" },
+    { id: "dij", label: "Dijkstra from every town", formula: "n * (2 * e + n) * log2(n)", unit: "ops", note: "heap work, two directions per road" }
+  ]}
+/>
+
+For small, dense inputs Floyd-Warshall wins on simplicity. For large, sparse ones repeated Dijkstra is far cheaper.
+
+<Callout tone="note" title="Negative roads">
+Floyd-Warshall handles negative weights on directed graphs without negative cycles. On a two-way road a negative length is itself a negative cycle.
+</Callout>
+
+</Section>

@@ -1,0 +1,101 @@
+---
+id: "code/depth-first-search/matrices"
+subtitle: "A grid is a graph you never have to build: each cell finds its neighbours with a little arithmetic."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/matrices"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "neighbours"
+    title: "Four neighbours, no lists"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Why test the bounds before reading `grid[r][c]`?"
+      options:
+        - "Reading is slower than comparing"
+        - "In Python a negative index silently reads from the far end"
+        - "The seen set cannot hold negative numbers"
+        - "It makes the search visit fewer cells overall"
+      correctIndex: 1
+      explanation: "`grid[-1][0]` is the last row, not an error, so the search would wrap around the grid."
+  - id: "template"
+    title: "The template on a real question"
+    eyebrow: "02 · Template"
+    checkpoint:
+      prompt: "A 1,000 × 1,000 grid is all ones. What is the risk with this code?"
+      options:
+        - "The answer overflows"
+        - "Cells are counted twice"
+        - "Recursion up to a million calls deep"
+        - "Time becomes quadratic in the number of cells"
+      correctIndex: 2
+      explanation: "A path can snake through every cell. Use an explicit stack or BFS for large grids."
+  - id: "vary"
+    title: "What changes between problems"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Writes bounds, value and visited checks without off-by-one errors."
+    - "States O(rows × cols)."
+  senior:
+    - "Asks about diagonals and about modifying the input."
+    - "Spots the recursion depth limit and offers a stack."
+  staff:
+    - "Handles a grid too large for memory by processing strips and merging regions."
+---
+
+<Section id="neighbours" title="Four neighbours, no lists" eyebrow="01 · Understand">
+
+In a grid, the neighbours of `(r, c)` are `(r−1, c)`, `(r+1, c)`, `(r, c−1)` and `(r, c+1)`. Compute them when you need them.
+
+<CodeTabs
+  title="The two ways to write it"
+  python={`DIRS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+for dr, dc in DIRS:
+    nr, nc = r + dr, c + dc
+    if 0 <= nr < rows and 0 <= nc < cols:
+        visit(nr, nc)`}
+  typescript={`const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+for (const [dr, dc] of DIRS) {
+  const nr = r + dr, nc = c + dc;
+  if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) visit(nr, nc);
+}`}
+/>
+
+The other style, used in the solution here, calls all four blindly and lets the call itself reject a bad cell. It is shorter. Pick one and stick to it.
+
+</Section>
+
+<Section id="template" title="The template on a real question" eyebrow="02 · Template">
+
+A garden is a grid where `1` is planted soil. Cells that share a side belong to the same bed. Return the size of the **largest bed**, or 0.
+
+Each call answers: "how many new cells can I reach from here, counting myself?" A rejected cell answers 0. A good cell answers 1 plus its four answers.
+
+Because a cell is marked before its neighbours are asked, no cell is ever counted twice.
+
+</Section>
+
+<Section id="vary" title="What changes between problems" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Question", "Where you start", "What you keep"]}
+  rows={[
+    ["Recolour a region", "One given cell", "Nothing, the colour is the mark"],
+    ["Count regions", "Every unseen cell", "A counter"],
+    ["Largest region", "Every unseen cell", "The best size"],
+    ["Regions touching the edge", "Edge cells only", "A safe mark"]
+  ]}
+/>
+
+<Callout tone="note" title="Marking by overwriting">
+
+Writing into the grid saves the `seen` set. It also destroys the caller's data, so ask first.
+
+</Callout>
+
+</Section>

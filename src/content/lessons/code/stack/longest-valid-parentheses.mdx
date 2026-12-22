@@ -1,0 +1,89 @@
+---
+id: "code/stack/longest-valid-parentheses"
+subtitle: "Find the longest well-formed stretch of brackets by remembering where each stretch had to start."
+readingMinutes: 5
+layout: "coding"
+tier: 3
+codingSpecId: "code/stack/longest-valid-parentheses"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "goal"
+    title: "A stretch, not a count"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "What is the answer for `()((())`?"
+      options:
+        - "2"
+        - "4"
+        - "6"
+        - "7"
+      correctIndex: 1
+      explanation: "The `(` at index 2 never closes. It separates `()` (length 2) from `(())` (length 4)."
+  - id: "idea"
+    title: "Measure back to the last wall"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "After a successful pop, why is `i - top` the length of the valid run ending at `i`?"
+      options:
+        - "`top` is the matching opener of this closer"
+        - "`top` is the last index that is still unmatched, and everything after it is paired"
+        - "`top` is always -1"
+        - "The stack holds only closers"
+      correctIndex: 1
+      explanation: "The matching opener was just popped. The new top lies further left and cannot be part of the run."
+  - id: "alt"
+    title: "Other routes"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Gets the index stack working, including the -1 starting value."
+    - "Tests `()()` as well as nested input."
+  senior:
+    - "Explains what the bottom of the stack means."
+    - "Offers the two-pass counter solution with O(1) space."
+  staff:
+    - "Compares the stack, table and counter solutions by memory use and whether the input can be read once as a stream."
+---
+
+<Section id="goal" title="A stretch, not a count" eyebrow="01 · Understand">
+
+Given only `(` and `)`, return the length of the longest **contiguous** part that is well formed.
+
+In `()(()))(()` the first six characters are valid. The `)` at index 6 breaks the chain, and the best after it is 2. Answer: **6**.
+
+Note that `()(())` is two pieces side by side. They count as one run, and that joining is what makes this harder than plain matching.
+
+</Section>
+
+<Section id="idea" title="Measure back to the last wall" eyebrow="02 · Idea">
+
+Push **indexes**, not characters, so you can measure distance.
+
+Keep one extra entry at the bottom: the **wall**, the last index that no valid run can cross. It starts at `-1`.
+
+- `(`: push its index.
+- `)`: pop. If the stack is now empty, you popped the wall itself, so this `)` is unmatched. Push `i` as the new wall.
+- Otherwise the top is the nearest unmatched index, and the run ending here has length `i - top`.
+
+That subtraction also covers earlier neighbouring pairs: they were popped already, so the top lies to their left.
+
+One pass, `O(n)` time and `O(n)` space.
+
+</Section>
+
+<Section id="alt" title="Other routes" eyebrow="03 · Interview">
+
+<Approaches
+  title="Ways to solve it"
+  items={[
+    { name: "Check every substring", verdict: "breaks", how: "Test each even-length slice with a counter.", bad: ["O(n³) time", "Rechecks the same characters constantly"] },
+    { name: "Table of run lengths", verdict: "works", how: "For each `)`, store the valid length ending there, built from earlier entries.", good: ["O(n) time"], bad: ["Index arithmetic is easy to get wrong"] },
+    { name: "Stack of indexes", verdict: "scales", how: "The solution in the editor.", good: ["O(n) time, one pass", "Short and easy to explain"], bad: ["O(n) space"], pick: "Say this first." },
+    { name: "Two counter passes", verdict: "scales", how: "Count openers and closers left to right. Record when equal, reset when closers lead. Repeat right to left with openers leading.", good: ["O(n) time, O(1) space"], bad: ["Needs both passes: one direction misses `(()`"] }
+  ]}
+/>
+
+</Section>

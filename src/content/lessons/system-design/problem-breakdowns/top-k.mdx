@@ -1,0 +1,174 @@
+---
+id: "system-design/problem-breakdowns/top-k"
+subtitle: "Name the most viewed videos of the last hour, day, month and all time while views pour in."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic, video counts and sketch sizes are our own worked assumptions, not figures about any real platform."
+sections:
+  - id: "ask"
+    title: "Pin down the question"
+    eyebrow: "01 · Scope"
+  - id: "merge"
+    title: "When can you trust a shard's winners?"
+    eyebrow: "02 · The core idea"
+    checkpoint:
+      prompt: "Views are spread across 10 shards at random, so one video's views land on many shards. Is merging each shard's top 100 still exact?"
+      options:
+        - "Yes, if every shard returns more than 100"
+        - "No, a video can be modest everywhere and still be large in total"
+        - "Yes, because the largest counts always surface"
+        - "No, but only when two videos tie"
+      correctIndex: 1
+      explanation: "A video just below the cut on every shard never gets reported, however big its total is. Keeping each video on one shard removes the problem."
+  - id: "pipeline"
+    title: "Count once, read many times"
+    eyebrow: "03 · Pipeline"
+    checkpoint:
+      prompt: "A view from 10:59:50 arrives at 11:00:20. The hourly job allows one minute of lateness. Where does it count?"
+      options:
+        - "In the 11:00 hour, because it arrived then"
+        - "Nowhere, because the 10:00 hour has ended"
+        - "In both hours"
+        - "In the 10:00 hour, which is still open for late events"
+      correctIndex: 3
+      explanation: "Windows are assigned by when the view happened. The 10:00 window is not finalised until one minute past 11:00."
+  - id: "cheaper"
+    title: "Sliding windows and shortcuts"
+    eyebrow: "04 · Trade-offs"
+levelExpectations:
+  mid:
+    - "Aggregates view events in the background and serves stored results."
+    - "Explains why counting inside the request path will not hold."
+    - "Partitions the work by video id."
+  senior:
+    - "Shows why merging local winners is exact only when each key lives in one place."
+    - "Handles event time, late views and recovery after a crash."
+    - "Sizes the state for each window."
+  staff:
+    - "Questions whether exact ranking is needed and prices the approximate option."
+    - "Deals with a viral video that overloads one partition."
+    - "Keeps a way to recompute from raw events when a bug is found."
+---
+
+<Section id="ask" title="Pin down the question" eyebrow="01 · Scope">
+
+Clients ask for the top K videos, K up to 1,000, over the last full hour, day, month, or all time. "Last full hour" means a **tumbling window**: at 10:25 the answer covers 9:00 to 10:00. A **sliding window** would cover 9:25 to 10:25.
+
+Say which you are building. Also agree that counts must be exact, results may lag by about a minute, and reads should take tens of milliseconds.
+
+<Estimator
+  title="How heavy is it?"
+  inputs={[
+    { id: "views", label: "Views per day", min: 1000000000, max: 100000000000, value: 50000000000, log: true },
+    { id: "videos", label: "Videos that exist", min: 100000000, max: 10000000000, value: 4000000000, log: true }
+  ]}
+  outputs={[
+    { label: "Views arriving", formula: "views / 86400", unit: " /s", note: "Too many to write one by one into a single database." },
+    { label: "All-time counters, 16 bytes each", formula: "videos * 16", unit: "bytes", note: "Not scary. Write rate is the problem, not size." }
+  ]}
+/>
+
+</Section>
+
+<Section id="merge" title="When can you trust a shard's winners?" eyebrow="02 · The core idea">
+
+No machine counts alone, so each takes a share, finds its own top K, and a final step merges the lists. Whether that is correct depends on how you split.
+
+<StepPlayer
+  title="Top 1, split two ways"
+  frames={[
+    { title: "Split views at random", note: "Video B has views on both shards. Each shard sees only part of it.", panels: [{ kind: "map", label: "shard 1", entries: [{ key: "A", value: 50 }, { key: "B", value: 40 }] }, { kind: "map", label: "shard 2", entries: [{ key: "C", value: 50 }, { key: "B", value: 40 }] }] },
+    { title: "Each reports its winner", note: "A and C go to the merger. B is second on both shards, so it is dropped.", panels: [{ kind: "map", label: "shard 1", entries: [{ key: "A", value: 50, tone: "active" }, { key: "B", value: 40, tone: "mute" }] }, { kind: "map", label: "shard 2", entries: [{ key: "C", value: 50, tone: "active" }, { key: "B", value: 40, tone: "mute" }] }] },
+    { title: "Wrong answer", note: "The merger picks A or C with 50. The real winner is B with 80.", panels: [{ kind: "map", label: "shard 1", entries: [{ key: "A", value: 50, tone: "bad" }, { key: "B", value: 40, tone: "compare" }] }, { kind: "map", label: "shard 2", entries: [{ key: "C", value: 50, tone: "bad" }, { key: "B", value: 40, tone: "compare" }] }] },
+    { title: "Split by video id instead", note: "All of B's views go to one shard, so its count is complete there.", panels: [{ kind: "map", label: "shard 1", entries: [{ key: "A", value: 50 }, { key: "B", value: 80 }] }, { kind: "map", label: "shard 2", entries: [{ key: "C", value: 50 }] }] },
+    { title: "Now the merge is exact", note: "Any video in the global top K is also in the top K of its own shard, so it cannot be missed.", panels: [{ kind: "map", label: "shard 1", entries: [{ key: "A", value: 50 }, { key: "B", value: 80, tone: "done" }] }, { kind: "map", label: "shard 2", entries: [{ key: "C", value: 50, tone: "active" }] }] }
+  ]}
+/>
+
+The catch is a viral video, which makes its shard hot. You may split that one key across workers, but then you must add its parts back together before ranking.
+
+</Section>
+
+<Section id="pipeline" title="Count once, read many times" eyebrow="03 · Pipeline">
+
+Do the work as events arrive and store finished lists. A query then reads at most 1,000 rows.
+
+<ArchFlow
+  title="Top K pipeline"
+  stages={["Ingest and count", "Serve results", "Recover"]}
+  nodes={[
+    { id: "players", kind: "client", label: "Video players", at: [0, 1] },
+    { id: "log", kind: "stream", label: "View log", sub: "keyed by video id", at: [1.4, 1], why: "Buffers spikes and keeps events so they can be replayed." },
+    { id: "agg", kind: "worker", label: "Window counters", sub: "one per partition", at: [2.8, 1], copies: 3, why: "Count in memory per video and window, then keep the top 1,000 of each with a small heap." },
+    { id: "merge", kind: "service", label: "Merger", at: [4.2, 1], why: "Combines a few thousand candidates. Small work." },
+    { id: "store", kind: "db", label: "Results table", sub: "window + rank", at: [5.6, 1], since: 1, why: "A finished list per window, written once." },
+    { id: "cache", kind: "cache", label: "Result cache", at: [5.6, 2.4], since: 1 },
+    { id: "api", kind: "service", label: "Query service", at: [4.2, 2.4], since: 1 },
+    { id: "user", kind: "client", label: "Dashboard", at: [2.8, 2.4], since: 1 },
+    { id: "ckpt", kind: "blob", label: "Checkpoints", at: [2.8, 0], since: 2, why: "Periodic snapshots of the counts together with the log position they cover." }
+  ]}
+  edges={[
+    { from: "players", to: "log" },
+    { from: "log", to: "agg" },
+    { from: "agg", to: "merge" },
+    { from: "merge", to: "store", since: 1 },
+    { from: "store", to: "cache", since: 1 },
+    { from: "api", to: "cache", since: 1 },
+    { from: "user", to: "api", since: 1 },
+    { from: "agg", to: "ckpt", since: 2 }
+  ]}
+  flows={[
+    { id: "view", label: "Count a window", steps: [
+      { from: "players", to: "log", packet: "view v9", tone: "async", say: "The player reports a view and does not wait." },
+      { from: "log", to: "agg", packet: "v9 at 10:59", say: "The partition that owns v9 adds one to its 10:00 window." },
+      { from: "agg", to: "merge", packet: "local top 1000", say: "A minute after the hour ends, each partition sends its list." },
+      { from: "merge", to: "store", packet: "global top 1000", say: "The merged list is saved." },
+      { from: "store", to: "cache", packet: "hour 10", say: "And warmed in the cache." }
+    ] },
+    { id: "read", label: "Ask for the top 10", steps: [
+      { from: "user", to: "api", packet: "top 10, last hour", say: "A dashboard asks." },
+      { from: "api", to: "cache", packet: "hour 10", say: "The answer is already computed." },
+      { from: "cache", to: "api", packet: "first 10", tone: "ok", say: "Take the first ten of the stored thousand." },
+      { from: "api", to: "user", say: "No counting happens at read time." }
+    ] },
+    { id: "crash", label: "A counter dies", steps: [
+      { from: "agg", to: "ckpt", packet: "snapshot + offset", tone: "async", say: "Every few minutes the counts and log position are saved together." },
+      { from: "log", to: "agg", packet: "events", tone: "fail", down: ["agg"], say: "The worker crashes and loses its memory." },
+      { from: "ckpt", to: "agg", packet: "restore", tone: "slow", say: "A replacement loads the last snapshot." },
+      { from: "log", to: "agg", packet: "replay", tone: "ok", say: "It re-reads from the saved position. Counts come out right because the state and position match." }
+    ] }
+  ]}
+/>
+
+Day and month lists need their own counters: adding up 24 hourly top lists misses videos that were steady but never made an hour. Try the window settings below.
+
+<Concept3D scene="windows" set={{ kind: "tumbling", wait: 1 }} title="Late events and when a window closes" />
+
+</Section>
+
+<Section id="cheaper" title="Sliding windows and shortcuts" eyebrow="04 · Trade-offs">
+
+If the interviewer wants sliding windows, count per minute, then add the newest minute to a running total and subtract the one that just expired. That keeps every minute of history, which gets heavy for a month.
+
+If exactness is negotiable, a **count-min sketch** counts in fixed memory and can only overestimate.
+
+<Concept3D scene="sketch" set={{ kind: "cms", width: 24 }} title="Shrink the table and watch the error grow" />
+
+<BarCompare
+  title="Memory for one hour of counts, per full copy"
+  unit="MB"
+  log
+  items={[
+    { label: "Exact map, 500 million videos seen", value: 32000, note: "About 64 bytes per entry with overhead.", tone: "compare" },
+    { label: "Sketch, 2.7 million wide, 5 deep", value: 109, note: "8-byte counters. Error stays near 2,000 views in 2 billion.", tone: "done" }
+  ]}
+/>
+
+A sketch cannot list its keys, so keep a heap of the current leaders beside it.
+
+</Section>

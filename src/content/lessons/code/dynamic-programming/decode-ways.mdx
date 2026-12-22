@@ -1,0 +1,99 @@
+---
+id: "code/dynamic-programming/decode-ways"
+subtitle: "Count the readings of a digit string by asking how its last letter could have been written."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/dynamic-programming/decode-ways"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "cipher"
+    title: "A cipher with no spaces"
+    eyebrow: "01 · Problem"
+  - id: "last"
+    title: "Look at the last letter"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The first 4 digits have 3 readings and the first 5 have 5. Digit 6 is valid alone and also forms a valid pair with digit 5. How many readings do 6 digits have?"
+      options: ["6", "10", "15", "8"]
+      correctIndex: 3
+      explanation: "Single digit: 5 ways from the first five. Pair: 3 ways from the first four. They never overlap, so 8."
+  - id: "zero"
+    title: "Zero is the whole difficulty"
+    eyebrow: "03 · Traps"
+    checkpoint:
+      prompt: "Which string has no reading at all?"
+      options: ["1020", "100", "2101", "110"]
+      correctIndex: 1
+      explanation: "In 100 the second zero cannot stand alone and 00 is not a code. The others can all be split."
+levelExpectations:
+  mid:
+    - "Gets the two-term recurrence and handles zeros without special-case piles."
+  senior:
+    - "Reduces the table to two variables and explains why the two choices never double count."
+  staff:
+    - "Extends to wildcard digits or a different code table, and names overflow as a concern for long inputs."
+---
+
+<Section id="cipher" title="A cipher with no spaces" eyebrow="01 · Problem">
+
+A note writes A as `1`, B as `2`, up to Z as `26`, with nothing between letters. Given the digits, how many different messages could they be?
+
+`2126` has five readings:
+
+<TradeoffTable
+  headers={["Split", "Message"]}
+  rows={[
+    ["2 · 1 · 2 · 6", "BABF"],
+    ["21 · 2 · 6", "UBF"],
+    ["2 · 12 · 6", "BLF"],
+    ["2 · 1 · 26", "BAZ"],
+    ["21 · 26", "UZ"]
+  ]}
+/>
+
+</Section>
+
+<Section id="last" title="Look at the last letter" eyebrow="02 · Idea">
+
+Every reading ends in a letter made from **one** digit or **two**. Those two groups cannot overlap, and together they cover everything.
+
+- Last letter is one digit (not `0`): the rest is any reading of the prefix one shorter.
+- Last letter is two digits (`10` to `26`): the rest is any reading of the prefix two shorter.
+
+So `ways(p)` adds `ways(p−1)`, `ways(p−2)`, both, or neither. It is the staircase-counting pattern with a gate on each step.
+
+In the animation, a missing arrow is a closed gate. The empty prefix is worth 1 so that a string starting with a pair like `12` can count the reading "L".
+
+</Section>
+
+<Section id="zero" title="Zero is the whole difficulty" eyebrow="03 · Traps">
+
+<DecisionPath
+  start="cur"
+  nodes={{
+    cur: { ask: "Is the current digit 0?", options: [{ label: "No", to: "pairOk" }, { label: "Yes", to: "zero" }] },
+    pairOk: { ask: "Do the previous and current digit form 10 to 26?", options: [{ label: "Yes", to: "both" }, { label: "No", to: "one" }] },
+    zero: { ask: "Is the previous digit 1 or 2?", options: [{ label: "Yes", to: "two" }, { label: "No, or there is none", to: "none" }] },
+    both: { answer: "ways(p−1) + ways(p−2)", why: "Either way of ending works." },
+    one: { answer: "ways(p−1)", why: "Pairs like 27 or 05 are not codes." },
+    two: { answer: "ways(p−2)", why: "The zero is glued to the digit before it: 10 or 20." },
+    none: { answer: "0, and the whole string is 0", why: "Every longer prefix would have to contain this unreadable zero." }
+  }}
+/>
+
+<Callout tone="warn" title="Check the range, not the digits">
+
+`06` is the number 6 but not a code. Testing `10 ≤ pair ≤ 26` rejects it, since it reads as 6.
+
+</Callout>
+
+<FollowUps
+  items={[
+    { question: "Print every message instead of counting.", signal: "Backtrack over the same two choices. The output itself can be exponential, so DP no longer saves the day." }
+  ]}
+/>
+
+</Section>

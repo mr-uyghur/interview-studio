@@ -4,8 +4,10 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronDown, ChevronRight, Compass, Search } from 'lucide-react';
 import { useStudyData } from '@/components/AppProvider';
+import { PathCard } from '@/components/PathView';
 import { MasteryChip } from '@/components/MasteryChip';
 import { allModules, allTracks, getCuratedModules } from '@/content/curriculum';
+import { STUDY_PATHS } from '@/content/paths';
 import type { TrackId } from '@/content/types';
 
 export default function LearnExplorerPage() {
@@ -201,6 +203,12 @@ export default function LearnExplorerPage() {
               </Link>
             )}
           </header>
+
+          {!search && selectedSection === 'all' && ['all', 'system-design', 'code'].includes(selectedTrack) && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {STUDY_PATHS.map((path) => <PathCard key={path.slug} path={path} />)}
+            </div>
+          )}
 
           {/* Search + Active Plan Only Toggle */}
           <div className="flex flex-wrap items-center gap-3">

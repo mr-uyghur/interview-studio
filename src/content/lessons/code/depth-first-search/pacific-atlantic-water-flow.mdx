@@ -1,0 +1,92 @@
+---
+id: "code/depth-first-search/pacific-atlantic-water-flow"
+subtitle: "Run the water backwards: climb from each ocean, then keep the cells both climbs reached."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/pacific-atlantic-water-flow"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "rain"
+    title: "Rain on a height map"
+    eyebrow: "01 · Understand"
+  - id: "uphill"
+    title: "Search from the shores"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Searching from an ocean, which neighbour may you step to from a cell of height 4?"
+      options:
+        - "Only one of height 4 or less"
+        - "Only one strictly higher than 4"
+        - "One of height 4 or more"
+        - "Any neighbour not yet seen"
+      correctIndex: 2
+      explanation: "You are walking against the water. It flows from the neighbour to you if the neighbour is at least as high."
+  - id: "cost"
+    title: "Why it is fast"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why can all shore cells of one ocean share a single seen set?"
+      options:
+        - "The question is only whether a cell reaches that ocean, not from which shore cell"
+        - "Shore cells always have equal heights"
+        - "Two searches from one ocean never overlap"
+        - "It cannot; each shore cell needs its own set"
+      correctIndex: 0
+      explanation: "Once a cell is known to drain to the ocean, finding it again adds nothing."
+levelExpectations:
+  mid:
+    - "States the brute force and its cost, then reverses the direction with a nudge."
+    - "Gets the comparison right after reversing."
+  senior:
+    - "Proposes the reverse search unprompted and intersects two sets."
+    - "Justifies one seen set per ocean, not one shared by both."
+  staff:
+    - "Generalises to multi-source reachability and picks BFS or DFS for memory reasons."
+---
+
+<Section id="rain" title="Rain on a height map" eyebrow="01 · Understand">
+
+`heights` is a map of land. The Pacific lies along the **top and left** edges, the Atlantic along the **bottom and right**. Water moves to a side neighbour that is **equal or lower**, and off the map into the ocean on that edge.
+
+Return every cell `[r, c]` whose rain can reach **both**, listed row by row.
+
+<TryFirst question="The direct plan is to search downhill from every cell. On a 200 × 200 map, how much work is that in the worst case?">
+
+40,000 cells, each able to visit all 40,000: about 1.6 billion visits. Most of them repeat the same paths.
+
+</TryFirst>
+
+</Section>
+
+<Section id="uphill" title="Search from the shores" eyebrow="02 · Idea">
+
+Ask from the other end: which cells can the Pacific reach if water ran **uphill**? Start on every Pacific shore cell and step only to neighbours that are equal or higher.
+
+Every uphill walk from the shore, read backwards, is a real route for rain. So the climb finds exactly the cells that drain there.
+
+Do the same for the Atlantic, then keep the cells in both sets. In the animation, one colour marks each ocean and a third marks the overlap.
+
+</Section>
+
+<Section id="cost" title="Why it is fast" eyebrow="03 · Interview">
+
+<BarCompare
+  title="Worst-case cell visits on a 200 × 200 map"
+  log
+  items={[
+    { label: "Search from every cell", value: 1600000000, note: "40,000 × 40,000", tone: "bad" },
+    { label: "Climb from two oceans", value: 80000, note: "2 × 40,000", tone: "done" }
+  ]}
+/>
+
+<Callout tone="warn" title="Keep the oceans apart">
+
+One seen set per ocean. If they shared one, the Atlantic climb would stop at Pacific cells and miss everything beyond them.
+
+</Callout>
+
+</Section>

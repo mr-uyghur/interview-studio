@@ -1,0 +1,173 @@
+---
+id: "system-design/deep-dives/vector-databases"
+subtitle: "Find things that mean something similar, by searching for nearby points and accepting a slightly imperfect answer."
+readingMinutes: 8
+layout: "editorial"
+tier: 3
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Sizes and counts are our own round examples. Features differ between products and change quickly."
+sections:
+  - id: "near"
+    title: "Meaning becomes distance"
+    eyebrow: "01 · Vectors"
+  - id: "index"
+    title: "Searching without looking at everything"
+    eyebrow: "02 · Indexes"
+    checkpoint:
+      prompt: "Your approximate index answers in 5 ms but users say the obvious match is sometimes missing. What do you try first?"
+      options:
+        - "Search more candidates per query, and measure recall"
+        - "Switch from cosine to dot product"
+        - "Add more read replicas"
+        - "Shorten the documents to one word each"
+      correctIndex: 0
+      explanation: "Approximate indexes skip parts of the data. Widening the search finds more true neighbours at some cost in latency."
+  - id: "filter"
+    title: "Filters, updates and keywords"
+    eyebrow: "03 · Real queries"
+    checkpoint:
+      prompt: "A search takes the 10 nearest documents, then keeps only the current tenant's. A small tenant often sees nothing. Why?"
+      options:
+        - "Their embeddings are lower quality"
+        - "The index is out of date"
+        - "All 10 nearest usually belong to other tenants"
+        - "Cosine distance fails on small sets"
+      correctIndex: 2
+      explanation: "Filtering after the search can throw everything away. The filter has to shape the search itself."
+  - id: "system"
+    title: "Where it sits in a system"
+    eyebrow: "04 · Design"
+levelExpectations:
+  mid:
+    - "Explains embeddings and nearest neighbour search."
+    - "Places the index beside the primary database."
+  senior:
+    - "Compares HNSW and IVF on memory, speed, recall and updates."
+    - "Sizes the vectors in bytes and handles filtering."
+  staff:
+    - "Plans re-embedding when the model changes, and measures recall continuously."
+    - "Decides when an extension to an existing database is enough."
+---
+
+<Section id="near" title="Meaning becomes distance" eyebrow="01 · Vectors">
+
+An **embedding model** turns text, an image or audio into a list of numbers, often hundreds or thousands long. It is trained so that similar things land close together. "How do I reset my password" sits near "locked out of my account", with hardly a word in common.
+
+"Close" is measured by **cosine** (the angle), **dot product** (angle and length) or **Euclidean** distance. Use the one the model was trained for. If all vectors have length 1, all three rank results the same way.
+
+The exact answer means comparing the query with every stored vector:
+
+<BackOfEnvelope
+  items={[
+    { label: "One vector", formula: "1,536 numbers × 4 bytes", result: "about 6 KB" },
+    { label: "100 million of them", formula: "100M × 6,144 bytes", result: "about 614 GB", note: "Before any index, all of it read for every exact query." }
+  ]}
+/>
+
+</Section>
+
+<Section id="index" title="Searching without looking at everything" eyebrow="02 · Indexes">
+
+An **approximate nearest neighbour** index checks a small part of the data. The price is **recall**: the share of the true top results that you actually return.
+
+<Concept3D scene="vectors" set={{ mode: "hnsw" }} title="Hop towards the query" caption="Step through the search, then switch to brute force and compare how many points are checked." />
+
+<Approaches
+  title="Index choices"
+  items={[
+    { name: "Flat (compare everything)", verdict: "works", how: "No index. Score every vector.", good: ["Perfect recall", "Updates are trivial"], bad: ["Cost grows with the data"], pick: "Up to tens of thousands of vectors, or after a filter leaves few." },
+    { name: "IVF (clusters)", verdict: "scales", how: "Group vectors around centre points. At query time, search only the few clusters nearest the query.", good: ["Modest memory", "Fast to build"], bad: ["Misses matches across a cluster border", "Clusters drift as data changes"], pick: "Very large or memory-limited collections." },
+    { name: "HNSW (layered graph)", verdict: "scales", how: "Link each vector to some neighbours. Sparse top layers take long jumps, lower layers refine.", good: ["High recall at low latency", "Accepts inserts"], bad: ["Graph plus vectors want to sit in RAM", "Deletes leave dead entries"], pick: "The usual default when memory allows." }
+  ]}
+/>
+
+To shrink memory, **quantisation** stores a rough, short code for each vector, then rescores the best few with the full values. You may also hear of LSH (hashing near points into the same bucket) and Annoy (a forest of random splitting trees).
+
+</Section>
+
+<Section id="filter" title="Filters, updates and keywords" eyebrow="03 · Real queries">
+
+Real queries say "similar, **and** mine, **and** from this year".
+
+<TradeoffTable
+  headers={["Approach", "Good when", "Fails when"]}
+  rows={[
+    ["Search, then filter", "Most rows pass the filter", "Few pass: you get too few results"],
+    ["Filter, then compare all", "Very few rows pass", "Many pass: it is a full scan again"],
+    ["Filter during the search", "The general case, if the product supports it", "Very strict filters can strand a graph search"],
+    ["Separate index per tenant", "Tenants never search each other", "Huge numbers of tiny tenants add overhead"]
+  ]}
+/>
+
+Embeddings are weak at exact strings such as an error code or part number. **Hybrid search** also runs a keyword search and merges the two ranked lists, for example by adding up `1 / (k + rank)` for each document.
+
+Updates need care. A changed document must be embedded again, and deleted entries are often only marked until a rebuild. A **new embedding model** means re-embedding everything: build a second index, fill it, compare, then switch.
+
+</Section>
+
+<Section id="system" title="Where it sits in a system" eyebrow="04 · Design">
+
+Your database stays the source of truth. The vector index is a derived copy that you can rebuild.
+
+<ArchFlow
+  title="Help-centre search"
+  stages={["Ingest", "Search"]}
+  nodes={[
+    { id: "editor", kind: "client", label: "Editor", at: [0, 0] },
+    { id: "docs", kind: "db", label: "Document database", at: [1.4, 0], why: "Holds the real text and permissions." },
+    { id: "q", kind: "queue", label: "Change queue", at: [2.8, 0], why: "Saving an article never waits for the model." },
+    { id: "w", kind: "worker", label: "Indexing worker", sub: "split + embed", at: [4.2, 0], why: "Cuts articles into passages so each vector covers one idea." },
+    { id: "model", kind: "model", label: "Embedding model", at: [4.2, 1.2], why: "Must be the same model for passages and queries." },
+    { id: "vec", kind: "search", label: "Vector index", sub: "passages + tags", at: [2.8, 2.4] },
+    { id: "api", kind: "service", label: "Search API", at: [1.4, 2.4], since: 1 },
+    { id: "user", kind: "client", label: "Reader", at: [0, 2.4], since: 1 }
+  ]}
+  edges={[
+    { from: "editor", to: "docs" },
+    { from: "docs", to: "q" },
+    { from: "q", to: "w" },
+    { from: "w", to: "model" },
+    { from: "w", to: "vec" },
+    { from: "user", to: "api", since: 1 },
+    { from: "api", to: "model", since: 1 },
+    { from: "api", to: "vec", since: 1 },
+    { from: "api", to: "docs", since: 1 }
+  ]}
+  flows={[
+    { id: "index", label: "Publish an article", steps: [
+      { from: "editor", to: "docs", packet: "save", say: "The article is stored." },
+      { from: "docs", to: "q", packet: "changed", tone: "async", say: "A change event is queued." },
+      { from: "q", to: "w", packet: "article 12", say: "A worker picks it up." },
+      { from: "w", to: "model", packet: "passages", tone: "slow", say: "Each passage becomes a vector." },
+      { from: "w", to: "vec", packet: "upsert", say: "Vectors are stored with article id and visibility." }
+    ] },
+    { id: "search", label: "Ask a question", steps: [
+      { from: "user", to: "api", packet: "locked out", say: "A reader types a problem." },
+      { from: "api", to: "model", packet: "embed query", say: "The question becomes a vector." },
+      { from: "api", to: "vec", packet: "top 20, public", say: "Nearest passages, filtered to what this reader may see." },
+      { from: "api", to: "docs", packet: "fetch text", say: "Load current text and check permission again, since the index may lag." },
+      { from: "api", to: "user", packet: "results", say: "The best articles come back." }
+    ] },
+    { id: "down", label: "Model is down", steps: [
+      { from: "q", to: "w", packet: "article 13", down: ["model"], say: "A new article arrives for indexing." },
+      { from: "w", to: "model", packet: "passages", tone: "fail", down: ["model"], say: "The call fails. The job returns to the queue and is retried later." },
+      { from: "user", to: "api", packet: "locked out", down: ["model"], say: "Queries cannot be embedded either." },
+      { from: "api", to: "docs", packet: "keyword search", tone: "slow", down: ["model"], say: "Fall back to the database's text search: worse results, still useful." }
+    ] }
+  ]}
+/>
+
+<DecisionPath
+  start="have"
+  nodes={{
+    have: { ask: "Do you already run PostgreSQL or a search engine?", options: [{ label: "Yes", to: "size" }, { label: "No", to: "dedicated" }] },
+    size: { ask: "Do vectors and query load fit comfortably there?", options: [{ label: "Yes", to: "extend" }, { label: "No", to: "dedicated" }] },
+    extend: { answer: "Add vector search to it (pgvector, or the engine's own)", why: "One system, joins and filters nearby, no copy to keep in sync." },
+    dedicated: { answer: "A purpose-built vector store", why: "Pinecone, Milvus, Qdrant or Weaviate, for example. Worth it when scale or filtering demands it." }
+  }}
+/>
+
+</Section>

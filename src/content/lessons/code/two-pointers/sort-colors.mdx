@@ -1,127 +1,97 @@
 ---
 id: "code/two-pointers/sort-colors"
-subtitle: "Partition 0s, 1s, and 2s in a single O(N) pass and O(1) space using Dijkstra's Dutch National Flag three-pointer invariant."
-readingMinutes: 17
+subtitle: "Sort three kinds of item in one pass by growing one region from each end and shrinking the unknown middle."
+readingMinutes: 5
 layout: "coding"
 tier: 2
 codingSpecId: "code/two-pointers/sort-colors"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
 sections:
-  - id: "dutch-flag-invariant"
-    eyebrow: "01 · 3-Way Partition"
-    title: "Dutch National Flag Three-Pointer Invariant"
-    simPresetId: "classic"
+  - id: "bins"
+    title: "Three classes of parcel"
+    eyebrow: "01 · Understand"
+  - id: "regions"
+    title: "Shrink the unknown"
+    eyebrow: "02 · Idea"
     checkpoint:
-      prompt: "In the Dutch National Flag algorithm (`low`, `mid`, `high`), what invariant defines the four regions of `nums` before inspecting `nums[mid]`?"
+      prompt: "After swapping a 2 from mid to high, why does mid stay where it is?"
       options:
-        - "[0..low-1] are 0s, [low..mid-1] are 1s, [mid..high] are unknown, [high+1..N-1] are 2s."
-        - "[0..low] are 0s, [low+1..mid] are 1s, [mid+1..high] are 2s."
-        - "[0..mid-1] are sorted 0/1/2 and [mid..N-1] are unknown."
-        - "[0..low-1] are 0s, [low..high] are 1s, [high+1..N-1] are 2s."
+        - "The item that came from high has not been inspected"
+        - "Moving it would skip past low"
+        - "The swapped item is always a 1"
+        - "high already moved, so mid may not"
       correctIndex: 0
-      explanation: "low is the insertion boundary for 0s, mid is the scanner walking through the unknown middle [mid .. high], and high is the downward boundary for 2s. Everything left of low is 0, [low .. mid-1] is 1, and right of high is 2."
-  - id: "mid-pointer-trap"
-    eyebrow: "02 · Subtle Bug"
-    title: "Why `mid` Advances After Swapping `0`, But NOT After Swapping `2`"
-    simPresetId: "classic"
+      explanation: "It came from the unknown region and can be 0, 1 or 2. The item coming from low is different: mid already walked over it."
+  - id: "defend"
+    title: "Defend your choice"
+    eyebrow: "03 · Interview"
     checkpoint:
-      prompt: "When `nums[mid] === 2`, we swap `nums[mid]` with `nums[high]` and decrement `high--`. Why MUST we NOT increment `mid++` in that branch?"
+      prompt: "Why must the loop condition be mid <= high rather than mid < high?"
       options:
-        - "Because `nums[high]` might also be 2, or 0, or 1—it came from the uninspected region and has not been classified yet."
-        - "Because `mid` only ever moves when `nums[mid] === 1`."
-        - "Because incrementing `mid` would skip `nums[low]`."
-        - "Because `high` moves right instead of left."
-      correctIndex: 0
-      explanation: "When swapping with low, the element coming from nums[low] is guaranteed to be 1 (or mid itself when low === mid), because [low .. mid-1] only holds 1s! By contrast, nums[high] sits inside the unexamined [mid .. high] zone—it could be 0 or 2, so mid must stay put to inspect it next."
-  - id: "edge-cases"
-    eyebrow: "03 · Verification & Follow-Ups"
-    title: "Loop Guard `mid <= high`, Tradeoffs & k-Colors"
-    simPresetId: "all-twos"
+        - "It prevents an index error"
+        - "low may equal mid"
+        - "The item at high is still unknown when the two meet"
+        - "Otherwise the loop never ends"
+      correctIndex: 2
+      explanation: "The unknown region includes both ends. With mid < high, [1, 0] would stop before the 0 is moved."
 levelExpectations:
   mid:
-    - "Implements Dijkstra's 3-way partition in a single O(N) pass and O(1) space without calling `.sort()`."
-    - "Uses `while (mid <= high)` and does not increment `mid` after swapping with `high`."
+    - "Gives the counting answer, then writes the one-pass partition."
   senior:
-    - "Proves both half-invariants explicitly: why `nums[low]` swapped into `mid` is always `1` (or `low === mid`), whereas `nums[high]` is unexamined."
-    - "Compares 1-pass Dutch Flag vs 2-pass counting sort (including satellite object payloads and branch/write tradeoffs)."
+    - "States what each of the four regions holds and uses it to justify every branch."
   staff:
-    - "Generalizes to k-way partitioning (counting vs recursive 3-way rainbow sort) and explains how 3-way partitioning eliminates O(N²) quicksort degradation on duplicate-heavy inputs."
+    - "Connects it to three-way quicksort and notes that the swaps make it unstable."
 ---
 
-<Section id="dutch-flag-invariant" eyebrow="01 · 3-Way Partition" title="Dutch National Flag Three-Pointer Invariant">
+<Section id="bins" title="Three classes of parcel" eyebrow="01 · Understand">
 
-Sort Colors asks you to sort an array containing only three distinct values—`0` (red), `1` (white), and `2` (blue)—**in-place** without invoking a general-purpose library sort.
+Parcels on a belt are marked `0` express, `1` standard or `2` economy, stored as an array. Reorder the **same array** so all 0s come first, then 1s, then 2s. No library sort.
 
-Two simpler baselines exist before reaching for three pointers:
-- **Comparison sort**: **O(N log N)** time; ignores the 3-value cardinality bound.
-- **Two-pass counting sort**: Pass 1 counts `(c0, c1, c2)` in three integer counters; Pass 2 overwrites `nums` with `c0` zeroes, `c1` ones, and `c2` twos. This takes **O(N) time and O(1) space**, yet requires two full passes and only works when elements are raw integers with no attached payload.
+`[1, 2, 0, 2, 1, 0, 1]` becomes `[0, 0, 1, 1, 1, 2, 2]`.
 
-Interviewers explicitly ask for a **single-pass O(N) time, O(1) space** algorithm: **Edsger Dijkstra's Dutch National Flag** 3-way partition. Maintain three indices—`low = 0`, `mid = 0`, `high = N - 1`—that enforce a strict four-region invariant at the start of every iteration:
-
-- **`[0 .. low - 1]`**: strictly `0`s (settled)
-- **`[low .. mid - 1]`**: strictly `1`s (settled)
-- **`[mid .. high]`**: **unknown / unexamined elements**
-- **`[high + 1 .. N - 1]`**: strictly `2`s (settled)
-
-Notice that `low` and `mid` both start at `0`, so the settled `0` and `1` regions begin empty, while `[mid .. high] = [0 .. N - 1]` holds the entire unexamined array. The algorithm terminates the exact moment `[mid .. high]` becomes empty—when `mid > high`.
+Counting each class and rewriting the array is a fine first answer: `O(n)`, two passes. It stops working when the items carry data, such as an address, because you cannot rewrite a parcel from a count. Swapping moves the whole item.
 
 </Section>
 
-<Section id="mid-pointer-trap" eyebrow="02 · Subtle Bug" title="Why `mid` Advances After Swapping `0`, But NOT After Swapping `2`">
+<Section id="regions" title="Shrink the unknown" eyebrow="02 · Idea">
 
-At every step while `mid <= high`, inspect `nums[mid]`:
+Keep three markers and four regions: **0s**, then **1s**, then **unknown**, then **2s**. `mid` points at the first unknown item. Each step shrinks the unknown by exactly one.
 
-1. **`nums[mid] === 0`**:
-   Swap `nums[low]` and `nums[mid]`, then advance **both** `low++` and `mid++`.
-   *Why is advancing `mid++` guaranteed safe here?* Either `low === mid` (swapping `0` with itself), OR `low < mid`, which means `nums[low]` lies inside `[low .. mid - 1]`—a region our invariant guarantees contains **only `1`s**! That displaced `1` lands at `mid`, which immediately becomes the new rightmost `1` once `low++` and `mid++` both shift right.
-2. **`nums[mid] === 1`**:
-   `1` already belongs at the end of `[low .. mid - 1]`. Simply increment `mid++`.
-3. **`nums[mid] === 2`**:
-   Swap `nums[mid]` and `nums[high]`, then decrement `high--`—and **leave `mid` unchanged**!
-   *Why?* Because `nums[high]` came from the tail of the **unexamined** `[mid .. high]` region. It could be `0`, `1`, or another `2`. Keeping `mid` stationary forces the next iteration to classify whatever just arrived from `high`.
-
-<Callout tone="warn" title="The #1 off-by-one bug: `mid < high` vs `mid <= high`">
-Writing `while (mid < high)` fails on `[2, 0, 1]` and `[1, 2, 0]`! Trace `[2, 0, 1]`:
-1. `mid=0 (2)` -> swap `(0, 2)` -> `[1, 0, 2]`, `high=1`, `mid=0`.
-2. `mid=0 (1)` -> `mid=1`.
-3. Now `mid=1, high=1`, `nums[1] = 0`! If your loop stops at `mid < high`, index `1` (`0`) is never swapped with `low=0`, returning `[1, 0, 2]` instead of `[0, 1, 2]`! Always write `while (mid <= high)`.
-</Callout>
-
-Termination is guaranteed in at most `N` iterations because `(high - mid + 1)`—the size of the unknown region—strictly decreases by `1` on every step (`mid++` in cases `0`/`1`, `high--` in case `2`).
-
-</Section>
-
-<Section id="edge-cases" eyebrow="03 · Verification & Follow-Ups" title="Loop Guard `mid <= high`, Tradeoffs & k-Colors">
-
-Verify these boundary inputs before running tests:
-
-- **Empty or single element (`[]`, `[0]`, `[1]`, `[2]`)**: Loop runs 0 or 1 times cleanly with no out-of-bounds swaps.
-- **Classic 3-element traps (`[2, 0, 1]`, `[1, 2, 0]`)**: Immediately verify `mid <= high` and the non-advancing `mid` branch.
-- **Already sorted (`[0, 0, 1, 1, 2, 2]`)**: `low` and `mid` advance together through `0`s; `mid` advances through `1`s; `high` walks down through `2`s.
-- **Reverse sorted (`[2, 2, 1, 1, 0, 0]`)**: Exercises repeated `mid`/`high` swaps bringing `0`s from the back to the front.
-- **Missing colors (`[2, 2, 2]`, `[2, 0, 2, 0]`)**: Works seamlessly—`[low .. mid - 1]` simply remains empty when no `1`s appear.
-
-<TradeoffTable
-  headers={["Approach", "Passes", "Time", "Space", "Notes"]}
-  rows={[
-    ["Comparison Sort", "O(log N)", "O(N log N)", "O(1) – O(N)", "Misses O(N) linear bound."],
-    ["2-Pass Counting Sort", "2 passes", "O(N)", "O(1) (3 ints)", "Overwrites values; breaks if elements carry object payloads."],
-    ["Dutch National Flag (3-Pointer)", "1 pass", "O(N)", "O(1)", "Optimal 1-pass in-place swap; preserves satellite payloads on objects."]
+<StateFlow
+  start="look"
+  states={[
+    { id: "look", label: "Read nums[mid]", at: [2, 0] },
+    { id: "zero", label: "It is a 0", at: [0, 2], note: "Swap with low. Move low and mid." },
+    { id: "one", label: "It is a 1", at: [2, 2], note: "Move mid only." },
+    { id: "two", label: "It is a 2", at: [4, 2], note: "Swap with high. Move high only." }
+  ]}
+  moves={[
+    { from: "look", to: "zero", label: "0" },
+    { from: "look", to: "one", label: "1" },
+    { from: "look", to: "two", label: "2" },
+    { from: "zero", to: "look", label: "next" },
+    { from: "one", to: "look", label: "next" },
+    { from: "two", to: "look", label: "again" }
   ]}
 />
 
-<FollowUps
+The loop ends when the unknown is empty: `O(n)` time, `O(1)` space. In the animation, watch the case where `mid` refuses to move.
+
+</Section>
+
+<Section id="defend" title="Defend your choice" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three ways to order the parcels"
   items={[
-    {
-      question: "Why does Dutch National Flag beat 2-pass counting sort when sorting objects like `{ color, itemId }`?",
-      signal: "Counting sort overwrites array slots with bare color integers, losing `itemId` unless you allocate O(N) buckets. Dutch National Flag swaps object references in-place in O(1) extra space while preserving every field on each object.",
-      redFlag: "Claiming counting sort works in O(1) space on arbitrary objects with satellite fields."
-    },
-    {
-      question: "How would you sort an array with k distinct colors (Sort k Colors) in-place?",
-      signal: "If O(k) extra space is fine, counting sort runs in O(N + k) time. If O(1) heap space and in-place swapping are required, recursively apply 3-way partition around the median color range [minColor..maxColor], achieving O(N log k) time and O(log k) recursion stack.",
-      redFlag: "Claiming you can maintain k independent pointers in a single pass for O(N) time and O(1) space regardless of k."
-    }
+    { name: "Comparison sort", verdict: "works", how: "Call the built-in sort, if it is allowed.", good: ["One line"], bad: ["O(n log n) and ignores that there are only three keys"] },
+    { name: "Count, then rewrite", verdict: "works", how: "Tally 0s, 1s and 2s, then fill the array from the tallies.", good: ["O(n), very hard to get wrong"], bad: ["Two passes", "Only works if the value is the whole item"] },
+    { name: "Three-region partition", verdict: "scales", how: "Grow the 0 region from the front and the 2 region from the back.", good: ["One pass, O(1) space", "Moves whole records"], bad: ["Not stable: equal items can change order"], pick: "The answer the question is fishing for." }
   ]}
 />
+
+The same partition is the heart of **three-way quicksort**: replace 0, 1, 2 with "below, equal to, above the pivot", and runs of duplicates are finished in one go.
 
 </Section>

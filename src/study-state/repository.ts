@@ -41,6 +41,29 @@ export interface BehavioralStoryRecord {
   updatedAt: string;
 }
 
+export const PRACTICE_KINDS = [
+  'system-design',
+  'low-level-design',
+  'ai-coding',
+  'code-review',
+  'behavioral',
+  'quiz',
+] as const;
+export type PracticeKind = (typeof PRACTICE_KINDS)[number];
+
+export interface PracticeSessionRecord {
+  id: string;
+  kind: PracticeKind;
+  moduleId: string | null;
+  title: string;
+  durationSec: number;
+  /** 0 to 100: share correct for quizzes and drills, average self-score for mocks. */
+  score: number;
+  /** Kind-specific detail, e.g. notes per phase and rubric scores. */
+  detailJson: string;
+  updatedAt: string;
+}
+
 export type ThemePreference = 'light' | 'dark';
 
 export interface UserPreferencesRecord {
@@ -64,6 +87,8 @@ export interface StudySnapshot {
   notes: SectionNoteRecord[];
   submissions: CodeSubmissionRecord[];
   stories: BehavioralStoryRecord[];
+  /** Newest first, at most MAX_PRACTICE_SESSIONS. */
+  practice: PracticeSessionRecord[];
   preferences: UserPreferencesRecord;
 }
 
@@ -90,6 +115,10 @@ export interface StudyRepository {
     totalCount: number;
   }): Promise<CodeSubmissionRecord>;
   upsertStory(input: Omit<BehavioralStoryRecord, 'updatedAt'>): Promise<BehavioralStoryRecord>;
+  deleteStory(id: string): Promise<void>;
+  savePracticeSession(
+    input: Omit<PracticeSessionRecord, 'id' | 'updatedAt'>
+  ): Promise<PracticeSessionRecord>;
   updatePreferences(
     input: Partial<Omit<UserPreferencesRecord, 'id' | 'updatedAt'>>
   ): Promise<UserPreferencesRecord>;
@@ -100,6 +129,7 @@ export const EMPTY_STUDY_SNAPSHOT: StudySnapshot = {
   notes: [],
   submissions: [],
   stories: [],
+  practice: [],
   preferences: {
     id: 'default',
     activeGuideSlug: 'google/l4',
@@ -109,6 +139,8 @@ export const EMPTY_STUDY_SNAPSHOT: StudySnapshot = {
     updatedAt: '',
   },
 };
+
+export const MAX_PRACTICE_SESSIONS = 100;
 
 /** Max submissions kept per (moduleId, language) in any snapshot. */
 export const MAX_SUBMISSIONS_PER_KEY = 10;

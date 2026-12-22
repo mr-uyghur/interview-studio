@@ -87,7 +87,7 @@ def _to_json_compatible(val):
         return {str(k): _to_json_compatible(v) for k, v in val.items()}
     return val
 
-def _normalize_unordered(val):
+def _normalize_unordered(val, outer_only=False):
     val = _to_json_compatible(val)
     if not isinstance(val, list):
         return val
@@ -99,7 +99,7 @@ def _normalize_unordered(val):
             return sorted(val)
         except TypeError:
             return sorted(val, key=lambda x: json.dumps(x, sort_keys=True))
-    norm_children = [_normalize_unordered(item) if isinstance(item, list) else item for item in val]
+    norm_children = [_normalize_unordered(item) if isinstance(item, list) and not outer_only else item for item in val]
     return sorted(norm_children, key=lambda x: json.dumps(x, sort_keys=True))
 
 def _to_snake_case(name):
@@ -197,7 +197,7 @@ def _run_interview_suite(user_code, entry_fn_name, test_cases_json):
         for tc in test_cases:
             t0 = time.perf_counter()
             expected_val = tc.get("expected")
-            unordered = bool(tc.get("unorderedArray", False))
+            unordered = tc.get("unorderedArray", False)
             try:
                 args = copy.deepcopy(tc.get("args", []))
                 raw_return = target_fn(*args)
@@ -211,7 +211,7 @@ def _run_interview_suite(user_code, entry_fn_name, test_cases_json):
                 dur_ms = round((time.perf_counter() - t0) * 1000, 2)
                 actual_json = _to_json_compatible(actual)
                 if unordered:
-                    passed = _normalize_unordered(actual_json) == _normalize_unordered(expected_val)
+                    passed = _normalize_unordered(actual_json, unordered == "outer") == _normalize_unordered(expected_val, unordered == "outer")
                 else:
                     passed = actual_json == expected_val
                 if passed:

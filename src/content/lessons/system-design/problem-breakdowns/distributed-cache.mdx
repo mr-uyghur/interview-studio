@@ -1,0 +1,189 @@
+---
+id: "system-design/problem-breakdowns/distributed-cache"
+subtitle: "Build the cache itself: one fast node, then many nodes that share keys, survive failures and cope with celebrities."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source could be read; the design and deep dives are our own."
+    - "Data size, traffic and per-node capacity are illustrative assumptions."
+sections:
+  - id: "node"
+    title: "Inside one node"
+    eyebrow: "01 · One machine"
+    checkpoint:
+      prompt: "Why pair a hash map with a doubly linked list for an LRU cache?"
+      options:
+        - "The list makes lookups by key faster"
+        - "The map finds an entry at once, and the list can move it or drop the oldest without scanning"
+        - "The list saves memory compared with the map alone"
+        - "The map keeps entries sorted by age"
+      correctIndex: 1
+      explanation: "Each map value points at a list node. Unlinking a node needs its two neighbours, which a doubly linked list has, so every operation is constant time."
+  - id: "spread"
+    title: "Spread the keys"
+    eyebrow: "02 · Many machines"
+    checkpoint:
+      prompt: "You go from 10 nodes to 11 using `hash(key) % nodes`. What happens to the hit rate?"
+      options:
+        - "It barely changes"
+        - "It drops by about a tenth"
+        - "It collapses, because most keys now map to a different node"
+        - "It improves immediately"
+      correctIndex: 2
+      explanation: "About 10 keys in 11 change owner, so they all miss and hit the database together. Consistent hashing moves only about 1 in 11."
+  - id: "survive"
+    title: "Lose a node, keep serving"
+    eyebrow: "03 · Failure"
+  - id: "hot"
+    title: "One key, far too popular"
+    eyebrow: "04 · Hot keys"
+levelExpectations:
+  mid:
+    - "An in-memory map with expiry and LRU eviction, explained operation by operation."
+    - "Splits keys across nodes and adds replicas."
+  senior:
+    - "Decides between memory-bound and traffic-bound sizing with numbers."
+    - "Explains consistent hashing, asynchronous replication and what failover loses."
+  staff:
+    - "Handles read-hot and write-hot keys differently and says how each is detected."
+    - "Protects the database behind the cache when a large part of the cache disappears."
+---
+
+<Section id="node" title="Inside one node" eyebrow="01 · One machine">
+
+Three calls: `set(key, value, ttl)`, `get(key)` and `delete(key)`. The **TTL** (time to live) is how long an entry stays valid. When memory is full, evict the **least recently used** entry. A cache may lose data; the database behind it stays the truth.
+
+<StepPlayer
+  title="LRU with room for three"
+  frames={[
+    { title: "Three keys are stored", note: "The list is ordered by last use. The map jumps straight to any entry.", panels: [{ kind: "array", label: "newest → oldest", values: ["c", "b", "a"], ids: ["c", "b", "a"], hideIndex: true }, { kind: "map", label: "map", entries: [{ key: "a", value: 1 }, { key: "b", value: 2 }, { key: "c", value: 3 }] }] },
+    { title: "get(a) moves a to the front", note: "Reading counts as use. Only a few pointers change.", panels: [{ kind: "array", label: "newest → oldest", values: ["a", "c", "b"], ids: ["a", "c", "b"], tones: { "0": "active" }, hideIndex: true }, { kind: "map", label: "map", entries: [{ key: "a", value: 1, tone: "active" }, { key: "b", value: 2 }, { key: "c", value: 3 }] }] },
+    { title: "set(d) finds the cache full", note: "The tail, b, has gone unused the longest.", panels: [{ kind: "array", label: "newest → oldest", values: ["a", "c", "b"], ids: ["a", "c", "b"], tones: { "2": "bad" }, hideIndex: true }, { kind: "map", label: "map", entries: [{ key: "a", value: 1 }, { key: "b", value: 2, tone: "bad" }, { key: "c", value: 3 }] }] },
+    { title: "b is evicted, d goes in front", note: "Remove from both structures. No step scanned the whole cache.", panels: [{ kind: "array", label: "newest → oldest", values: ["d", "a", "c"], ids: ["d", "a", "c"], tones: { "0": "done" }, hideIndex: true }, { kind: "map", label: "map", entries: [{ key: "a", value: 1 }, { key: "c", value: 3 }, { key: "d", value: 4, tone: "done" }] }] }
+  ]}
+/>
+
+Expiry needs two mechanisms. Check on read, so stale values are never returned. Also sample random keys in the background, or entries that nobody reads again would hold memory forever.
+
+<Concept3D scene="cache" set={{ policy: "lru", capacity: 6, skew: 1 }} title="Which policy keeps the right keys?" caption="Compare LRU, LFU and FIFO, then flatten the skew to zero." />
+
+</Section>
+
+<Section id="spread" title="Spread the keys" eyebrow="02 · Many machines">
+
+<Estimator
+  title="What forces the node count?"
+  inputs={[
+    { id: "data", label: "Data to hold (GB)", min: 100, max: 10000, value: 1500, log: true },
+    { id: "ops", label: "Peak operations per second", min: 10000, max: 10000000, value: 500000, log: true },
+    { id: "mem", label: "Usable GB per node", min: 16, max: 256, value: 48, step: 16 },
+    { id: "rate", label: "Operations per second per node", min: 50000, max: 500000, value: 100000, step: 10000 }
+  ]}
+  outputs={[
+    { id: "m", label: "Nodes needed for memory", formula: "ceil(data / mem)" },
+    { id: "q", label: "Nodes needed for traffic", formula: "ceil(ops / rate)" },
+    { label: "Total with one replica each", formula: "2 * max(m, q)", note: "Memory usually decides. Add headroom on top." }
+  ]}
+/>
+
+Keys and nodes are placed on a **hash ring**: each key belongs to the next node clockwise. Give each node many points on the ring so the shares even out.
+
+<BarCompare
+  title="Keys that change owner going from 10 to 11 nodes"
+  unit="%"
+  items={[
+    { label: "hash(key) % nodes", value: 91, tone: "bad" },
+    { label: "Consistent hashing", value: 9, tone: "done" }
+  ]}
+/>
+
+<ArchFlow
+  title="Cache cluster"
+  stages={["One node", "Partitioned", "Replicated"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Application", sub: "cache library", at: [0, 1], why: "The library hashes the key and calls the owner directly, so there is no extra hop." },
+    { id: "solo", kind: "cache", label: "Cache node", at: [2.6, 1], until: 0, why: "Simple and fast, limited to one machine's memory, and a restart empties it." },
+    { id: "map", kind: "coordinator", label: "Cluster map", sub: "ring + health", at: [1.3, 0], since: 1, why: "Records which node owns which range. Clients keep a copy and refresh it on changes." },
+    { id: "a", kind: "cache", label: "Primary A", at: [2.6, 1], since: 1 },
+    { id: "b", kind: "cache", label: "Primary B", at: [2.6, 2.2], since: 1 },
+    { id: "a2", kind: "cache", label: "Replica A", at: [4, 1], since: 2, why: "Gets writes after the primary has answered. Takes over if it fails." },
+    { id: "b2", kind: "cache", label: "Replica B", at: [4, 2.2], since: 2 },
+    { id: "db", kind: "db", label: "Database", at: [1.3, 3], why: "Still the source of truth. The application reads it on a miss." }
+  ]}
+  edges={[
+    { from: "app", to: "solo", until: 0 },
+    { from: "app", to: "map", since: 1 },
+    { from: "app", to: "a", since: 1 },
+    { from: "app", to: "b", since: 1 },
+    { from: "a", to: "a2", label: "async", since: 2 },
+    { from: "b", to: "b2", label: "async", since: 2 },
+    { from: "map", to: "a2", label: "promotes", since: 2 },
+    { from: "app", to: "a2", since: 2 },
+    { from: "app", to: "db" }
+  ]}
+  flows={[
+    { id: "set", label: "Write", steps: [
+      { from: "app", to: "a", packet: "SET user:7", say: "The ring says A owns this key." },
+      { from: "a", to: "app", packet: "OK", say: "A answers straight from memory." },
+      { from: "a", to: "a2", packet: "copy", tone: "async", say: "The replica is updated a moment later." }
+    ] },
+    { id: "miss", label: "Read and miss", steps: [
+      { from: "app", to: "b", packet: "GET item:3", say: "B owns this key." },
+      { from: "b", to: "app", packet: "miss", tone: "slow", say: "It is not cached." },
+      { from: "app", to: "db", packet: "SELECT", tone: "slow", say: "Read the truth." },
+      { from: "app", to: "b", packet: "SET, TTL 300 s", say: "Fill the cache for the next reader." }
+    ] },
+    { id: "fail", label: "Primary A dies", steps: [
+      { from: "app", to: "a", packet: "GET user:7", tone: "fail", down: ["a"], say: "No answer within the timeout." },
+      { from: "map", to: "a2", packet: "promote", down: ["a"], say: "Health checks confirm it, and the replica becomes the primary." },
+      { from: "app", to: "map", packet: "new owner?", down: ["a"], say: "The library refreshes its map." },
+      { from: "app", to: "a2", packet: "GET user:7", down: ["a"], say: "Reads continue with a warm cache. Writes not yet copied are gone." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="survive" title="Lose a node, keep serving" eyebrow="03 · Failure">
+
+<TradeoffTable
+  headers={["Replication", "Write speed", "On failover", "Fits a cache?"]}
+  rows={[
+    ["None", "Fastest", "That share of keys goes cold", "If the database can absorb the misses"],
+    ["Asynchronous", "Fast", "Recent writes can vanish", "Usual choice"],
+    ["Wait for replica", "Adds a network round trip", "Far less loss", "Rarely worth it"]
+  ]}
+/>
+
+A lost delete is the nasty case: the replica still holds the old value and serves it again. A TTL on everything limits how long that lasts.
+
+<Callout tone="danger" title="The database is the real victim">
+If one node of 32 dies cold, 1/32 of reads suddenly reach the database. If half the cluster restarts, it may not survive. Restart gradually, and let only one caller per key refill a miss.
+</Callout>
+
+</Section>
+
+<Section id="hot" title="One key, far too popular" eyebrow="04 · Hot keys">
+
+Hashing spreads keys, not requests. One viral key lives on one node. Detect it by sampling traffic in the client or node, then ask:
+
+<DecisionPath
+  start="kind"
+  nodes={{
+    kind: { ask: "Is the hot key mostly read or mostly written?", options: [{ label: "Read", to: "stale" }, { label: "Written", to: "sum" }] },
+    stale: { ask: "Can readers see a value a few seconds old?", options: [{ label: "Yes", to: "local" }, { label: "No", to: "copies" }] },
+    local: { answer: "Keep it in the application's memory", why: "A one-second local TTL turns a flood into one request per application server per second." },
+    copies: { answer: "Store several copies", why: "Write `key#0` to `key#9` on different nodes and read one at random. Every write updates all ten, and they can briefly differ." },
+    sum: { ask: "Can the writes be added up in any order?", options: [{ label: "Yes, a counter", to: "split" }, { label: "No, last value wins", to: "batch" }] },
+    split: { answer: "Split the counter into parts", why: "Increment a random part and sum all parts when reading. Writes spread out; reads cost more." },
+    batch: { answer: "Coalesce writes before sending", why: "Hold the newest value briefly and send it once. Readers see it slightly late, and a crash loses it." }
+  }}
+/>
+
+Latency is mostly the network. Reuse connections and send several commands in one round trip (**pipelining**) before tuning the node.
+
+</Section>

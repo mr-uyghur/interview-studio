@@ -1,157 +1,149 @@
 ---
 id: "system-design/in-a-hurry/key-technologies"
-subtitle: "A practical five-bucket taxonomy of production infrastructure—how Postgres, DynamoDB, Redis, Kafka, SQS, Elasticsearch, and S3 behave under load and when to reach for each."
-readingMinutes: 11
+subtitle: "The handful of building blocks worth knowing, the job each does, and one product to name for it."
+readingMinutes: 5
 layout: "editorial"
 tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Product features and limits change between versions. Check the documentation before quoting a number."
 sections:
-  - id: "bucket-1-primary-databases"
-    title: "Relational ACID vs. Wide-Column and Key-Value Stores"
-    eyebrow: "01 · System of Record"
+  - id: "earn"
+    title: "Every box earns its place"
+    eyebrow: "01 · In one system"
+  - id: "stores"
+    title: "Where should this data live?"
+    eyebrow: "02 · Storage"
     checkpoint:
-      prompt: "You are designing a multi-tenant SaaS billing and subscription ledger requiring multi-row atomic transactions, ad-hoc reporting joins, and ~2,500 QPS peak. Which primary store is the strongest default?"
+      prompt: "Users upload 20 MB audio files. Where do the bytes and their titles go?"
       options:
-        - "Elasticsearch, because it supports fast filtering across invoice attributes."
-        - "PostgreSQL, because it gives ACID transactions, relational integrity, and ample headroom at 2,500 QPS on a single primary with read replicas."
-        - "Cassandra, because wide-column stores offer strong multi-row ACID joins out of the box."
-        - "Redis without persistence, because in-memory stores have the lowest latency."
+        - "Both in a relational row"
+        - "Bytes in object storage, title and file key in the database"
+        - "Bytes in a cache, title in a queue"
+        - "Both in a search index"
       correctIndex: 1
-      explanation: "At 2,500 QPS with strict relational integrity and multi-row ACID transactions, PostgreSQL is an ideal fit. Cassandra sacrifices joins and multi-row ACID for massive distributed write scale you do not need here."
-  - id: "bucket-2-caches-and-coordination"
-    title: "In-Memory Caches, Distributed Locks, and Coordination"
-    eyebrow: "02 · Memory & State"
-  - id: "bucket-3-logs-and-queues"
-    title: "Append-Only Event Logs vs. Managed Work Queues"
-    eyebrow: "03 · Async Backbone"
-  - id: "bucket-4-search-and-specialized"
-    title: "Search Indexes, Time-Series, and Vector Stores"
-    eyebrow: "04 · Query Engines"
+      explanation: "Object storage is built for large, cheap, durable files. The database keeps the small, queryable facts and points to the file."
+  - id: "plumbing"
+    title: "Moving work around"
+    eyebrow: "03 · Traffic and messages"
     checkpoint:
-      prompt: "Why should Elasticsearch almost never serve as your primary system of record?"
+      prompt: "Billing and analytics must each read every order event, and analytics must be able to replay last week. Which fits?"
       options:
-        - "Elasticsearch cannot scale horizontally across multiple nodes."
-        - "Elasticsearch cannot perform prefix or fuzzy text matching."
-        - "Near-real-time segment refreshes, distributed split-brain risks, and lack of multi-document ACID transactions make it fragile as a source of truth; sync it asynchronously via CDC or an outbox instead."
-        - "Elasticsearch only supports key-value lookups by integer ID."
-      correctIndex: 2
-      explanation: "Search engines optimize inverted-index retrieval, not transactional durability. Keep authoritative writes in Postgres or DynamoDB and project changes into Elasticsearch asynchronously."
-  - id: "bucket-5-blobs-and-edge"
-    title: "Object Storage, CDNs, API Gateways, and Load Balancers"
-    eyebrow: "05 · Edge & Media"
+        - "A work queue that deletes messages once handled"
+        - "A distributed lock"
+        - "A load balancer"
+        - "A retained log such as Kafka"
+      correctIndex: 3
+      explanation: "A log keeps events for a set time and lets each consumer group read at its own position, so replay is possible."
 levelExpectations:
   mid:
-    - "Selects standard components (SQL vs. NoSQL, Redis, S3, CDN, Queue) for clear functional roles."
-    - "Understands why binary media belongs in object storage rather than relational rows."
+    - "Names a sensible block for each job and can say what it does."
   senior:
-    - "Distinguishes DynamoDB/Cassandra partition-key access modeling from relational joins and transactions."
-    - "Contrasts Kafka's ordered replayable log against SQS's per-message work queue and DLQ semantics."
-    - "Uses Redis data structures (ZSETs, Lua/atomic leases) purposefully while guarding memory limits and eviction."
+    - "Explains how the chosen tool works well enough to predict its limits."
   staff:
-    - "Addresses operational failure modes per bucket: Postgres connection exhaustion (PgBouncer), Kafka consumer rebalance storms, and CDC outbox ordering."
-    - "Avoids unnecessary technology sprawl by justifying when a single Postgres + Redis stack outperforms a five-store mesh."
+    - "Weighs operating cost and team familiarity, and will keep the design smaller."
 ---
 
-<Section id="bucket-1-primary-databases" title="Relational ACID vs. Wide-Column and Key-Value Stores" eyebrow="01 · System of Record">
+<Section id="earn" title="Every box earns its place" eyebrow="01 · In one system">
 
-You do not need to memorize thirty database logos. Nearly every primary storage choice in an interview comes down to matching your **access patterns, consistency boundary, and write/read scale** against three core archetypes: **PostgreSQL** (Relational ACID), **DynamoDB** (Managed Key-Value / Document), and **Cassandra / ScyllaDB** (Distributed Wide-Column).
+Pick one product per job and know it well. Below, a recipe site gains a tool only when a need appears.
+
+<ArchFlow
+  title="A recipe site"
+  stages={["Start here", "Photos", "Search", "Slow jobs"]}
+  nodes={[
+    { id: "user", kind: "client", label: "Cook", at: [0, 1] },
+    { id: "gw", kind: "gateway", label: "API gateway", sub: "+ load balancing", at: [1.3, 1], why: "One front door: routing, authentication, rate limits. The load balancer spreads requests over copies." },
+    { id: "api", kind: "service", label: "Recipe service", at: [2.6, 1], copies: 3, why: "Stateless, so any copy can serve any request." },
+    { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [4, 1], why: "Transactions, joins and indexes. A good default." },
+    { id: "blob", kind: "blob", label: "Object storage", sub: "S3", at: [1.3, 0], since: 1, why: "Cheap, durable home for large files." },
+    { id: "cdn", kind: "cdn", label: "CDN", at: [0, 0], since: 1, why: "Caches files close to users." },
+    { id: "es", kind: "search", label: "Search index", sub: "Elasticsearch", at: [4, 0], since: 2, why: "Full-text search with ranking. It is a copy that lags the database, not the source of truth." },
+    { id: "q", kind: "queue", label: "Queue", sub: "SQS", at: [2.6, 2], since: 3, why: "Holds slow work until a worker is free." },
+    { id: "wk", kind: "worker", label: "Resize worker", at: [4, 2], since: 3, why: "Makes thumbnails without delaying anyone." }
+  ]}
+  edges={[
+    { from: "user", to: "gw" },
+    { from: "gw", to: "api" },
+    { from: "api", to: "db" },
+    { from: "user", to: "cdn", since: 1 },
+    { from: "cdn", to: "blob", since: 1 },
+    { from: "api", to: "es", since: 2 },
+    { from: "db", to: "es", label: "change feed", since: 2 },
+    { from: "api", to: "q", since: 3 },
+    { from: "q", to: "wk", since: 3 },
+    { from: "wk", to: "blob", since: 3 }
+  ]}
+  flows={[
+    { id: "search", label: "Search recipes", steps: [
+      { from: "user", to: "gw", packet: "GET ?q=lentil", say: "A search arrives." },
+      { from: "gw", to: "api", say: "Routed to any copy." },
+      { from: "api", to: "es", packet: "lentil", say: "The index finds and ranks matches without scanning the database." }
+    ] },
+    { id: "thumb", label: "Thumbnail job", steps: [
+      { from: "user", to: "gw", packet: "photo ready", say: "The app reports a finished upload." },
+      { from: "gw", to: "api", say: "The service checks it." },
+      { from: "api", to: "q", packet: "resize job", tone: "async", say: "The reply does not wait for resizing." },
+      { from: "q", to: "wk", packet: "job", tone: "async", say: "A worker takes it." },
+      { from: "wk", to: "blob", packet: "thumbnail", say: "The small version is stored." }
+    ] },
+    { id: "dead", label: "Worker dies", steps: [
+      { from: "q", to: "wk", packet: "job", tone: "async", say: "A worker takes a job." },
+      { from: "wk", to: "q", packet: "no ack", tone: "fail", down: ["wk"], say: "It crashes before confirming." },
+      { from: "q", to: "wk", packet: "job again", tone: "slow", say: "After a timeout the job reappears for another worker, so handling it twice must be safe." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="stores" title="Where should this data live?" eyebrow="02 · Storage">
+
+"SQL or NoSQL" is rarely the real question. Say what your queries need.
+
+<DecisionPath
+  start="what"
+  nodes={{
+    what: { ask: "What is the data?", options: [{ label: "Large files", to: "blob" }, { label: "Records", to: "rec" }, { label: "A fast copy or counter", to: "redis" }, { label: "Text to search", to: "search" }] },
+    blob: { answer: "Object storage, served by a CDN", why: "Keep only the file's key and details in your database." },
+    rec: { ask: "What matters most?", options: [{ label: "Transactions, flexible queries", to: "pg" }, { label: "Huge scale, known key lookups", to: "kv" }] },
+    pg: { answer: "Relational, such as Postgres", why: "Constraints and joins do work you would otherwise write yourself." },
+    kv: { answer: "DynamoDB or Cassandra", why: "Partitioned by key from the start. Design tables around the queries, because ad hoc ones are expensive." },
+    redis: { answer: "Redis", why: "In memory, with counters, sorted sets and expiry. Treat what it holds as losable unless you have configured durability and accept its gaps." },
+    search: { answer: "A search index", why: "An inverted index maps each word to the documents containing it. Feed it from the database." }
+  }}
+/>
+
+Go deeper: [Postgres](/learn/system-design/deep-dives/postgres), [DynamoDB](/learn/system-design/deep-dives/dynamodb), [Cassandra](/learn/system-design/deep-dives/cassandra), [Redis](/learn/system-design/deep-dives/redis), [Elasticsearch](/learn/system-design/deep-dives/elasticsearch).
+
+</Section>
+
+<Section id="plumbing" title="Moving work around" eyebrow="03 · Traffic and messages">
 
 <TradeoffTable
-  headers={["Store", "Data Model & Queries", "Scaling & Consistency", "Reach For It When..."]}
+  headers={["Block", "Its job", "Watch for"]}
   rows={[
-    ["PostgreSQL", "Normalized tables, foreign keys, rich joins, secondary B-Tree/GIN indexes.", "Vertical + read replicas (~10K writes/s, ~50K reads/s); strict single-node ACID; sharding adds complexity.", "You need multi-row transactions, complex ad-hoc filters, or default OLTP simplicity under ~10K writes/s."],
-    ["DynamoDB", "Key-value / wide-row keyed by (PK, SK); GSIs for alternate lookups.", "Auto-partitioned horizontal scale; single-digit ms p99; eventual or strong per-partition reads.", "Predictable access patterns at massive QPS/storage where joins are unnecessary and partition keys distribute well."],
-    ["Cassandra / ScyllaDB", "Partitioned wide-column tables modeled strictly per query.", "Masterless ring with tunable quorums (W + R > N); linear write scale; no cross-partition ACID.", "Write-heavy ingestion (telemetry, chat history, time-series) exceeding 50K–100K+ writes/s across regions."]
+    ["Queue (SQS, RabbitMQ)", "Hand each job to one worker", "Redelivery, dead letters, a growing backlog"],
+    ["Log (Kafka)", "Keep ordered events for many readers", "Order only within a partition"],
+    ["Pub/sub (Redis)", "Tell whoever is listening now", "Offline subscribers miss it"],
+    ["Lock with a lease (Redis, ZooKeeper)", "Let one holder act for a while", "A paused holder whose lease expired"],
+    ["API gateway, load balancer", "Admit and spread requests", "Long-lived connections"]
   ]}
 />
 
-In Postgres, remember **connection pooling (`PgBouncer`)**: each raw Postgres backend process consumes several megabytes of RAM and context-switching overhead. Putting 500 stateless app pods directly against Postgres exhausts `max_connections` long before CPU saturates. In DynamoDB or Cassandra, design tables **query-first**—choose a high-cardinality partition key (`user_id` or `(tenant_id, bucket_day)`) and sort key (`created_at` or `message_id`) so hot queries read contiguous slices without full-cluster scatter-gather.
+Go deeper: [Kafka](/learn/system-design/deep-dives/kafka), [API gateway](/learn/system-design/deep-dives/api-gateway), [ZooKeeper](/learn/system-design/deep-dives/zookeeper), [Temporal](/learn/system-design/deep-dives/temporal) for workflows, [Flink](/learn/system-design/deep-dives/flink) for stream processing.
 
-</Section>
-
-<Section id="bucket-2-caches-and-coordination" title="In-Memory Caches, Distributed Locks, and Coordination" eyebrow="02 · Memory & State">
-
-**Redis** and **Memcached** both hold hot state in RAM for sub-millisecond reads, but they solve different problems:
-- **Memcached** is multi-threaded, dead-simple key-value string caching with minimal memory overhead—great for pure look-aside HTML/object caching.
-- **Redis** gives rich atomic in-memory data structures: **Sorted Sets (`ZSET`)** for real-time leaderboards, sliding-window rate limiters, and delayed retry queues; **Hashes** for compact user/session structs; **HyperLogLog** for approximate unique counts (`~12 KB` per counter); and **Lua scripts / `SET NX EX`** for atomic compare-and-set leases.
-
-Keep in mind that classic Redis executes commands on a **single-threaded event loop** (~100K+ ops/sec per shard). Never run `O(N)` blocking commands (`KEYS *`, huge `LRANGE` scans) on a production shard, and partition large datasets with Redis Cluster (16,384 hash slots). For **cache eviction**, pair TTLs with `allkeys-lru` or `allkeys-lfu`, and accept that Redis is ephemeral unless configured with AOF `appendfsync always` (which sacrifices RAM-speed writes).
-
-For **hard coordination metadata**—leader election, distributed configuration, service discovery, and shard maps—use a Raft/Paxos consensus store like **`etcd` or ZooKeeper**, not Redis. Consensus stores write tiny metadata (`KB`, not `TB`) synchronously across a `3–5` node quorum so split-brain cannot grant two active leaders simultaneously.
-
-### Distributed Locks
-
-A database row lock protects work inside one database transaction. When the thing you are protecting spans several services, or lasts longer than a transaction should, you need a **distributed lock**: a shared record saying "this resource is taken until 10:05".
-
-The common Redis version is one atomic command, `SET lock:seat:42 <random-token> NX PX 30000`, which means "create this key only if nobody holds it, and delete it after 30 seconds". Two details matter:
-
-- **Always set an expiry.** Otherwise a crashed holder blocks everyone forever.
-- **Release only your own lock.** Compare the random token and delete in one Lua script. If your lock already expired, a plain `DEL` would remove the next holder's lock.
-
-Expiry has a cost: a holder that pauses for too long can wake up and keep working after its lock has passed to someone else. So treat a Redis lock as a way to **avoid duplicate work**, and keep the final guarantee in the database, with a unique constraint or a conditional update. If the lock itself must be correct, take it from ZooKeeper or etcd and pass an increasing **fencing token** that the storage layer checks, so it can reject a stale holder.
-
-Typical uses are holding a ticket during checkout, assigning one driver to one ride, and making sure a scheduled job runs on a single node.
-
-</Section>
-
-<Section id="bucket-3-logs-and-queues" title="Append-Only Event Logs vs. Managed Work Queues" eyebrow="03 · Async Backbone">
-
-Candidates often treat **Kafka** and **SQS** as interchangeable "queues." Interviewers expect you to separate **ordered replayable event logs** from **stateless task queues**.
-
-<TradeoffTable
-  headers={["Dimension", "Kafka / Kinesis (Event Log)", "SQS / RabbitMQ (Work Queue)"]}
-  rows={[
-    ["Retention & Replay", "Retains ordered events on disk for days/weeks; consumers track offsets and can replay history.", "Deletes message once acknowledged; no historical replay for new consumers."],
-    ["Fan-Out Semantics", "Multiple independent consumer groups read the exact same topic stream without duplicating writes.", "Competes per message; fan-out requires pairing with SNS or exchange bindings."],
-    ["Ordering & Parallelism", "Strict ordering within a partition; max parallelism equals partition count.", "Standard queues trade order for unbounded workers; FIFO queues limit throughput per MessageGroupId."],
-    ["Failure Handling", "Poison pills can stall a partition unless routed to a dead-letter topic.", "Per-message visibility timeout + maxReceiveCount automatically moves poison jobs to a DLQ."]
+<FlipCards
+  cards={[
+    { front: "Queue or direct call?", back: "Call directly if the caller needs the answer now and the work is quick. Queue it when the work is slow, bursty or safe to do later." },
+    { front: "CDN or cache?", back: "A CDN keeps responses and files near users. A cache such as Redis sits beside your services and saves them repeat work." }
   ]}
 />
 
-Use **SQS** when you just need background workers to process independent jobs (thumbnail generation, welcome emails, webhook retries) with minimal ops overhead. Use **Kafka** when multiple downstream services subscribe to the same stream (billing + analytics + search indexer + audit log), when ordering per entity key matters, or when stream processors like **Flink** aggregate rolling windows directly off the log.
-
-</Section>
-
-<Section id="bucket-4-search-and-specialized" title="Search Indexes, Time-Series, and Vector Stores" eyebrow="04 · Query Engines">
-
-When `WHERE col LIKE '%term%'` or multi-dimensional filtering enters the requirements, relational B-Trees stall because wildcard prefixes break sorted traversal. Specialized Bucket-4 engines step in as **derived secondary views**—never as your primary source of truth:
-
-- **Elasticsearch / OpenSearch:** Tokenizes text into an **inverted index** (`term → posting list of doc IDs`) with BM25 relevance scoring, fuzzy typo tolerance, faceted aggregations, and geo-bounding queries. Feed it asynchronously via **Change Data Capture (CDC)** (e.g., Debezium reading Postgres WAL) or a transactional outbox so search index lag never blocks user writes.
-- **Time-Series & Columnar Analytics (TimescaleDB, InfluxDB, ClickHouse):** Optimize append-heavy timestamped metrics using time-chunked partitions, columnar compression (delta/gorilla encoding), and pre-aggregated continuous rollups (`1m → 1h → 1d`).
-- **Vector Databases (pgvector, Pinecone, Qdrant, Milvus):** Index high-dimensional embeddings (`768–3072` floats) using **HNSW** (hierarchical navigable small-world graphs) or **IVF-PQ** for sub-50 ms Approximate Nearest Neighbor (ANN) semantic retrieval in RAG and recommendation pipelines.
-
-<Callout tone="tip" title="Do Not Over-Fragment Small Workloads">
-If you only need basic full-text search or modest vector similarity (`< 5–10M` rows) alongside ACID transactions, Postgres extensions (`GIN` tsvector indexes and `pgvector`) eliminate cross-store sync lag entirely until scale forces a split.
+<Callout tone="note" title="Name the property, then the product">
+"I need ordering per chat and replay, so a partitioned log, for example Kafka." If they prefer another product, your reasoning still holds.
 </Callout>
-
-</Section>
-
-<Section id="bucket-5-blobs-and-edge" title="Object Storage, CDNs, API Gateways, and Load Balancers" eyebrow="05 · Edge & Media">
-
-Never route multi-megabyte images, videos, or documents through your application fleet. Let **Object Storage (S3 / GCS)** and **CDNs (CloudFront / Cloudflare)** absorb binary I/O:
-
-1. **Direct Presigned Uploads:** Client requests upload permission from your API service; the service authorizes the user, creates a `PENDING` metadata row in SQL, and returns a short-lived **presigned `PUT` URL** (or multipart upload session). The client streams bytes directly to S3, which fires an `ObjectCreated` event (or client completion ping) to trigger async validation and transcoding.
-2. **CDN Edge Offload:** Static and immutable media assets (content-addressed or versioned keys like `img/v3/<sha256>.webp`) receive `Cache-Control: public, max-age=31536000, immutable` so edge PoPs serve 95%+ of traffic near the user (`10–30 ms` RTT) without touching origin. For private blobs, issue short-lived **signed CDN URLs or cookies**.
-3. **API Gateway:** Centralize TLS termination, JWT verification, schema validation, and token-bucket rate limiting at the edge gateway so downstream microservices stay focused on domain logic.
-4. **Load Balancer:** Spreads requests across identical servers and stops sending traffic to unhealthy ones, which is what makes a stateless service horizontally scalable. Use an **L7** balancer (ALB, NGINX, Envoy) for ordinary HTTP, where routing by path or header is useful. Use an **L4** balancer (NLB) for very high connection counts or non-HTTP protocols. WebSockets work through either one.
-
-<Callout tone="interview" title="Gateway or load balancer?">
-A **load balancer** picks which copy of a service handles a request. An **API gateway** picks which service handles it, and applies shared rules such as authentication and rate limits. Most designs have both, and many products combine them. Draw one at the entrance, say that every service behind it runs as several balanced instances, and move on. Drawing a balancer in front of every box adds clutter, not information. Run the balancer itself redundantly across zones, or it becomes the single point of failure.
-</Callout>
-
-<FollowUps
-  title="Technology Selection Questions to Expect"
-  items={[
-    {
-      question: "Why use presigned S3 URLs instead of proxying uploads through an API server?",
-      signal: "Explains that proxying doubles network bandwidth, ties up web worker threads/sockets for slow mobile uploads, and risks OOM/disk exhaustion under spikes.",
-      redFlag: "Says 'presigned URLs make the bytes transfer faster over fiber' (the speed gain is avoiding the extra hop and protecting origin compute)."
-    },
-    {
-      question: "How do you guarantee Kafka processes events in order for a given user without capping total cluster throughput at 1 consumer?",
-      signal: "Partitions the topic by user_id (or entity_id), guaranteeing per-key ordering within a partition while scaling consumers horizontally up to partition count.",
-      redFlag: "Says 'Kafka orders all messages globally across every partition.'"
-    }
-  ]}
-/>
 
 </Section>

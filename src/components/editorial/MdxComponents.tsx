@@ -1,8 +1,10 @@
+import { Inline } from '@/visuals/Inline';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { InlineStageSlot } from './InlineStageSlot';
 import { Section } from './Section';
 import { Unconfirmed } from './Provenance';
 import { AlgoTrace, StepPlayer } from '@/visuals/algo/embeds';
+import { LazyStoryBuilder } from '@/components/practice/LazyStoryBuilder';
 import { ArchFlow, Concept3D } from '@/visuals/lazy';
 import { BarCompare, Estimator } from '@/visuals/widgets/numbers';
 import {
@@ -138,7 +140,7 @@ export function TradeoffTable({
                 scope="col"
                 className="border-b border-hairline px-4 py-2.5 font-semibold text-ink"
               >
-                {h}
+                <Inline>{h}</Inline>
               </th>
             ))}
           </tr>
@@ -153,7 +155,7 @@ export function TradeoffTable({
                     c === 0 ? 'font-medium text-ink' : 'text-ink-secondary'
                   }`}
                 >
-                  {cell}
+                  {typeof cell === 'string' ? <Inline>{cell}</Inline> : cell}
                 </td>
               ))}
             </tr>
@@ -212,16 +214,16 @@ export function FollowUps({
         {items.map((item, i) => (
           <li key={i} className="border-l-2 border-hairline pl-4">
             <p className="font-serif text-[1.0625rem] font-medium leading-snug text-ink">
-              {item.question}
+              <Inline>{item.question}</Inline>
             </p>
             <p className="mt-1.5 font-sans text-sm leading-relaxed text-ink-secondary">
               <span className="font-semibold text-ok">Strong signal: </span>
-              {item.signal}
+              <Inline>{item.signal}</Inline>
             </p>
             {item.redFlag && (
               <p className="mt-1 font-sans text-sm leading-relaxed text-ink-secondary">
                 <span className="font-semibold text-bad">Red flag: </span>
-                {item.redFlag}
+                <Inline>{item.redFlag}</Inline>
               </p>
             )}
           </li>
@@ -387,6 +389,7 @@ export const mdxComponents = {
   TradeoffTable,
   Figure,
   FollowUps,
+  StoryBuilder: LazyStoryBuilder,
   InlineStageSlot,
   Unconfirmed,
   AlgoTrace,

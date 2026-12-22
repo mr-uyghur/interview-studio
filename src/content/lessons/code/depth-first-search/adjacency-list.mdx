@@ -1,0 +1,109 @@
+---
+id: "code/depth-first-search/adjacency-list"
+subtitle: "Turn a pile of edges into neighbour lists, then count how many searches it takes to see everything."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/adjacency-list"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "build"
+    title: "From edges to neighbours"
+    eyebrow: "01 · Set up"
+    checkpoint:
+      prompt: "You build the lists by looping over the edges only, creating a key when a node first appears. What goes wrong?"
+      options:
+        - "Cycles are no longer detected"
+        - "Nodes with no edges are missing, so their groups are not counted"
+        - "Each edge is stored four times"
+        - "The search visits neighbours in the wrong order"
+      correctIndex: 1
+      explanation: "A node that appears in no edge is still a group of its own. Create all n lists first."
+  - id: "count"
+    title: "One search per group"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is the total work O(n + e), although there is a search inside a loop?"
+      options:
+        - "The inner search stops after one neighbour"
+        - "The loop ends at the first group"
+        - "The seen set is shared, so each node is entered once and each list read once"
+        - "Sets make every loop constant time"
+      correctIndex: 2
+      explanation: "All searches together enter n nodes and read lists of total length 2e."
+  - id: "limits"
+    title: "Where it breaks"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Builds the list from edges in both directions and includes isolated nodes."
+    - "Writes the outer loop plus DFS and states O(n + e)."
+  senior:
+    - "Swaps recursion for a stack when the graph can be a long chain."
+    - "Offers union-find when edges keep arriving."
+  staff:
+    - "Discusses what changes when the graph does not fit on one machine."
+---
+
+<Section id="build" title="From edges to neighbours" eyebrow="01 · Set up">
+
+The problem: `n` nodes numbered from 0, and a list of undirected edges. How many connected groups are there?
+
+A search needs one thing fast: "who is next to this node?". An edge list answers that only by scanning every edge. An **adjacency list** answers it directly.
+
+<CodeTabs
+  title="The builder you will type again and again"
+  python={`graph = [[] for _ in range(n)]
+for a, b in edges:
+    graph[a].append(b)
+    graph[b].append(a)  # drop for directed edges`}
+  typescript={`const graph: number[][] = Array.from({ length: n }, () => []);
+for (const [a, b] of edges) {
+  graph[a].push(b);
+  graph[b].push(a); // drop for directed edges
+}`}
+/>
+
+When nodes are names instead of numbers, use a map from name to list.
+
+</Section>
+
+<Section id="count" title="One search per group" eyebrow="02 · Idea">
+
+A DFS from a node reaches everything connected to it, and nothing else. So walk the node numbers in order. Each time you meet one that is **still unseen**, no earlier search could reach it: count a new group and search from there.
+
+The `seen` set does two jobs. It stops loops inside a group, and it stops the outer loop from counting a group twice.
+
+<KeyIdeas
+  items={[
+    { icon: "check", title: "Mark on entry", text: "Add the node to `seen` before looking at neighbours, so a cycle cannot lead back into it." },
+    { icon: "eye", title: "Count starts", text: "The answer is the number of times the outer loop has to begin a search." }
+  ]}
+/>
+
+</Section>
+
+<Section id="limits" title="Where it breaks" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    {
+      question: "The graph is one chain of 100,000 nodes. Does your code still run?",
+      signal: "Recursion goes 100,000 deep, past Python's default limit of about 1,000. Keep your own stack and mark a node when you push it.",
+      redFlag: "Only raises the recursion limit without saying why it is risky."
+    },
+    {
+      question: "Edges arrive one at a time and the count is needed after each.",
+      signal: "Use union-find: start at n groups and subtract one whenever an edge joins two different groups. Searching again after every edge repeats the work."
+    },
+    {
+      question: "The edges are directed. Is the count still meaningful?",
+      signal: "Say which notion is wanted. Ignoring direction gives weak components. Mutual reachability means strongly connected components, a different algorithm."
+    }
+  ]}
+/>
+
+</Section>

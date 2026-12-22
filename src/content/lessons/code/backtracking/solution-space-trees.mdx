@@ -1,0 +1,103 @@
+---
+id: "code/backtracking/solution-space-trees"
+subtitle: "Before writing code, draw the tree of choices: what a level means, what a branch means, and where you can cut."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/backtracking/solution-space-trees"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "draw"
+    title: "No tree is given"
+    eyebrow: "01 · Understand"
+  - id: "example"
+    title: "A meal as a path"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is it safe to skip a dish that costs more than the money left?"
+      options:
+        - "Later dishes cost at least as much"
+        - "The menu is sorted by price"
+        - "Prices are never negative, so money left cannot grow"
+        - "The same dish will be tried again later"
+      correctIndex: 2
+      explanation: "Every later choice can only spend more. No path through this branch can get back under the budget."
+  - id: "shapes"
+    title: "Four common shapes"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You choose 3 of 10 people for a team, order ignored. What should each recursive call receive?"
+      options:
+        - "The index to start choosing from"
+        - "A set of everyone not yet chosen"
+        - "The last team that was saved"
+        - "The number of orderings left"
+      correctIndex: 0
+      explanation: "Only picking people after the last chosen index means each team is built once, in one order."
+levelExpectations:
+  mid:
+    - "Says what a level and a branch mean before coding."
+    - "Turns the tree into parameters of the recursive function."
+  senior:
+    - "Estimates the leaf count from the tree shape."
+    - "Finds a prune and explains why it cannot lose an answer."
+  staff:
+    - "Compares two tree shapes for the same problem and picks the smaller one."
+---
+
+<Section id="draw" title="No tree is given" eyebrow="01 · Understand">
+
+A tree problem hands you the nodes. Most backtracking problems do not, so you design the tree yourself. Answer three questions:
+
+<KeyIdeas
+  items={[
+    { icon: "layers", title: "What is a level?", text: "One decision. Its number usually becomes a parameter of the function." },
+    { icon: "branch", title: "What is a branch?", text: "One option for that decision. The loop inside the function walks the branches." },
+    { icon: "check", title: "What is a leaf?", text: "A finished answer. It becomes the base case." }
+  ]}
+/>
+
+</Section>
+
+<Section id="example" title="A meal as a path" eyebrow="02 · Idea">
+
+A set menu has several courses. `courses[i]` lists the prices of the dishes in course `i`. Return every way to take one dish per course while the total stays within `budget`, as lists of prices in menu order.
+
+Level = course. Branch = dish. The state to carry down is the **money left**, so you never add up the meal again.
+
+A dish that costs more than the money left gets no subtree. In the animation that is a red stub: one comparison replaces all the meals underneath it. Cutting high in the tree saves the most.
+
+```python
+def backtrack(course, left):   # level, state
+    ...                        # base case: course == len(courses)
+    for price in courses[course]:  # branches
+        ...
+```
+
+</Section>
+
+<Section id="shapes" title="Four common shapes" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Task", "Branches at one node", "Leaves"]}
+  rows={[
+    ["Subsets of n items", "Take or skip the next item", "2^n"],
+    ["One option per slot (k options, n slots)", "Every option for this slot", "k^n"],
+    ["Orderings of n items", "Every item not used yet", "n!"],
+    ["Choose r of n, order ignored", "Items after the last one picked", "C(n, r)"]
+  ]}
+/>
+
+<TryFirst question="A 4-digit lock uses digits 0 to 9 with no digit repeated. What is the tree, and how many leaves does it have?">
+
+Four levels, one per wheel. A node branches on the digits not used yet: 10, then 9, 8, 7. That gives 5,040 leaves, against 10,000 if repeats were allowed.
+
+</TryFirst>
+
+<Callout tone="tip" title="In the interview">
+Sketch two levels on the board before typing. It shows the branching and the base case, and the interviewer can correct a wrong tree while it is still cheap.
+</Callout>
+
+</Section>

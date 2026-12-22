@@ -1,0 +1,105 @@
+---
+id: "code/sliding-window/maximum-sum-of-subarrays-of-size-k"
+subtitle: "Keep a running sum of k neighbours: add the newcomer, subtract the one that fell off."
+readingMinutes: 3
+layout: "coding"
+tier: 2
+codingSpecId: "code/sliding-window/maximum-sum-of-subarrays-of-size-k"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Best run of k days"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Pay only for the difference"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The window sum is 13. The value 4 leaves and the value 8 enters. What is the new sum?"
+      options: ["21", "17", "9", "25"]
+      correctIndex: 1
+      explanation: "13 - 4 + 8 = 17. Nothing else in the window changed."
+  - id: "traps"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Every number is negative. What should best start as?"
+      options:
+        - "Zero"
+        - "The largest single value"
+        - "The sum of the first window"
+        - "The sum of the whole array"
+      correctIndex: 2
+      explanation: "Starting at zero would report a sum that no window has. The first window is a real candidate."
+levelExpectations:
+  mid:
+    - "Writes the O(n) loop and gets the first window and the leaving index right."
+  senior:
+    - "Raises negative values and integer overflow before being asked."
+    - "Adapts the loop to return the start index or an average."
+  staff:
+    - "Discusses a stream version with a ring buffer, and drift if the values are floating point."
+---
+
+<Section id="problem" title="Best run of k days" eyebrow="01 · Understand">
+
+A shop records its profit or loss for each day. You want the best stretch of exactly `k` days in a row: given `nums` and `k`, return the **largest sum of `k` neighbouring values**.
+
+For `[4, 2, 7, 1, 8, 2, 8, 1]` with `k = 3` the answer is `18`, from `8, 2, 8`.
+
+<TryFirst question="You already know 4 + 2 + 7 = 13. What is the least work that gives you the sum of the next three?">
+
+Take away the `4`, add the `1`. That is 10, in two operations, however wide the window is.
+
+</TryFirst>
+
+</Section>
+
+<Section id="idea" title="Pay only for the difference" eyebrow="02 · Idea">
+
+Sum the first `k` values once. After that, each step moves the window one place right:
+
+```text
+new sum = old sum + entering value - leaving value
+```
+
+The value entering is at `right`. The value leaving is at `right - k`. Compare each new sum with the best so far.
+
+Why is nothing missed? There are exactly `n - k + 1` windows, and the loop visits each of them once, from left to right.
+
+<Estimator
+  inputs={[
+    { id: "n", label: "Array length", min: 1000, max: 1000000, value: 100000, log: true },
+    { id: "k", label: "Window size", min: 1, max: 1000, value: 500 }
+  ]}
+  outputs={[
+    { label: "Additions, summing every window", formula: "(n - k + 1) * k" },
+    { label: "Additions and subtractions, sliding", formula: "k + 2 * (n - k)" }
+  ]}
+/>
+
+</Section>
+
+<Section id="traps" title="Where it goes wrong" eyebrow="03 · Interview">
+
+- **Starting `best` at 0.** Wrong as soon as all windows are negative. Try the second preset.
+- **Leaving index off by one.** It is `right - k`. Check it on the first slide, where `right = k` and index `0` must go.
+- **Slicing inside the loop.** `sum(nums[i:i+k])` looks tidy and is the slow solution again.
+- **Overflow.** In languages with 32-bit integers, check `k × largest value` before choosing the type.
+
+<FollowUps
+  items={[
+    {
+      question: "Return the window itself, not only its sum.",
+      signal: "Store the start index, right - k + 1, whenever the best improves. Slice once at the end."
+    },
+    {
+      question: "Would prefix sums work?",
+      signal: "Yes: each window is prefix[i + k] - prefix[i]. Same O(n) time but O(n) space. It pays off when many different k values are asked about.",
+      redFlag: "Claims prefix sums are asymptotically faster here."
+    }
+  ]}
+/>
+
+</Section>

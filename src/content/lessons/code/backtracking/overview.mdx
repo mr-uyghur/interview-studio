@@ -1,0 +1,97 @@
+---
+id: "code/backtracking/overview"
+subtitle: "Build an answer one choice at a time, drop it the moment it breaks a rule, and undo to try the next choice."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/backtracking/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Seats at a table"
+    eyebrow: "01 · Understand"
+  - id: "loop"
+    title: "Choose, explore, undo"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The code calls `row.pop()` after the recursive call. What goes wrong without it?"
+      options:
+        - "The recursion never reaches the end"
+        - "Later branches inherit guests from earlier ones"
+        - "Each saved row is overwritten"
+        - "Only the pruning stops working"
+      correctIndex: 1
+      explanation: "`row` is shared by every call. If a choice is not removed, the next sibling branch starts from a row that already contains it."
+  - id: "spot"
+    title: "When to reach for it"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Which question is a poor fit for backtracking?"
+      options:
+        - "List every way to fill the seats"
+        - "Find one valid Sudoku grid"
+        - "Count the ways to climb 90 stairs"
+        - "List all paths with a given sum"
+      correctIndex: 2
+      explanation: "It only asks for a count, and many branches share the same remaining subproblem. Dynamic programming counts them without listing them."
+levelExpectations:
+  mid:
+    - "Writes the choose, explore, undo loop without help."
+    - "Saves a copy of the current row, not the row itself."
+  senior:
+    - "Puts the rule check before the recursive call and says what it cuts."
+    - "States the worst case in terms of the size of the output."
+  staff:
+    - "Spots when subproblems repeat and switches to memoization."
+    - "Chooses the order of decisions to cut branches early."
+---
+
+<Section id="problem" title="Seats at a table" eyebrow="01 · Understand">
+
+You have a list of guests and a list of feuds. Return **every** way to seat all guests in one row so that no two feuding guests sit side by side. Rows come out in the order of the guest list.
+
+With Ana, Bo and Cy, where Ana and Bo are feuding, only two rows work: `Ana Cy Bo` and `Bo Cy Ana`.
+
+There is no formula that lists them. You have to search, and ten guests already give 3,628,800 possible rows.
+
+</Section>
+
+<Section id="loop" title="Choose, explore, undo" eyebrow="02 · Idea">
+
+Picture a tree. The root is an empty row. Each edge seats one more guest. A full path from the root is one row.
+
+Backtracking walks that tree depth first while keeping **one** row in memory:
+
+<Steps
+  items={[
+    { title: "Choose", text: "Append a guest who is not seated yet." },
+    { title: "Explore", text: "Recurse to fill the next seat." },
+    { title: "Undo", text: "Remove that guest, so the next candidate starts from the same row." }
+  ]}
+/>
+
+**Pruning** is the check before choosing. If the new guest feuds with their neighbour, every row that begins this way is broken, so that whole subtree is never built. Press play and watch the red nodes.
+
+</Section>
+
+<Section id="spot" title="When to reach for it" eyebrow="03 · Interview">
+
+Look for wording such as "all", "every valid", "generate" or "is there any arrangement", with small inputs (often under 20 items).
+
+<DecisionPath
+  start="list"
+  nodes={{
+    list: { ask: "What must you return?", options: [{ label: "Every solution, or one that fits", to: "bt" }, { label: "A count or a best value", to: "count" }] },
+    count: { ask: "Do different choices lead to the same remaining problem?", options: [{ label: "Yes", to: "dp" }, { label: "No", to: "bt" }] },
+    bt: { answer: "Backtracking", why: "Walk the tree of choices and cut branches that already break a rule." },
+    dp: { answer: "Dynamic programming", why: "Solve each repeated subproblem once instead of walking every path to it." }
+  }}
+/>
+
+<Callout tone="warn" title="Say the cost out loud">
+Time is exponential or factorial. Pruning removes work but usually not the worst case. With no feuds there are `n!` rows, and copying each costs `n`.
+</Callout>
+
+</Section>

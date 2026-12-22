@@ -1,0 +1,175 @@
+---
+id: "system-design/deep-dives/data-structures-for-big-data"
+subtitle: "Trade a small, known error for a huge saving in memory: membership, frequency, distinct counts and percentiles."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be compared. Material beyond it is our own."
+    - "Memory figures for exact sets are rough estimates that depend on the language and store."
+sections:
+  - id: "trade"
+    title: "When exact costs too much"
+    eyebrow: "01 · The trade"
+  - id: "bloom"
+    title: "Bloom filter: have I seen this?"
+    eyebrow: "02 · Membership"
+    checkpoint:
+      prompt: "A sign-up form checks a Bloom filter of taken usernames. The filter says a name is present. What should happen?"
+      options:
+        - "Reject it, the name is certainly taken"
+        - "Accept it, the filter is often wrong"
+        - "Check the database, since it may be a false positive"
+        - "Add the name to the filter again and retry"
+      correctIndex: 2
+      explanation: "A yes means maybe. Only a no is certain. The filter saves the database lookup for names that are clearly free."
+  - id: "cms"
+    title: "Count-min sketch: how often?"
+    eyebrow: "03 · Frequency"
+  - id: "hll"
+    title: "HyperLogLog: how many different?"
+    eyebrow: "04 · Cardinality"
+  - id: "quant"
+    title: "Percentiles: how slow is the tail?"
+    eyebrow: "05 · Quantiles"
+    checkpoint:
+      prompt: "You have 100 servers and want the fleet's p99 latency over one hour. What should each server send?"
+      options:
+        - "Its own p99 every minute, to be averaged"
+        - "Its slowest request every minute"
+        - "Its average latency and request count"
+        - "Bucket counts or a mergeable sketch"
+      correctIndex: 3
+      explanation: "Percentiles cannot be averaged. Bucket counts add up exactly, so the percentile can be read from the merged distribution."
+  - id: "pick"
+    title: "Picking one, or none"
+    eyebrow: "06 · Judgment"
+levelExpectations:
+  mid:
+    - "Knows a Bloom filter can say a false yes but never a false no."
+  senior:
+    - "Matches each question to a structure and sizes it roughly."
+    - "States the error direction and where the exact answer is still needed."
+  staff:
+    - "Merges sketches across shards and time windows."
+    - "Shows with numbers that an exact structure would or would not have been enough."
+---
+
+<Section id="trade" title="When exact costs too much" eyebrow="01 · The trade">
+
+A web crawler must not fetch a page twice. It has seen 100 million URLs and is about to see billions. A set answers perfectly and grows with every URL. These structures keep a fixed or slowly growing summary and accept a bounded error.
+
+<BarCompare
+  title="Memory to handle 100 million URLs"
+  unit="bytes"
+  log
+  items={[
+    { label: "Exact set", value: 1600000000, note: "8-byte hashes plus about as much overhead" },
+    { label: "Bloom filter, 1% error", value: 120000000, note: "Answers: seen before?" },
+    { label: "HyperLogLog", value: 12000, note: "Answers only: how many distinct?" }
+  ]}
+/>
+
+The bottom bar is not a cheaper set. Each structure answers one question and forgets everything else.
+
+</Section>
+
+<Section id="bloom" title="Bloom filter: have I seen this?" eyebrow="02 · Membership">
+
+Start with a row of bits, all 0. To add an item, hash it several ways and set those bits. To test one, look at its bits. Any 0 means it was never added. All 1s means **probably**, because other items may have set them. Add more items and watch false matches become likely.
+
+<Concept3D scene="sketch" set={{ kind: "bloom", items: 12, width: 16 }} title="Shared bits cause false positives" />
+
+<Estimator
+  title="Size a filter"
+  inputs={[
+    { id: "n", label: "Items expected", min: 1000000, max: 10000000000, value: 100000000, log: true },
+    { id: "pct", label: "False positive rate", min: 0.01, max: 10, value: 1, log: true, unit: "%" }
+  ]}
+  outputs={[
+    { id: "bits", label: "Bits per item", formula: "(0 - log10(pct / 100)) * 4.79" },
+    { label: "Total memory", formula: "n * bits / 8", unit: "bytes" },
+    { label: "Hash functions", formula: "round(bits * 0.693)" }
+  ]}
+/>
+
+You choose the size up front. Overfill it and the error climbs. Plain filters cannot delete, since clearing a bit may erase other items. A counting variant can, at several times the space. LSM databases keep one per file to skip files that cannot hold a key.
+
+</Section>
+
+<Section id="cms" title="Count-min sketch: how often?" eyebrow="03 · Frequency">
+
+Replace the bits with a few rows of counters. Each item adds 1 to one counter in every row. To read it, take the **smallest** of its counters, the one least polluted by neighbours.
+
+<StepPlayer
+  title="Three rows of six counters"
+  frames={[
+    { title: "Empty", note: "All counters start at zero.", panels: [{ kind: "grid", cells: [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]], rowLabels: ["hash 1", "hash 2", "hash 3"] }] },
+    { title: "Add cat", note: "cat arrives 3 times. Each row has its own hash, so it lands in a different column.", panels: [{ kind: "grid", cells: [[0,3,0,0,0,0],[0,0,0,0,3,0],[0,0,3,0,0,0]], tones: { "0,1": "active", "1,4": "active", "2,2": "active" }, rowLabels: ["hash 1", "hash 2", "hash 3"] }] },
+    { title: "Add dog", note: "dog arrives once. In row 2 it collides with cat.", panels: [{ kind: "grid", cells: [[0,3,0,1,0,0],[0,0,0,0,4,0],[1,0,3,0,0,0]], tones: { "0,3": "active", "1,4": "bad", "2,0": "active" }, rowLabels: ["hash 1", "hash 2", "hash 3"] }] },
+    { title: "Add eel", note: "eel arrives twice. In row 1 it collides with cat.", panels: [{ kind: "grid", cells: [[0,5,0,1,0,0],[2,0,0,0,4,0],[1,0,3,0,0,2]], tones: { "0,1": "bad", "1,0": "active", "2,5": "active" }, rowLabels: ["hash 1", "hash 2", "hash 3"] }] },
+    { title: "Count cat", note: "How many cats? Its counters read 5, 4, 3. The minimum, 3, is exactly right.", panels: [{ kind: "grid", cells: [[0,5,0,1,0,0],[2,0,0,0,4,0],[1,0,3,0,0,2]], tones: { "0,1": "compare", "1,4": "compare", "2,2": "done" }, rowLabels: ["hash 1", "hash 2", "hash 3"] }] },
+    { title: "Ask for a stranger", note: "fox never arrived, but its counters read 1, 2, 2, so the sketch says 1. It can overcount, never undercount.", panels: [{ kind: "grid", cells: [[0,5,0,1,0,0],[2,0,0,0,4,0],[1,0,3,0,0,2]], tones: { "0,3": "bad", "1,0": "bad", "2,5": "bad" }, rowLabels: ["hash 1", "hash 2", "hash 3"] }] }
+  ]}
+/>
+
+The overcount is small compared with total traffic, so heavy hitters are accurate and rare items are not. The sketch cannot list its items. For **top K**, keep a small heap of the current leaders beside it and update it as items arrive.
+
+</Section>
+
+<Section id="hll" title="HyperLogLog: how many different?" eyebrow="04 · Cardinality">
+
+Hash each visitor id into random-looking bits. A hash starting with ten zeros turns up about once in 1,024 distinct values, so seeing one hints that you have met roughly a thousand. One such record is luck. HyperLogLog splits hashes into thousands of registers, keeps the longest run of zeros in each, and combines them. Repeats change nothing, because the same id hashes the same way.
+
+<TradeoffTable
+  headers={["With 16,384 registers", "Value"]}
+  rows={[
+    ["Memory", "about 12 KB"],
+    ["Typical error", "about 0.8%, from 1.04 ÷ √16,384"],
+    ["Merging days or shards", "take the larger value of each register"],
+    ["Cannot do", "say whether a given user was counted, or remove one"]
+  ]}
+/>
+
+Merging is the superpower: daily sketches of unique visitors combine into a weekly one without double counting. Adding daily totals would count a returning visitor seven times. Redis offers this as `PFADD`, `PFCOUNT` and `PFMERGE`.
+
+</Section>
+
+<Section id="quant" title="Percentiles: how slow is the tail?" eyebrow="05 · Quantiles">
+
+p99 is the latency that 99% of requests beat. Exact answers need every value sorted. Suppose server A serves 9,900 requests at 10 ms and server B serves 50 at 1,000 ms.
+
+<BarCompare
+  title="Fleet p99, two ways"
+  unit="ms"
+  items={[
+    { label: "Server A p99", value: 10 },
+    { label: "Server B p99", value: 1000 },
+    { label: "Average of the two", value: 505, tone: "bad", note: "Describes no request" },
+    { label: "True p99 of all 9,950", value: 10, tone: "done", note: "Only 0.5% are slow" }
+  ]}
+/>
+
+Instead, count requests into buckets and add the counts across servers. Latency spans milliseconds to seconds, so use buckets that widen as values grow. The answer is only as precise as the bucket it lands in. A **t-digest** adapts its buckets to the data and is finest near the extremes, where p99 and p999 live.
+
+</Section>
+
+<Section id="pick" title="Picking one, or none" eyebrow="06 · Judgment">
+
+<DecisionPath
+  start="fits"
+  nodes={{
+    fits: { ask: "Would the exact structure fit comfortably in memory, or must the answer be exact (billing, permissions)?", options: [{ label: "Yes", to: "exact" }, { label: "No", to: "q" }] },
+    q: { ask: "What is the question?", options: [{ label: "Seen before?", to: "bloom" }, { label: "How often?", to: "cms" }, { label: "How many distinct?", to: "hll" }, { label: "What is p99?", to: "quant" }] },
+    exact: { answer: "A set, a counter table or sorted data", why: "Ten million 8-byte ids are about 80 MB raw. A sketch would add error to save little." },
+    bloom: { answer: "Bloom filter in front of the real store", why: "Cheap certain no; a yes gets verified." },
+    cms: { answer: "Count-min sketch, plus a heap for top K", why: "Fixed memory however many keys arrive." },
+    hll: { answer: "HyperLogLog", why: "Kilobytes per counter, mergeable across shards and days." },
+    quant: { answer: "Histogram or t-digest", why: "Both merge, so each server can summarise locally." }
+  }}
+/>
+
+</Section>

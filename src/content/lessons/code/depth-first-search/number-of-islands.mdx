@@ -1,0 +1,91 @@
+---
+id: "code/depth-first-search/number-of-islands"
+subtitle: "Count each island once by erasing all of it the moment you first step on it."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/number-of-islands"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "map"
+    title: "Reading the map"
+    eyebrow: "01 · Understand"
+  - id: "sink"
+    title: "Count once, then erase"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "What would go wrong if you counted every land cell the scan visits, without sinking anything?"
+      options:
+        - "You would count land cells, not islands"
+        - "The scan would never finish"
+        - "Water cells would be counted too"
+        - "Islands touching the edge would be missed"
+      correctIndex: 0
+      explanation: "Without erasing, nothing says that two cells belong to the same island."
+  - id: "variants"
+    title: "When the question shifts"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Land is added one cell at a time and you must report the island count after each addition. What fits best?"
+      options:
+        - "Run the full search again each time"
+        - "BFS instead of DFS"
+        - "Union-find, merging the new cell with its land neighbours"
+        - "Sort the additions by row first"
+      correctIndex: 2
+      explanation: "Union-find updates the count in near-constant time per addition. Re-searching costs the whole grid every time."
+levelExpectations:
+  mid:
+    - "Writes the scan plus flood quickly and states O(rows × cols)."
+    - "Confirms that diagonals do not connect."
+  senior:
+    - "Raises that the input is modified and offers a visited set."
+    - "Knows the recursion depth risk on a large all-land grid."
+  staff:
+    - "Sketches counting over a map split across machines by merging labels at the borders."
+---
+
+<Section id="map" title="Reading the map" eyebrow="01 · Understand">
+
+`grid` marks land with `1` and water with `0`. Land cells that share a **side** are one island. Corners do not count. Return how many islands there are.
+
+The hard part is not finding land. It is knowing whether you have **already counted** the island a cell belongs to.
+
+</Section>
+
+<Section id="sink" title="Count once, then erase" eyebrow="02 · Idea">
+
+Scan cell by cell. When you hit a `1`:
+
+1. Add one to the count.
+2. Run a DFS from there that turns every connected `1` into `0`.
+
+The search reaches the **whole** island, so nothing is left to count again. It never crosses water, so no other island is touched.
+
+The scan looks at each cell once, and each cell is entered at most four times from its neighbours. Both are linear.
+
+</Section>
+
+<Section id="variants" title="When the question shifts" eyebrow="03 · Interview">
+
+<DecisionPath
+  title="Which version do you need?"
+  start="what"
+  nodes={{
+    what: { ask: "What has changed in the question?", options: [
+      { label: "I may not modify the grid", to: "seen" },
+      { label: "The grid is huge", to: "stack" },
+      { label: "Land appears over time", to: "uf" },
+      { label: "Compare island shapes", to: "shape" }
+    ] },
+    seen: { answer: "Keep a visited set", why: "Same search, with `O(rows × cols)` extra memory that you now control." },
+    stack: { answer: "Explicit stack or queue", why: "Mark a cell when you push it. No recursion limit to hit." },
+    uf: { answer: "Union-find", why: "Each new cell starts a group and merges with up to four neighbours, lowering the count per real merge." },
+    shape: { answer: "Record offsets from the first cell", why: "Store each island's cells relative to its start in a set. The set size is the number of distinct shapes." }
+  }}
+/>
+
+</Section>

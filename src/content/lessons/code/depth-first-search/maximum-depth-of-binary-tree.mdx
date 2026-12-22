@@ -1,0 +1,89 @@
+---
+id: "code/depth-first-search/maximum-depth-of-binary-tree"
+subtitle: "A node is one level deeper than its deeper child, and that single sentence is the whole solution."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/maximum-depth-of-binary-tree"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "How tall is this tree?"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "One plus the taller side"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The base case returns -1 for a missing node instead of 0. What does the function compute now?"
+      options:
+        - "The number of nodes on the longest path"
+        - "The number of edges on the longest path"
+        - "The shortest root-to-leaf path"
+        - "The number of leaves"
+      correctIndex: 1
+      explanation: "A leaf becomes 1 + max(-1, -1) = 0, so every answer drops by one: edges instead of nodes."
+  - id: "variations"
+    title: "The minimum-depth trap"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "For minimum depth, why is 1 + min(left, right) wrong?"
+      options:
+        - "min is slower than max"
+        - "A missing child reports 0, which looks like a very short path but is not a leaf"
+        - "It counts edges"
+        - "It only works on search trees"
+      correctIndex: 1
+      explanation: "A path must end at a leaf. A node with one child has to follow that child."
+levelExpectations:
+  mid:
+    - "Writes the four-line recursion and states O(n) time, O(h) space."
+    - "Asks whether depth counts nodes or edges."
+  senior:
+    - "Offers the level-by-level BFS version for very deep trees."
+    - "Handles minimum depth correctly when asked."
+  staff:
+    - "Relates the same skeleton to balance checks and diameter, computed in one pass."
+---
+
+<Section id="problem" title="How tall is this tree?" eyebrow="01 · Understand">
+
+Return the number of **nodes** on the longest path from the root down to a leaf. An empty tree has depth 0 and a single node has depth 1.
+
+Ask about that unit early. Some texts count edges, which gives one less.
+
+</Section>
+
+<Section id="idea" title="One plus the taller side" eyebrow="02 · Idea">
+
+Stand at any node. Every path going down from it starts with the node itself, then continues into the left subtree **or** the right one, never both. The longest choice is the deeper side:
+
+```text
+depth(node) = 1 + max(depth(left), depth(right))
+```
+
+Missing nodes have depth 0, which makes leaves come out as 1.
+
+<TryFirst question="A root has a left subtree of depth 2 and a right subtree of depth 5. What is its depth, and which side did not matter?">
+
+It is 6. The left side could be 0, 1, 2, 3, 4 or 5 and the answer would not move.
+
+</TryFirst>
+
+The function still has to visit the shallow side. You cannot know it is shallow without looking, so no shortcut beats `O(n)`.
+
+</Section>
+
+<Section id="variations" title="The minimum-depth trap" eyebrow="03 · Interview">
+
+The tempting follow-up is "now find the **shortest** root-to-leaf path". Swapping `max` for `min` fails on a node with one child: the empty side reports 0 and wins.
+
+<FollowUps
+  items={[
+    { question: "What if the tree is a chain of a million nodes?", signal: "Recursion overflows. Walk level by level with a queue and count the levels.", redFlag: "Says the recursion is O(1) space." },
+    { question: "Check whether the tree is height-balanced.", signal: "Return the height, or a sentinel such as -1 once any subtree differs by more than one. Still one pass.", redFlag: "Calls a height function again at every node, which is O(n²) on skewed trees." }
+  ]}
+/>
+
+</Section>

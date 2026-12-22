@@ -1,0 +1,101 @@
+---
+id: "code/stack/monotonic-stack"
+subtitle: "Keep the unanswered items in sorted order, and one pass finds every next bigger or smaller value."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "code/stack/monotonic-stack"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "waiting"
+    title: "A queue of unanswered questions"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Prices waiting on the stack are 40, 45, 52 from bottom to top. Today is 44. Which leave?"
+      options:
+        - "Only 52"
+        - "45 and 52"
+        - "All three"
+        - "None"
+      correctIndex: 1
+      explanation: "52 and 45 are higher than 44, so 44 answers them. 40 is lower, and everything under it is lower still."
+  - id: "variants"
+    title: "Pick the direction"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "You need, for each bar, the nearest **taller** bar to its **left**. What do you do?"
+      options:
+        - "Pop while the top is not taller than the current bar, then read the top"
+        - "Pop while the top is taller, then read the top"
+        - "Sort the bars first"
+        - "Pop everything, then push the current bar"
+      correctIndex: 0
+      explanation: "Bars that are not taller can never be the answer now or later. Whatever survives on top is the nearest taller one."
+  - id: "cost"
+    title: "Why it is linear"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Writes next greater or next smaller with a stack of indexes."
+    - "Explains what is left on the stack at the end."
+  senior:
+    - "Derives the pop condition for all four variants and handles ties on purpose."
+    - "Gives the amortised O(n) argument."
+  staff:
+    - "Recognises the pattern inside other problems, such as spans, histogram areas and contribution counting."
+---
+
+<Section id="waiting" title="A queue of unanswered questions" eyebrow="01 · Understand">
+
+The template problem: for each day's price, find the **first later price that is lower**, or `-1`.
+
+Checking every later day is `O(n²)`. Instead, walk once and keep the days that have no answer yet.
+
+Here is the key fact. Those waiting prices are always in order, never falling from bottom to top. So a new price first meets the highest one. If it is not lower than that, it is not lower than anything underneath, and you can stop looking.
+
+A stack that keeps this order is a **monotonic stack**. Press play: low prices clear several days at once.
+
+</Section>
+
+<Section id="variants" title="Pick the direction" eyebrow="02 · Choose">
+
+Two choices define every version: which values you pop, and when you record the answer.
+
+<TradeoffTable
+  headers={["You want", "Pop while the top is", "Record"]}
+  rows={[
+    ["Next smaller", "bigger than current", "for the popped item: current"],
+    ["Next greater", "smaller than current", "for the popped item: current"],
+    ["Previous smaller", "bigger or equal", "for current: the new top"],
+    ["Previous greater", "smaller or equal", "for current: the new top"]
+  ]}
+/>
+
+**Next** answers arrive later, when an item gets popped. **Previous** answers are known on arrival, after the popping is done.
+
+**Ties.** For "strictly lower", equal prices stay on the stack. For "lower or equal", pop them too.
+
+**Store indexes.** You can always look up the value, and you get distances for free.
+
+The same pop, with the comparison flipped and a distance recorded:
+
+<AlgoTrace spec="code/stack/daily-temperatures" title="Next greater, as a day count" />
+
+</Section>
+
+<Section id="cost" title="Why it is linear" eyebrow="03 · Interview">
+
+The loop inside a loop looks quadratic. It is not: each index is pushed **once** and popped **at most once**, so there are at most `2n` stack moves in total. Time `O(n)`, space `O(n)`.
+
+<FlipCards
+  cards={[
+    { front: "The array is circular. How do you find the next smaller value?", back: "Loop over `2n` positions using `i % n`. Push indexes only during the first round." },
+    { front: "What remains on the stack at the end?", back: "Items with no answer. For next smaller they are in rising order, or level where values tie." },
+    { front: "Stock span: how many days in a row up to today had a price no higher than today?", back: "It is the distance back to the previous greater price. With none, the span is the whole history." }
+  ]}
+/>
+
+</Section>

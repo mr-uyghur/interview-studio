@@ -1,0 +1,92 @@
+---
+id: "code/intervals/overview"
+subtitle: "Put ranges in order, then one pass with a single remembered end point answers most questions."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/intervals/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "overlap"
+    title: "When do two ranges collide?"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Intervals are sorted by start. What do you compare a new start against to know whether it overlaps anything before it?"
+      options:
+        - "The previous interval's start"
+        - "The furthest end seen so far"
+        - "The shortest interval so far"
+        - "Every earlier interval, one by one"
+      correctIndex: 1
+      explanation: "Every earlier start is no later than this one, so some earlier interval is still open exactly when the furthest end is past the new start."
+  - id: "order"
+    title: "Start or end?"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "You want the largest number of talks that fit in one room. Which order?"
+      options:
+        - "By start time"
+        - "By length"
+        - "By end time"
+        - "Any order works"
+      correctIndex: 2
+      explanation: "Keeping the talk that ends first leaves the most room for the rest."
+  - id: "slips"
+    title: "Settle these first"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Writes the overlap test and a sort-then-sweep without boundary errors."
+  senior:
+    - "Chooses the sort key for a reason and asks how touching ends are treated."
+  staff:
+    - "Knows when a static sort is not enough: live inserts need an ordered structure, many queries a tree."
+---
+
+<Section id="overlap" title="When do two ranges collide?" eyebrow="01 · Understand">
+
+An interval is a `[start, end]` pair: a meeting, a booking, a span of bytes. Two of them overlap when **each starts before the other ends**:
+
+```text
+a.start < b.end  and  b.start < a.end
+```
+
+After sorting by start, half of that test is automatic, and you no longer need every pair.
+
+The warm-up in the editor: how much of a number line is covered, counting shared stretches once? Keep the **reach**, the furthest end so far. Each interval adds only what sticks out past it. Press play.
+
+</Section>
+
+<Section id="order" title="Start or end?" eyebrow="02 · Choose">
+
+The sort key is the real decision.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What must you produce?", options: [{ label: "Combined ranges, gaps or coverage", to: "start" }, { label: "The most ranges that fit together", to: "end" }, { label: "How many are active at once", to: "events" }] },
+    start: { answer: "Sort by start", why: "Anything new can only join the block you are building. See Merge Intervals and Employee Free Time. If the input is already sorted, skip the sort, as in Insert Interval." },
+    end: { answer: "Sort by end", why: "Taking whatever finishes first leaves the most room. See Non-Overlapping Intervals." },
+    events: { answer: "Sweep start and end events", why: "Sort all the points, add 1 at a start and subtract 1 at an end. Process ends first at a tie if touching is allowed. A min-heap of end times also works." }
+  }}
+/>
+
+Sorting by end looks like this:
+
+<AlgoTrace spec="code/intervals/non-overlapping-intervals" title="Keep what finishes first" />
+
+</Section>
+
+<Section id="slips" title="Settle these first" eyebrow="03 · Interview">
+
+<KeyIdeas
+  items={[
+    { icon: "check", title: "Does touching count?", text: "Ask. It decides between `<` and `<=`, and the order of ties in a sweep." },
+    { icon: "alert", title: "Ends are not sorted", text: "After sorting by start, a later interval can end earlier. Use `max` when extending." },
+    { icon: "clock", title: "The sort is the cost", text: "Sweeping is `O(n)`. The total is `O(n log n)` unless the input arrives sorted." }
+  ]}
+/>
+
+</Section>

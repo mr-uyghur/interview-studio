@@ -1,0 +1,97 @@
+---
+id: "code/intervals/insert-interval"
+subtitle: "The list is already sorted, so copy what comes before, absorb what touches, and copy the rest."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/intervals/insert-interval"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "A new booking arrives"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Before, touching, after"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "In the absorbing loop, why test `intervals[i][0] <= end` using the grown end rather than the original one?"
+      options:
+        - "The original end is lost after sorting"
+        - "Because the original intervals overlap each other"
+        - "It only changes the running time"
+        - "An absorbed interval can stretch far enough to reach the next one"
+      correctIndex: 3
+      explanation: "Inserting [7, 9] into [5, 12], [11, 14] must merge all three, though [11, 14] does not touch [7, 9]."
+  - id: "traps"
+    title: "Where people slip"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "An interviewer says intervals that only touch should stay separate. What changes?"
+      options:
+        - "Sort the list again before returning"
+        - "The first loop uses `<=` and the second uses `<`"
+        - "Only the first loop changes"
+        - "Nothing, touching never happens"
+      correctIndex: 1
+      explanation: "An interval ending exactly at `start` now belongs to the before run, and one starting exactly at `end` belongs to the after run."
+levelExpectations:
+  mid:
+    - "Writes the three runs in one pass with correct boundary comparisons."
+  senior:
+    - "Says why sorting again is wasted work and why the three runs are contiguous."
+  staff:
+    - "Discusses what structure to use when inserts are frequent and the list is long."
+---
+
+<Section id="problem" title="A new booking arrives" eyebrow="01 · Understand">
+
+You have intervals sorted by start, none overlapping or touching. Add one more and return a list with the same guarantees. Intervals that touch are joined.
+
+```text
+[1,3] [5,8] [10,12] [15,18] [21,23]   + [7,15]
+→ [1,3] [5,18] [21,23]
+```
+
+You could append and run a full merge, which sorts again in `O(n log n)`. The input is already in order, so do not throw that away.
+
+</Section>
+
+<Section id="idea" title="Before, touching, after" eyebrow="02 · Idea">
+
+Relative to the newcomer, the old intervals fall into three **unbroken runs**:
+
+<Steps
+  items={[
+    { title: "Before", text: "Ends before the newcomer starts. Copy it." },
+    { title: "Touching", text: "Starts no later than the newcomer ends. Widen the newcomer to cover both." },
+    { title: "After", text: "Starts past the widened end. Place the newcomer, then copy the rest." }
+  ]}
+/>
+
+The runs cannot interleave because the list is sorted and disjoint: ends increase along with starts. Watch the lower bar stretch as it absorbs.
+
+</Section>
+
+<Section id="traps" title="Where people slip" eyebrow="03 · Interview">
+
+- **The newcomer is added once,** after the absorbing loop, even when that loop ran zero times or the list is empty.
+- **Both sides can grow.** Take the `min` of starts and the `max` of ends. The last absorbed interval does not always end latest.
+- **Do not insert into the array while looping over it.** Indices shift and the code gets hard to trust.
+
+<FollowUps
+  items={[
+    {
+      question: "Can binary search make this faster?",
+      signal: "It finds the first and last touching interval in O(log n). Building a new array, or splicing one, is still O(n), so the worst case does not improve.",
+      redFlag: "Claims the whole operation is O(log n) with a plain array."
+    },
+    {
+      question: "What if there are millions of inserts?",
+      signal: "Keep disjoint intervals in an ordered map keyed by start. Each insert finds its neighbour in O(log n) and deletes what it absorbs. Every interval is deleted at most once, so the cost is O(log n) amortised."
+    }
+  ]}
+/>
+
+</Section>

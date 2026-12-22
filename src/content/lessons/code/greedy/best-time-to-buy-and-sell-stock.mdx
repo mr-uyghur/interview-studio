@@ -1,0 +1,97 @@
+---
+id: "code/greedy/best-time-to-buy-and-sell-stock"
+subtitle: "Walk the prices once, remembering only the cheapest day so far."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/greedy/best-time-to-buy-and-sell-stock"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "trade"
+    title: "One trade"
+    eyebrow: "01 · Understand"
+  - id: "low"
+    title: "Ask from the sell side"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why is it safe to forget every earlier price except the lowest?"
+      options:
+        - "The lowest price is always where the best trade starts"
+        - "For any sale from now on, buying at the lowest earns at least as much as buying at any other earlier price"
+        - "Earlier prices are stored in the profit variable"
+        - "Prices tend to rise after a low"
+      correctIndex: 1
+      explanation: "The sale price is the same whichever day you bought, so the lowest earlier price always wins. That low is not necessarily part of the final best trade."
+  - id: "variants"
+    title: "Change the rules"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Now you may trade as many times as you like, holding one share at a time. What is the answer for [2, 6, 1, 5]?"
+      options:
+        - "4"
+        - "5"
+        - "8"
+        - "3"
+      correctIndex: 2
+      explanation: "Take every rise: 2 to 6 earns 4 and 1 to 5 earns 4, for 8."
+levelExpectations:
+  mid:
+    - "Writes the single pass with O(1) space and returns 0 when prices only fall."
+  senior:
+    - "Explains why the running minimum is the only history that matters."
+    - "Handles the unlimited-trades variation and justifies summing the rises."
+  staff:
+    - "Spots that cooldowns or a trade limit break the simple rule, and models them as states."
+---
+
+<Section id="trade" title="One trade" eyebrow="01 · Understand">
+
+`prices[d]` is what one share costs on day `d`. Buy on one day, sell on a **later** day, once. Return the largest profit, or 0 if every trade loses money.
+
+The trap is "highest price minus lowest price". In `[9, 12, 2, 5]` that gives `12 − 2 = 10`, but the 12 happened before the 2. The real answer is 3.
+
+</Section>
+
+<Section id="low" title="Ask from the sell side" eyebrow="02 · Idea">
+
+Checking every buy and sell pair costs `O(n²)`. Instead, fix the **sell day** and ask: what is the best buy for it?
+
+It is simply the cheapest price up to that day. No other earlier price can earn more, because the sale price is the same either way. So carry that one number forward, try selling today, and keep the best result.
+
+Every possible sell day gets its best partner, so the best trade cannot slip through. Watch the `buy` marker jump when a new low appears, while `best` stays put.
+
+<BarCompare
+  title="Pair checks for 100,000 days"
+  log
+  items={[
+    { label: "Every pair", value: 4999950000, note: "n(n−1)/2", tone: "bad" },
+    { label: "One pass", value: 100000, note: "one step per day", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="variants" title="Change the rules" eyebrow="03 · Interview">
+
+The loop depends on the rules. Know what each change does.
+
+<TradeoffTable
+  headers={["Rule change", "What you do", "Why"]}
+  rows={[
+    ["Unlimited trades", "Add up every day-to-day rise", "A climb from a to b equals the sum of its daily steps, and skipping the falls loses nothing"],
+    ["At most k trades", "DP over day, trades used, holding or not", "Using a trade now takes it away from later"],
+    ["Cooldown or fee", "DP with a few states", "Taking every rise is no longer free"]
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Also return the two days.", signal: "Remember the day of the low, and copy both days only when the best profit improves. The low can move after the best trade is already fixed.", redFlag: "Returns the day of the final minimum as the buy day." },
+    { question: "Prices arrive as a live stream.", signal: "Nothing changes: two numbers of state, one update per price." }
+  ]}
+/>
+
+</Section>

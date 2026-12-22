@@ -1,0 +1,94 @@
+---
+id: "code/heap/merge-k-sorted-lists"
+subtitle: "Merge many sorted lists by always taking the smallest of their front items."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/heap/merge-k-sorted-lists"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "setup"
+    title: "Many queues, one output"
+    eyebrow: "01 · Understand"
+  - id: "heads"
+    title: "Watch only the fronts"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You merge k = 1,000 lists holding N = 1,000,000 nodes. How large does the heap get?"
+      options:
+        - "1,000,000"
+        - "About 20"
+        - "At most 1,000"
+        - "1,001,000"
+      correctIndex: 2
+      explanation: "It holds at most one node per list. A node only enters after the one before it has left."
+  - id: "alternatives"
+    title: "Other routes and pitfalls"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "In Python, why push `(val, i, node)` and not `(val, node)`?"
+      options:
+        - "The index breaks ties, so two nodes are never compared"
+        - "heapq needs three fields"
+        - "It makes pop O(1)"
+        - "It keeps the output stable for negative numbers"
+      correctIndex: 0
+      explanation: "With equal values Python compares the next field. ListNode has no ordering, so that raises TypeError."
+levelExpectations:
+  mid:
+    - "Uses a heap of heads and states O(N log k)."
+    - "Handles empty lists and empty input."
+  senior:
+    - "Offers pairwise merging and shows it has the same time bound."
+    - "Explains why concatenate and sort wastes the existing order."
+  staff:
+    - "Extends the idea to merging sorted files that do not fit in memory."
+---
+
+<Section id="setup" title="Many queues, one output" eyebrow="01 · Understand">
+
+You get `k` linked lists, each sorted ascending. Splice them into one sorted list. Picture several log files, each in time order, that must become one timeline.
+
+Call the total number of nodes `N`.
+
+</Section>
+
+<Section id="heads" title="Watch only the fronts" eyebrow="02 · Idea">
+
+Nothing behind a list's head can be smaller than that head. So the next output value is always one of at most `k` heads.
+
+A min-heap finds the smallest head in `O(log k)`. After you take it, push the node that followed it.
+
+A dummy node at the start of the output means the first append needs no special case. Reuse the existing nodes and only rewire `next`.
+
+<BarCompare
+  title="Rough steps for k = 1,000 and N = 1,000,000"
+  unit="steps"
+  log
+  items={[
+    { label: "Scan all heads each time: N × k", value: 1000000000, tone: "bad" },
+    { label: "Collect and sort: N × log2 N", value: 20000000, tone: "compare" },
+    { label: "Heap of heads: N × log2 k", value: 10000000, tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="alternatives" title="Other routes and pitfalls" eyebrow="03 · Interview">
+
+**Pairwise merging** also works: merge lists two at a time, round after round. Each round touches all `N` nodes and halves the number of lists, so there are `log k` rounds: `O(N log k)` with no heap.
+
+Merging them one after another into a growing result is the slow version, `O(N k)`.
+
+<FlipCards
+  cards={[
+    { front: "Some lists are empty. What breaks?", back: "Reading the head of an empty list. Skip it while filling the heap." },
+    { front: "The inputs are huge sorted files on disk.", back: "Same loop: keep one buffered record per file in the heap and stream the output. This is the merge step of external sort." },
+    { front: "The inputs arrive from slow network sources.", back: "You cannot emit until every live source has a head, so the slowest one sets the pace." }
+  ]}
+/>
+
+</Section>

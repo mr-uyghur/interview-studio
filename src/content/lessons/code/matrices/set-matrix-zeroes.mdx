@@ -1,0 +1,93 @@
+---
+id: "code/matrices/set-matrix-zeroes"
+subtitle: "Zero whole rows and columns in place by using the grid's own edges as the notepad."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/matrices/set-matrix-zeroes"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "rule"
+    title: "The spreading-zero trap"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "Why can't you zero a row and column the moment you find a zero?"
+      options:
+        - "It is too slow to revisit them"
+        - "The new zeros look original and set off more clearing"
+        - "Arrays cannot be changed while looping"
+        - "Negative numbers would be lost"
+      correctIndex: 1
+      explanation: "Later in the scan you cannot tell a zero you wrote from one that was in the input."
+  - id: "notes"
+    title: "Write notes in the margin"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Why are the first row and column cleared last?"
+      options:
+        - "They hold the marks the inner cells still need to read"
+        - "They are the longest lines"
+        - "Clearing them first is a syntax error"
+        - "They never contain zeros"
+      correctIndex: 0
+      explanation: "Zeroing the first row early would mark every column."
+  - id: "ladder"
+    title: "Climbing to O(1) space"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Gets a correct O(m + n) solution and then removes the extra sets."
+  senior:
+    - "Handles the first row and column flags and explains the pass order."
+  staff:
+    - "Discusses a sparse or very large grid where rows are processed in a stream."
+---
+
+<Section id="rule" title="The spreading-zero trap" eyebrow="01 · Understand">
+
+If a cell is `0` in the input, its whole row and whole column must become `0`. Change the grid in place.
+
+Only **original** zeros count. So first find out which lines are affected, then clear them.
+
+</Section>
+
+<Section id="notes" title="Write notes in the margin" eyebrow="02 · Idea">
+
+You need one yes/no per row and per column. The first column has a cell for every row, and the first row has a cell for every column. Put the notes there.
+
+Overwriting an edge cell with `0` loses nothing: if row `r` holds a zero, `matrix[r][0]` ends up zero anyway.
+
+The exception is the edges' own status. A mark in the first row looks just like a real zero, so save two booleans before writing anything.
+
+<Steps
+  items={[
+    { title: "Save", text: "Did the first row contain a zero? Did the first column?" },
+    { title: "Mark", text: "For each inner zero, zero the top of its column and the start of its row." },
+    { title: "Apply", text: "Zero each inner cell whose row or column is marked." },
+    { title: "Edges", text: "Use the two booleans to clear the first row and column." }
+  ]}
+/>
+
+</Section>
+
+<Section id="ladder" title="Climbing to O(1) space" eyebrow="03 · Interview">
+
+<Approaches
+  title="Say these in order"
+  items={[
+    { name: "Copy the grid", verdict: "works", how: "Read zeros from the copy, write into the original.", good: ["Hard to get wrong"], bad: ["O(mn) extra memory"] },
+    { name: "Two sets", verdict: "works", how: "Record zero rows and columns, then clear.", good: ["Short and clear"], bad: ["O(m + n) extra memory"] },
+    { name: "Edges as markers", verdict: "scales", how: "The two sets live in the first row and column.", good: ["O(1) extra memory"], bad: ["Order of passes matters"], pick: "Start from the two sets and convert. It shows the idea is not memorised." }
+  ]}
+/>
+
+<Callout tone="warn" title="A tempting shortcut">
+
+Marking cells with a sentinel such as `-1` fails as soon as the grid may contain that value.
+
+</Callout>
+
+</Section>

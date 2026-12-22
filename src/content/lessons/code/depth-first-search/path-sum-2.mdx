@@ -1,0 +1,92 @@
+---
+id: "code/depth-first-search/path-sum-2"
+subtitle: "List every matching root-to-leaf path with one shared list that grows going down and shrinks coming back."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/path-sum-2"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Show me the routes"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Append, explore, pop"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You delete the path.pop() line. What goes wrong?"
+      options:
+        - "Nothing, the lists are copied anyway"
+        - "Values from finished branches stay in the list and pollute later paths"
+        - "The recursion never ends"
+        - "Only the first path is found"
+      correctIndex: 1
+      explanation: "The list is shared by all calls. Each call must leave it as it found it."
+  - id: "cost"
+    title: "Copying and cost"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why paths.append(list(path)) and not paths.append(path)?"
+      options:
+        - "A copy is faster"
+        - "Lists cannot be nested"
+        - "The stored reference would be emptied by the later pops"
+        - "To remove duplicates"
+      correctIndex: 2
+      explanation: "Without the copy, every saved entry is the same list object, which is empty when the search ends."
+levelExpectations:
+  mid:
+    - "Undoes every append and copies the path when saving it."
+  senior:
+    - "Includes the copy cost in the analysis and separates output space from working space."
+  staff:
+    - "Recognises the choose, explore, undo shape of backtracking and discusses streaming results when output is large."
+---
+
+<Section id="problem" title="Show me the routes" eyebrow="01 · Understand">
+
+Return **all** root-to-leaf paths whose values sum to `target`, each as a list from the root down. Two routes with the same values are both listed. No match means an empty list.
+
+Unlike the yes or no version, you cannot stop at the first success.
+
+</Section>
+
+<Section id="idea" title="Append, explore, pop" eyebrow="02 · Idea">
+
+At any moment the search is on one route from the root. Keep that route in a single list.
+
+- Entering a node appends its value.
+- At a leaf with nothing left to spend, save a **copy**.
+- After both children, pop the value.
+
+The pop is the step people forget. It restores the list to exactly what the parent had, so the sibling branch starts clean. The remainder needs no undo: it is an argument, so each call has its own.
+
+Watch the list beside the tree. It always matches the highlighted route.
+
+</Section>
+
+<Section id="cost" title="Copying and cost" eyebrow="03 · Interview">
+
+Visiting is `O(n)`. Saving a path costs its length, up to `h`. A tree can have about `n / 2` leaves, and in a lopsided one those paths can be long, so the worst case is `O(n²)`. On a balanced tree it is `O(n log n)`.
+
+<BarCompare
+  title="Values copied, 1,023-node perfect tree, every leaf matching"
+  unit="values"
+  items={[
+    { label: "One shared list, copy on match", value: 5120, note: "512 leaves × 10 values", tone: "done" },
+    { label: "New list at every call", value: 9217, note: "every node copies its route: sum of depths", tone: "bad" }
+  ]}
+/>
+
+On a perfect tree the difference is modest. On a chain with no match, copying at every call costs `O(n²)` and the shared list copies nothing.
+
+<FollowUps
+  items={[
+    { question: "Can you avoid the pop?", signal: "Pass path + [value] down. Simpler to reason about, but it allocates at every node.", redFlag: "Believes the two cost the same." },
+    { question: "The output is enormous. What then?", signal: "Yield paths one at a time from a generator, so memory stays at O(h)." }
+  ]}
+/>
+
+</Section>

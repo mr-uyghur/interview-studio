@@ -1,0 +1,84 @@
+---
+id: "code/graphs/course-schedule-ii"
+subtitle: "Now hand back the actual study order, built by taking courses the moment nothing blocks them."
+readingMinutes: 4
+layout: "coding"
+tier: 1
+codingSpecId: "code/graphs/course-schedule-ii"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "ask"
+    title: "From yes or no to a plan"
+    eyebrow: "01 · Understand"
+  - id: "queue"
+    title: "A queue of unblocked courses"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You swap the queue for a stack. What happens to correctness?"
+      options:
+        - "The order can break a prerequisite"
+        - "It stays a valid order, possibly a different one"
+        - "Cycles are no longer detected"
+        - "It becomes quadratic"
+      correctIndex: 1
+      explanation: "Anything in the container already has all prerequisites taken, so taking any of them next is legal."
+  - id: "follow"
+    title: "Follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "How can you tell that only one valid order exists?"
+      options:
+        - "The queue never holds more than one course"
+        - "The graph has no cycle"
+        - "Only one course has no prerequisites"
+        - "Every course has at most one prerequisite"
+      correctIndex: 0
+      explanation: "Two courses ready at once could be taken either way round. If that never happens, every step was forced."
+levelExpectations:
+  mid:
+    - "Writes Kahn's algorithm cleanly and returns an empty array on a cycle."
+  senior:
+    - "Argues why any ready course is a safe next choice."
+    - "Handles requests for a particular order, such as smallest label first."
+  staff:
+    - "Talks about incremental change: new rules arriving, and which part of the order must be redone."
+---
+
+<Section id="ask" title="From yes or no to a plan" eyebrow="01 · Understand">
+
+Same programme, same `[course, before]` pairs as Course Schedule. This time return **an order** in which to take all the courses. Several orders may be legal, and any of them is accepted by the classic problem. If the rules contain a loop, return `[]`.
+
+The tests here only use inputs with a single legal order, or none, so your queue discipline cannot fail you.
+
+</Section>
+
+<Section id="queue" title="A queue of unblocked courses" eyebrow="02 · Idea">
+
+Keep, for each course, how many prerequisites are still missing. Courses at zero sit in a queue. Take one, write it down, and cross it off everything it unlocks.
+
+<Steps
+  items={[
+    { title: "Index the rules", text: "For each pair, record that `before` unlocks `course`, and add one to `missing[course]`." },
+    { title: "Seed the queue", text: "Every course with `missing` equal to 0. Without all of them, separate tracks get lost." },
+    { title: "Drain it", text: "Pop, append to `order`, lower the count of each unlocked course, push any that reach 0." },
+    { title: "Check the length", text: "Shorter than `numCourses` means a loop kept some courses locked." }
+  ]}
+/>
+
+Cycle detection comes free: courses on a loop never reach zero, so they never appear in the order.
+
+</Section>
+
+<Section id="follow" title="Follow-ups" eyebrow="03 · Interview">
+
+<FollowUps
+  items={[
+    { question: "Prefer low course numbers whenever there is a choice.", signal: "Swap the queue for a min-heap. Cost becomes O((V + E) log V).", redFlag: "Sorts the final answer, which breaks prerequisites." },
+    { question: "A student can take any number of courses per term. How many terms?", signal: "Drain the queue one whole layer at a time and count layers." },
+    { question: "What if a term holds at most two courses?", signal: "Says plain layering no longer gives the minimum, because which two you pick matters. It becomes a search over subsets for small inputs." }
+  ]}
+/>
+
+</Section>

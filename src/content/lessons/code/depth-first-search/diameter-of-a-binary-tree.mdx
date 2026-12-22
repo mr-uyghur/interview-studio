@@ -1,0 +1,88 @@
+---
+id: "code/depth-first-search/diameter-of-a-binary-tree"
+subtitle: "Every path bends at one highest node, so measure the two arms at each node and keep the largest pair."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/depth-first-search/diameter-of-a-binary-tree"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "The longest walk in a tree"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "Judge each bend"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A node's left child has height 3 and its right child has height 2, counted in nodes. How many edges is the longest path bending here?"
+      options:
+        - "3"
+        - "5"
+        - "6"
+        - "7"
+      correctIndex: 1
+      explanation: "An arm into a child of height h uses exactly h edges, so the total is 3 + 2."
+  - id: "return"
+    title: "Return one arm, record two"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why does a call return 1 + max(left, right) and not left + right?"
+      options:
+        - "A parent can extend only one branch without visiting the node twice"
+        - "max is cheaper to compute"
+        - "left + right would overflow"
+        - "The parent already knows the other branch"
+      correctIndex: 0
+      explanation: "A path that used both children has already turned. Adding the parent would make it fork."
+levelExpectations:
+  mid:
+    - "Computes heights and tracks the best left + right in one pass."
+  senior:
+    - "Explains why the longest path may avoid the root."
+    - "Is explicit about counting edges rather than nodes."
+  staff:
+    - "Generalises to maximum path sum and to trees with any number of children."
+---
+
+<Section id="problem" title="The longest walk in a tree" eyebrow="01 · Understand">
+
+The **diameter** is the number of **edges** on the longest path between any two nodes. A path may go up and then down, but never repeats a node.
+
+It does not have to pass through the root. When one subtree is large and bushy, the longest walk can live entirely inside it. The first preset is built that way: 6 edges inside the left child, against 5 through the root.
+
+</Section>
+
+<Section id="idea" title="Judge each bend" eyebrow="02 · Idea">
+
+Every path has exactly one highest node. There it either goes down one side or goes down both.
+
+So stand at each node and ask: what is the longest path whose top is here? Take the deepest drop on the left plus the deepest drop on the right. With height counted in nodes, that is simply `height(left) + height(right)` edges.
+
+Since every path has a top, checking every top cannot miss the longest one.
+
+</Section>
+
+<Section id="return" title="Return one arm, record two" eyebrow="03 · Interview">
+
+The function does two jobs with different numbers:
+
+<SequencePlayer
+  title="At a node whose arms are 3 and 2"
+  actors={[{ id: "kids", label: "Children" }, { id: "node", label: "This node" }, { id: "best", label: "best" }, { id: "parent", label: "Parent" }]}
+  steps={[
+    { from: "kids", to: "node", text: "heights 3 and 2", state: { best: 4 } },
+    { from: "node", to: "best", text: "3 + 2 = 5 beats 4", note: "The path that bends here is finished. It can never grow.", tone: "done", state: { best: 5 } },
+    { from: "node", to: "parent", text: "height 1 + max(3, 2) = 4", note: "Only the longer arm can be extended upward.", state: { best: 5 } }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Why not call a height function at each node?", signal: "It re-walks each subtree, O(n²) on a skewed tree. Computing height and best together is O(n).", redFlag: "Calls the nested version O(n)." },
+    { question: "Return the path, not just its length.", signal: "Have each call return its longest downward list, or record the best node and rebuild the two arms afterwards." }
+  ]}
+/>
+
+</Section>

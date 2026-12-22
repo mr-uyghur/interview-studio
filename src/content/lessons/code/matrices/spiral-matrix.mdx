@@ -1,0 +1,88 @@
+---
+id: "code/matrices/spiral-matrix"
+subtitle: "Read a grid in a clockwise spiral by shrinking four boundaries, one side at a time."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/matrices/spiral-matrix"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "path"
+    title: "The path to trace"
+    eyebrow: "01 · Understand"
+  - id: "fence"
+    title: "Four walls closing in"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "After reading a side, what keeps you from reading its cells again?"
+      options:
+        - "A visited set"
+        - "Negating the cell"
+        - "Moving that boundary one step inward"
+        - "Counting turns"
+      correctIndex: 2
+      explanation: "The four boundaries always describe exactly the unread rectangle."
+  - id: "slips"
+    title: "Where it goes wrong"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "You drop the checks before the bottom and left sides. Which input shows the bug?"
+      options:
+        - "A 2 by 2 grid"
+        - "A single row"
+        - "A single cell"
+        - "A 4 by 4 grid"
+      correctIndex: 1
+      explanation: "After the top row nothing is left, yet the bottom pass would walk the same row backwards."
+levelExpectations:
+  mid:
+    - "Writes the four passes with correct inclusive ranges."
+    - "Handles single rows and single columns."
+  senior:
+    - "States the invariant for the boundaries and finishes without trial and error."
+  staff:
+    - "Turns it into an iterator that yields one cell at a time without copying."
+---
+
+<Section id="path" title="The path to trace" eyebrow="01 · Understand">
+
+Given `m` rows and `n` columns, return all values clockwise: across the top, down the right side, back along the bottom, up the left, then the same inside.
+
+The only hard part is bookkeeping at the edges.
+
+</Section>
+
+<Section id="fence" title="Four walls closing in" eyebrow="02 · Idea">
+
+Keep `top`, `bottom`, `left`, `right`. Everything inside them is unread, and everything outside is already in the output.
+
+Each pass reads one full side and then pulls that wall in. The shape that remains is a smaller rectangle, so the same four passes work again.
+
+<Steps
+  items={[
+    { title: "Top row", text: "Left to right, then `top += 1`." },
+    { title: "Right column", text: "Top to bottom, then `right -= 1`." },
+    { title: "Bottom row, if anything is left", text: "Right to left, then `bottom -= 1`." },
+    { title: "Left column, if anything is left", text: "Bottom to top, then `left += 1`." }
+  ]}
+/>
+
+</Section>
+
+<Section id="slips" title="Where it goes wrong" eyebrow="03 · Interview">
+
+The loop condition is checked once per ring, but the walls move four times inside it. A thin leftover strip can be used up halfway round, so check again before the third and fourth sides.
+
+The right column needs no check of its own: if `top` has passed `bottom`, its range is empty.
+
+<FollowUps
+  items={[
+    { question: "Could you use a direction vector instead?", signal: "Yes: walk forward and turn right on hitting an edge or a visited cell. Shorter to reason about, but needs O(mn) marks unless you may overwrite the grid." },
+    { question: "Now fill an n by n grid with 1 to n² in spiral order.", signal: "Same four walls, writing a counter instead of reading." }
+  ]}
+/>
+
+</Section>

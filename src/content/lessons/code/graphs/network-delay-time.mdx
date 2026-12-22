@@ -1,0 +1,99 @@
+---
+id: "code/graphs/network-delay-time"
+subtitle: "A signal spreads over one-way links with different delays; find when the last node hears it."
+readingMinutes: 5
+layout: "coding"
+tier: 1
+codingSpecId: "code/graphs/network-delay-time"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its solution and later discussion were not compared"
+sections:
+  - id: "signal"
+    title: "When does the last one hear?"
+    eyebrow: "01 · Understand"
+  - id: "earliest"
+    title: "Always settle the earliest"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A node is popped with time 9, but it was already popped with time 6. What should you do?"
+      options:
+        - "Update it to 9"
+        - "Skip it and push nothing"
+        - "Push its neighbours again with time 9"
+        - "Report a cycle"
+      correctIndex: 1
+      explanation: "The first pop was the smallest time it can ever have. The later entry is leftover from a slower route."
+  - id: "choose"
+    title: "Why not plain BFS?"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What breaks Dijkstra's early settling?"
+      options:
+        - "A cycle in the graph"
+        - "An edge with weight 0"
+        - "An edge with negative weight"
+        - "Two edges between the same pair"
+      correctIndex: 2
+      explanation: "A negative edge can make a longer-looking route cheaper after a node was already declared final."
+levelExpectations:
+  mid:
+    - "Recognises single-source shortest path and uses a heap."
+    - "Takes the maximum of the distances and returns -1 if a node is missing."
+  senior:
+    - "Explains why the popped time is final and why negative delays would break that."
+    - "States the cost of the duplicate-entry heap."
+  staff:
+    - "Chooses between BFS, 0-1 BFS, Dijkstra and Bellman-Ford from the weight range."
+---
+
+<Section id="signal" title="When does the last one hear?" eyebrow="01 · Understand">
+
+Stations `1` to `n` are joined by one-way links `[from, to, delay]`. Station `k` sends an alert, and every station passes it on the moment it arrives. After how long have **all** stations received it? Return `-1` if some never do.
+
+Each station hears the alert along its **fastest** route. The broadcast is finished at the **slowest** of those fastest times. So: shortest paths from `k` to everyone, then take the maximum.
+
+</Section>
+
+<Section id="earliest" title="Always settle the earliest" eyebrow="02 · Idea">
+
+**Dijkstra's algorithm** keeps candidate arrival times in a min-heap and always takes the smallest.
+
+That smallest time is final. Any other route to the same station must first leave through some entry still in the heap, which is at least as late, and delays never subtract time.
+
+Then offer each neighbour `time + delay`. A station may sit in the heap several times; only its first pop counts. Play the first example and watch an old, slower entry get thrown away.
+
+<BarCompare
+  title="Station 3 in the first example"
+  unit="ms"
+  items={[
+    { label: "Direct link 1→3", value: 7, tone: "bad" },
+    { label: "Via station 2", value: 5, note: "2 + 3, the one that counts", tone: "done" }
+  ]}
+/>
+
+The heap holds at most one entry per link plus the start, so time is `O(E log E)`.
+
+</Section>
+
+<Section id="choose" title="Why not plain BFS?" eyebrow="03 · Interview">
+
+Breadth-first search counts **hops**. It would reach station 3 over the single direct link and call that 7 ms fine, when two hops take only 5.
+
+<TradeoffTable
+  headers={["Delays", "Tool", "Time"]}
+  rows={[
+    ["All equal", "BFS", "O(V + E)"],
+    ["Only 0 or 1", "Deque BFS", "O(V + E)"],
+    ["Any value ≥ 0", "Dijkstra", "O(E log E)"],
+    ["Some negative", "Bellman-Ford", "O(V × E)"]
+  ]}
+/>
+
+<Callout tone="warn" title="Node numbers start at 1">
+Size the adjacency list to `n + 1`, and compare the count of settled stations with `n`, not with the list length.
+</Callout>
+
+</Section>

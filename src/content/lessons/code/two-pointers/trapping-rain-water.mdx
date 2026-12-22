@@ -1,137 +1,91 @@
 ---
 id: "code/two-pointers/trapping-rain-water"
-subtitle: "Eliminate O(N) prefix/suffix arrays by proving that whichever boundary wall is shorter immediately determines the exact trapped water at its inward neighbor."
-readingMinutes: 20
+subtitle: "Each column holds water up to the lower of the tallest walls on its two sides, and you only need to know one of them."
+readingMinutes: 5
 layout: "coding"
 tier: 2
 codingSpecId: "code/two-pointers/trapping-rain-water"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
 sections:
-  - id: "column-geometry"
-    eyebrow: "01 · Local Equation"
-    title: "Water Column Geometry: min(leftMax, rightMax) - height[i]"
-    simPresetId: "classic"
-  - id: "space-comparison"
-    eyebrow: "02 · Space Tradeoff"
-    title: "O(N) Prefix/Suffix Arrays vs O(1) Two Pointers"
-    simPresetId: "valley"
-  - id: "smaller-wall-proof"
-    eyebrow: "03 · Key Invariant"
-    title: "Why Moving the Smaller Wall Guarantees a Safe Bound"
-    simPresetId: "classic"
+  - id: "column"
+    title: "Think about one column"
+    eyebrow: "01 · Understand"
     checkpoint:
-      prompt: "At step k we have `leftMax <= rightMax`. Why can we compute water at `L + 1` immediately without knowing the true suffix max to the right of `L + 1`?"
+      prompt: "A column of height 2 has a tallest wall of 7 to its left and 4 to its right. How much water sits on it?"
       options:
-        - "Because height[L + 1] is always smaller than height[R]."
-        - "Because the true suffix max at L + 1 is at least rightMax, and leftMax <= rightMax already guarantees min(leftMax, trueSuffixMax) == leftMax."
-        - "Because water only depends on leftMax whenever L < N / 2."
-        - "Because rightMax is strictly decreasing as R moves left."
+        - "5"
+        - "2"
+        - "3"
+        - "9"
       correctIndex: 1
-      explanation: "Prefix/suffix maxima are monotonic! Any bars between L and R can only raise (never lower) the true suffix max seen from L + 1. Since rightMax <= trueSuffixMax(L+1) and leftMax <= rightMax, leftMax is guaranteed to be the bottleneck."
-  - id: "edge-cases"
-    eyebrow: "04 · Verification"
-    title: "Edge Cases, Tradeoffs & Interview Follow-Ups"
-    simPresetId: "flat"
+      explanation: "Water spills over the lower side, so the level is 4. Minus the column's own 2 leaves 2."
+  - id: "one-side"
+    title: "Settle the lower side"
+    eyebrow: "02 · Idea"
     checkpoint:
-      prompt: "What is the trapped water for a strictly monotonic array like [1, 2, 3, 4, 5] or an array of length 2 like [5, 0]?"
+      prompt: "height[left] ≤ height[right]. Why is leftMax alone enough to settle column left?"
       options:
-        - "Positive water equal to max(height) - min(height)."
-        - "0, because monotonic slopes and arrays shorter than 3 columns cannot enclose a basin."
-        - "Undefined without a sentinel wall."
-        - "Negative values clamped at the end."
-      correctIndex: 1
-      explanation: "At every interior step on a monotonic slope, the advancing wall sets a new maximum (leftMax == height[L] or rightMax == height[R]), contributing 0 trapped water."
+        - "Every column between the pointers is lower than leftMax"
+        - "rightMax is always equal to leftMax"
+        - "Some wall on the right is at least leftMax, so the left side is the limit"
+        - "The array is partly sorted"
+      correctIndex: 2
+      explanation: "A left pointer only advances past a column when the right pointer is at least as high. So a wall as tall as leftMax still stands on the right."
+  - id: "compare"
+    title: "Other routes"
+    eyebrow: "03 · Interview"
 levelExpectations:
   mid:
-    - "Recognizes the per-column formula `min(prefixMax[i], suffixMax[i]) - height[i]` and writes a clean O(N) time solution."
-    - "Handles short arrays (`len < 3`), flat bars, and zero-elevation valleys without index errors."
+    - "States the per-column formula and improves brute force with prefix and suffix maxima."
   senior:
-    - "Upgrades from O(N) prefix/suffix arrays to O(1) auxiliary space converging two pointers."
-    - "Proves on the whiteboard why `leftMax <= rightMax` makes `leftMax` an exact ceiling for the left pointer."
+    - "Gets to O(1) space and argues why the lower side can be settled."
   staff:
-    - "Compares the two-pointer formulation against monotonic-stack (row-wise horizontal slab accumulation) and identifies when each generalizes better (e.g., streaming elevations vs 2D elevation maps)."
+    - "Compares with a monotonic stack and explains why the 2D version needs a priority queue from the border."
 ---
 
-<Section id="column-geometry" eyebrow="01 · Local Equation" title="Water Column Geometry: min(leftMax, rightMax) - height[i]">
+<Section id="column" title="Think about one column" eyebrow="01 · Understand">
 
-To solve Trapping Rain Water cleanly, analyze the terrain **one vertical column `i` at a time**. Above column `i`, rainwater rises until it spills over whichever bounding wall is shorter: the tallest bar anywhere on its left (`[0 .. i]`) or the tallest bar anywhere on its right (`[i .. N - 1]`).
+`height` describes a row of columns, each one unit wide. After heavy rain, water stays in the dips. How many units are held?
 
-```text
-water[i] = max(0, min(prefixMax[i], suffixMax[i]) - height[i])
-```
-
-When you define `prefixMax[i]` over `[0 .. i]` and `suffixMax[i]` over `[i .. N - 1]` (inclusive of `i`), both are at least `height[i]`, so `min(prefixMax[i], suffixMax[i]) - height[i]` is always non-negative. Notice also that outer boundary columns `0` and `N - 1` have zero wall on one side, so they can never trap water (`water[0] = water[N - 1] = 0`).
-
-The brute-force baseline scans left to `0` and right to `N - 1` from every single column `i`, spending **O(N²) time** and **O(1) space**. Step through the elevation bars in the visualizer to watch each cyan water column lock into place once its bounding ceiling is established.
-
-</Section>
-
-<Section id="space-comparison" eyebrow="02 · Space Tradeoff" title="O(N) Prefix/Suffix Arrays vs O(1) Two Pointers">
-
-The first linear-time optimization caches those left and right scans in two precomputed arrays:
-1. Pass left-to-right: `prefixMax[i] = max(prefixMax[i - 1], height[i])`
-2. Pass right-to-left: `suffixMax[i] = max(suffixMax[i + 1], height[i])`
-3. Sum `min(prefixMax[i], suffixMax[i]) - height[i]` across all `i`.
-
-That runs in **O(N) time** and **O(N) space**. In senior interviews at Google, Meta, or OpenAI, the follow-up is immediate: *"Can you eliminate the O(N) auxiliary arrays and solve this in O(1) extra space?"*
-
-Look closely at the per-column formula: column `i` **never needs the exact height of the taller bounding wall**—it only depends on the **minimum** of the two walls! Whenever we already know one side's wall is smaller than or equal to a guaranteed lower bound on the other side's wall, the smaller wall alone fixes the exact water height.
-
-</Section>
-
-<Section id="smaller-wall-proof" eyebrow="03 · Key Invariant" title="Why Moving the Smaller Wall Guarantees a Safe Bound">
-
-Maintain converging pointers `L = 0`, `R = N - 1`, along with running boundary maxima:
-- `leftMax = max(height[0 .. L])` (initialized to `height[0]`)
-- `rightMax = max(height[R .. N - 1])` (initialized to `height[N - 1]`)
-
-At the start of an iteration with `L < R`, suppose **`leftMax <= rightMax`**. We advance `L += 1` and examine column `L`:
-
-- The true left maximum at column `L` is `newLeftMax = max(leftMax, height[L])`—which we know **exactly** because we have already scanned `[0 .. L]`.
-- What about the true right maximum at column `L` (`trueSuffixMax(L) = max(height[L .. N - 1])`)? We haven't inspected `[L .. R - 1]` yet! However, `[R .. N - 1]` is a **subset** of `[L .. N - 1]`, and taking a maximum over a larger set can only make it **larger or equal**:
+Do not look for pools. Ask each column how much sits **on top of it**:
 
 ```text
-trueSuffixMax(L) >= rightMax >= leftMax
+water = min(tallest on the left, tallest on the right) − own height
 ```
 
-Now check the two subcases for `height[L]`:
-1. If `height[L] > leftMax`, then `newLeftMax = height[L]`, and `water[L] = max(0, min(height[L], trueSuffixMax(L)) - height[L]) = 0`—which equals `newLeftMax - height[L] = 0`!
-2. If `height[L] <= leftMax`, then `newLeftMax = leftMax <= rightMax <= trueSuffixMax(L)`. Hence `min(newLeftMax, trueSuffixMax(L))` is **provably `newLeftMax`**, so `newLeftMax - height[L]` is the exact trapped water at column `L`!
-
-By exact symmetry, whenever `rightMax < leftMax`, retreating `R -= 1`, updating `rightMax = max(rightMax, height[R])`, and adding `rightMax - height[R]` locks in column `R` exactly. Every column `1 .. N - 2` is processed once in a single **O(N)-time, O(1)-space** sweep.
+"Tallest" includes the column itself, so the result is never negative. For `[4, 1, 0, 2, 5, 0, 1, 3]` the columns hold `0 3 4 2 0 3 2 0`, a total of 14.
 
 </Section>
 
-<Section id="edge-cases" eyebrow="04 · Verification" title="Edge Cases, Tradeoffs & Interview Follow-Ups">
+<Section id="one-side" title="Settle the lower side" eyebrow="02 · Idea">
 
-Check these implementation details before running tests:
+The formula takes the **smaller** of two maxima. So you can finish a column as soon as you know which side is smaller, even if the other maximum is unknown.
 
-- **Short arrays (`height.length < 3`)**: Return `0` immediately (`[4, 1]` and `[]` cannot enclose an interior column).
-- **Critical update order**: Inside the `leftMax <= rightMax` branch, ALWAYS **(1)** advance `L++`, **(2)** update `leftMax = max(leftMax, height[L])`, **(3)** add `leftMax - height[L]`. Updating `leftMax` *before* subtracting `height[L]` guarantees trapped water is never negative when `height[L]` is a new peak.
-- **Tie-breaking (`<=` vs `<`)**: When `leftMax === rightMax`, advancing either side is mathematically valid.
-- **Monotonic or flat terrain (`[1, 2, 3, 4, 5]`, `[5, 4, 3, 2, 1]`, `[3, 3, 3]`)**: The shorter wall walks up the slope setting `leftMax = height[L]` (or `rightMax = height[R]`), accumulating `0` water.
+Walk inward from both ends, tracking `leftMax` and `rightMax`. Compare the two columns under the pointers and process the **lower** one:
 
-<TradeoffTable
-  headers={["Approach", "Time", "Extra Space", "Key Insight"]}
-  rows={[
-    ["Brute Force", "O(N²)", "O(1)", "Scans left and right from every column."],
-    ["Prefix + Suffix Arrays", "O(N)", "O(N)", "Precomputes `prefixMax[]` and `suffixMax[]`; straightforward baseline."],
-    ["Monotonic Decreasing Stack", "O(N)", "O(N)", "Accumulates water in horizontal slabs whenever a taller right wall closes a basin."],
-    ["Converging Two Pointers", "O(N)", "O(1)", "Tracks running `leftMax`/`rightMax`; advances whichever wall is smaller."]
-  ]}
-/>
+- Say the left is lower. A wall at least that high stands on the right.
+- The same held every time the left pointer moved before, so a wall of height `leftMax` or more is out there.
+- The level is therefore `leftMax`. Add the difference and move on.
 
-<FollowUps
+Press play and watch the fill appear one column at a time, sometimes from the left, sometimes from the right.
+
+<Callout tone="warn" title="Do not confuse it with the container problem">
+Container With Most Water picks **two** walls and ignores everything between them. Here every column counts, and the ones in between take up space.
+</Callout>
+
+</Section>
+
+<Section id="compare" title="Other routes" eyebrow="03 · Interview">
+
+<Approaches
+  title="From direct to lean"
   items={[
-    {
-      question: "How does the monotonic-stack solution compare to converging two pointers?",
-      signal: "A monotonic stack computes trapped water **horizontally layer-by-layer** (width between left/right bounds × bounded height delta) in a single left-to-right pass, which works directly on a streaming array—at the cost of O(N) stack space. Two pointers compute water **vertically column-by-column** in O(1) space.",
-      redFlag: "Claiming the monotonic stack is faster asymptotically than two pointers (both are O(N)), or forgetting to pop equal heights properly."
-    },
-    {
-      question: "How does this generalize to Trapping Rain Water II (a 2D elevation matrix)?",
-      signal: "In 2D, water can spill along any path to the matrix perimeter, so two scalar pointers cannot capture the boundary. Instead, push all perimeter cells into a min-heap and run multi-source Dijkstra/BFS inward, always popping the lowest boundary cell and raising neighbors—the exact 2D generalization of 'always advance the smaller wall'.",
-      redFlag: "Trying to solve 2D rain water with independent row-wise and column-wise two-pointer passes (water leaks diagonally/orthogonally around walls)."
-    }
+    { name: "Scan both ways per column", verdict: "breaks", how: "Apply the formula, finding both maxima from scratch each time.", good: ["Obviously correct"], bad: ["O(n²) time"] },
+    { name: "Precompute both maxima", verdict: "works", how: "One pass fills the left maxima, one the right, a third adds up.", good: ["O(n) and easy to explain"], bad: ["Two extra arrays"] },
+    { name: "Monotonic stack", verdict: "works", how: "Keep a stack of falling heights. A taller column closes a layer of water.", good: ["One pass over streaming input"], bad: ["O(n) stack, trickier arithmetic"] },
+    { name: "Two pointers", verdict: "scales", how: "Settle whichever side is lower.", good: ["O(n) time, O(1) space"], bad: ["Needs both ends up front"], pick: "Offer the arrays first, then remove them." }
   ]}
 />
 

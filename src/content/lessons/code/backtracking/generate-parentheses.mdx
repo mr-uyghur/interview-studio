@@ -1,0 +1,98 @@
+---
+id: "code/backtracking/generate-parentheses"
+subtitle: "Produce every well formed bracket string by never writing a character that would make the prefix hopeless."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/backtracking/generate-parentheses"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Balanced strings"
+    eyebrow: "01 · Understand"
+  - id: "rules"
+    title: "Two rules do all the work"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "With `n = 3` and prefix `())`, why is it cut?"
+      options:
+        - "It already uses too many opening brackets"
+        - "Its length is odd"
+        - "A later opening bracket cannot fix a closer that had no partner"
+        - "It was generated before"
+      correctIndex: 2
+      explanation: "The third character closes nothing. Adding characters only changes what comes after it, so every extension is invalid."
+  - id: "count"
+    title: "How many, and follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "When may you add a closing bracket?"
+      options:
+        - "When fewer have been closed than opened"
+        - "When fewer than n have been closed"
+        - "When the last character was an opener"
+        - "When the length is even"
+      correctIndex: 0
+      explanation: "Each closer needs an earlier unmatched opener. Checking only against n would allow strings such as `)(`."
+levelExpectations:
+  mid:
+    - "States the two conditions and codes them."
+    - "Explains why no validity check is needed at the end."
+  senior:
+    - "Explains why no branch is a dead end."
+    - "Names the Catalan growth of the output."
+  staff:
+    - "Extends the idea to several bracket types with a stack of expected closers."
+---
+
+<Section id="problem" title="Balanced strings" eyebrow="01 · Understand">
+
+Given `n`, return every string of `n` pairs of brackets that is properly nested. For `n = 2` that is `(())` and `()()`.
+
+The slow way builds all `2^(2n)` strings and checks each. For `n = 8` that is 65,536 strings to find 1,430 good ones.
+
+</Section>
+
+<Section id="rules" title="Two rules do all the work" eyebrow="02 · Idea">
+
+A prefix can still become valid only if it follows two rules:
+
+- Add `(` while you have **opened fewer than n**.
+- Add `)` while you have **closed fewer than opened**.
+
+Check these **before** recursing and no bad string is ever built. No branch gets stuck either: you can always close whatever is open. So every path that survives ends in an answer.
+
+<SequencePlayer
+  actors={[{ id: "path", label: "Prefix" }, { id: "rule", label: "Rules" }]}
+  steps={[
+    { from: "path", to: "rule", text: "Start: may I add \")\"?" },
+    { from: "rule", to: "path", text: "No: 0 closed, 0 opened", tone: "bad", dashed: true },
+    { from: "path", to: "rule", text: "At \"((\" with n = 2: add \"(\"?" },
+    { from: "rule", to: "path", text: "No: both openers used", tone: "bad", dashed: true },
+    { from: "path", to: "rule", text: "At \"((\": add \")\"?" },
+    { from: "rule", to: "path", text: "Yes: 0 closed, 2 opened", tone: "done", dashed: true }
+  ]}
+/>
+
+</Section>
+
+<Section id="count" title="How many, and follow-ups" eyebrow="03 · Interview">
+
+The number of answers is the Catalan number for `n`, which grows a little slower than `4^n`:
+
+<TradeoffTable
+  headers={["n", "All strings", "Well formed"]}
+  rows={[["3", "64", "5"], ["5", "1,024", "42"], ["8", "65,536", "1,430"]]}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Why track two counters instead of scanning the prefix?", back: "Each call updates them in constant time. Scanning would repeat work at every node." },
+    { front: "What changes with `()`, `[]` and `{}`?", back: "Counts are not enough. Keep a stack of open brackets, and only the closer matching the top is allowed." },
+    { front: "Why is the output a lower bound on time?", back: "Every answer must be written out, and there are exponentially many." }
+  ]}
+/>
+
+</Section>

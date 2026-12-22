@@ -1,0 +1,91 @@
+---
+id: "code/depth-first-search/graph-valid-tree"
+subtitle: "Two cheap checks settle it: the right number of edges, and every node reachable from one start."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/depth-first-search/graph-valid-tree"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "question"
+    title: "What makes a tree"
+    eyebrow: "01 · Understand"
+  - id: "count"
+    title: "Count, then reach"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A graph is connected and has exactly n − 1 edges. Why can it not contain a cycle?"
+      options:
+        - "Cycles need at least n edges to exist at all"
+        - "The search would have found it"
+        - "Removing a cycle edge would leave n − 2 edges still connecting n nodes, which is impossible"
+        - "It can, so a separate check is needed"
+      correctIndex: 2
+      explanation: "An edge on a cycle is spare. Without it the graph stays connected, but connecting n nodes needs at least n − 1 edges."
+  - id: "other"
+    title: "Other ways to say it"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "In an undirected DFS, you see an already visited neighbour. When is that not a cycle?"
+      options:
+        - "When it is the node you just came from"
+        - "When it has a smaller number"
+        - "When it has only one neighbour"
+        - "It is always a cycle"
+      correctIndex: 0
+      explanation: "The edge back to the parent is the one you walked in on. Any other visited neighbour is a second route."
+levelExpectations:
+  mid:
+    - "States both conditions: connected and no cycle."
+    - "Builds the adjacency list and searches correctly."
+  senior:
+    - "Uses the edge count to replace the cycle check and can prove why."
+    - "Names the case with the right count but a cycle and an isolated node."
+  staff:
+    - "Picks union-find when edges stream in and explains the trade-off."
+---
+
+<Section id="question" title="What makes a tree" eyebrow="01 · Understand">
+
+You get `n` nodes, numbered from 0, and a list of undirected edges with no edge listed twice. Return `true` if together they form a tree.
+
+A tree is one connected piece with no cycle. A node that appears in no edge still counts, and breaks the tree unless `n` is 1.
+
+<TryFirst question="Five nodes, four edges. A tree has one edge fewer than it has nodes. Is this graph a tree?">
+
+Not necessarily. Make a triangle from nodes 0, 1, 2 and join 3 to 4. The count is right, and it is still two pieces with a loop in one. Load the second preset to watch it fail.
+
+</TryFirst>
+
+</Section>
+
+<Section id="count" title="Count, then reach" eyebrow="02 · Idea">
+
+The count is not enough on its own, but it removes half the work.
+
+- **Not `n − 1` edges:** answer `false` at once.
+- **Exactly `n − 1`:** check only that one search from node 0 reaches all `n`.
+
+Why no cycle check? To connect `n` pieces you need at least `n − 1` edges, since each edge merges at most two pieces into one. A connected graph with exactly that many has none to waste on a loop.
+
+It also makes the running time `O(n)`: the edge list is only searched when it has `n − 1` entries.
+
+</Section>
+
+<Section id="other" title="Other ways to say it" eyebrow="03 · Interview">
+
+<Approaches
+  title="Three correct solutions"
+  items={[
+    { name: "DFS that remembers the parent", verdict: "works", how: "Fail when a visited neighbour is not the node you came from, then check that all nodes were visited.", good: ["Finds where the cycle is"], bad: ["Two conditions, and the parent rule is easy to get wrong"] },
+    { name: "Union-find", verdict: "works", how: "Merge the two ends of each edge. Fail if they were already in one group; finally require one group.", good: ["Handles edges arriving one by one"], bad: ["More code to write from memory"] },
+    { name: "Edge count plus reachability", verdict: "scales", how: "Compare the count with n − 1, then run any traversal.", good: ["Short and hard to get wrong"], bad: ["Says no without saying where the fault is"], pick: "Start here, and mention the other two." }
+  ]}
+/>
+
+For directed graphs the rules change: you need one root, every other node with exactly one parent, and all reachable from the root.
+
+</Section>

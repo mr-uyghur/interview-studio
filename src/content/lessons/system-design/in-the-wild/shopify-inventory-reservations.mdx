@@ -1,0 +1,180 @@
+---
+id: "system-design/in-the-wild/shopify-inventory-reservations"
+subtitle: "Holding stock during checkout: why Shopify moved the holds into the same database as the inventory."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Checked against a public summary of Shopify's May 2026 post; we did not read the original."
+    - "How expired holds are released is our own design; the post is not reported to cover it."
+sections:
+  - id: "gap"
+    title: "Two stores, one gap"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "The count of holds is in Redis and real stock is in MySQL. Does updating MySQL first fix the crash problem?"
+      options:
+        - "Yes, the source of truth is then always right"
+        - "Yes, if Redis is persisted to disk"
+        - "No, a crash before Redis is updated still leaves them disagreeing"
+        - "No, but two Redis replicas would"
+      correctIndex: 2
+      explanation: "Either order leaves a moment where one write has happened and the other has not. Only a single transaction closes it."
+  - id: "rows"
+    title: "One row per unit"
+    eyebrow: "02 · The change"
+    checkpoint:
+      prompt: "What does `SKIP LOCKED` do for the second buyer?"
+      options:
+        - "Passes over rows another transaction holds and takes different ones"
+        - "Reads the locked rows without waiting"
+        - "Waits until the first buyer commits"
+        - "Raises an error so the app can retry"
+      correctIndex: 0
+      explanation: "Buyers stop queueing on one row. Each claims whichever unit rows are free."
+  - id: "locks"
+    title: "Making the locks behave"
+    eyebrow: "03 · Details"
+  - id: "expiry"
+    title: "Buyers who vanish"
+    eyebrow: "04 · Our design"
+    checkpoint:
+      prompt: "A hold expired, the unit was sold to someone else, then the first payment succeeds. What must the claim step do?"
+      options:
+        - "Deduct stock anyway, since the money arrived"
+        - "Check the hold is still valid, and otherwise reserve again or refund"
+        - "Extend the expired hold retroactively"
+        - "Lock the whole item until payments finish"
+      correctIndex: 1
+      explanation: "Expiry frees stock for others, so a late success cannot assume it still owns a unit."
+levelExpectations:
+  mid:
+    - "Prevents oversell with an atomic conditional update or row locks."
+    - "Gives each hold a deadline and releases it."
+  senior:
+    - "Explains why two stores cannot commit together."
+    - "Removes a hot row with per-unit rows and `SKIP LOCKED`."
+  staff:
+    - "Reasons about index locks, gap locks, isolation level and lock order."
+    - "Weighs the new replenishment process as an operational cost, and plans migration."
+---
+
+<Section id="gap" title="Two stores, one gap" eyebrow="01 · The problem">
+
+When you start paying, the shop must set your items aside for a few minutes. Success deducts them for good; failure gives them back. Selling the last hoodie twice is **overselling**.
+
+Shopify Engineering's May 2026 post on inventory reservations says holds used to live in Redis and real stock in MySQL.
+
+<SequencePlayer
+  title="A crash between two databases"
+  actors={[
+    { id: "app", label: "Checkout" },
+    { id: "r", label: "Redis (holds)" },
+    { id: "m", label: "MySQL (stock)" }
+  ]}
+  steps={[
+    { from: "app", to: "r", text: "hold 1 hoodie", note: "Redis executes commands one at a time, so two buyers cannot both take the last one.", state: { stock: 1, held: 1 } },
+    { from: "app", to: "r", text: "release hold", note: "Payment succeeded. This code releases first.", state: { stock: 1, held: 0 } },
+    { from: "app", to: "app", text: "crash", tone: "bad", note: "Stock was never deducted. The sold hoodie looks available again: oversell.", state: { stock: 1, held: 0 } }
+  ]}
+/>
+
+Deduct first instead, and the same crash leaves a sold item still marked as held: the shop hides stock it has. A repair job can fix either later, but during a flash sale "later" is too late.
+
+</Section>
+
+<Section id="rows" title="One row per unit" eyebrow="02 · The change">
+
+Holds moved into MySQL, so hold and deduction can share a transaction. The obvious table, one row per item with a counter, had already failed: every buyer of a popular item queues on **one row lock**.
+
+So each row now stands for one reservable unit.
+
+<StepPlayer
+  title="Two buyers, no waiting"
+  frames={[
+    { title: "Five free units", note: "Each cell is a row in the pool.", panels: [{ kind: "array", label: "pool rows", values: ["u1", "u2", "u3", "u4", "u5"], ids: [1, 2, 3, 4, 5] }] },
+    { title: "Ana locks two", note: "`SELECT ... LIMIT 2 FOR UPDATE SKIP LOCKED` inside her transaction.", panels: [{ kind: "array", label: "pool rows", values: ["u1", "u2", "u3", "u4", "u5"], ids: [1, 2, 3, 4, 5], tones: { 0: "active", 1: "active" } }] },
+    { title: "Bo wants two as well", note: "Ana has not committed. Bo's query steps over her rows and locks the next two.", panels: [{ kind: "array", label: "pool rows", values: ["u1", "u2", "u3", "u4", "u5"], ids: [1, 2, 3, 4, 5], tones: { 0: "mute", 1: "mute", 2: "compare", 3: "compare" } }] },
+    { title: "Both commit", note: "The claimed rows leave the pool, and each buyer gets one hold record with a quantity.", panels: [{ kind: "array", label: "pool rows", values: ["u5"], ids: [5] }, { kind: "map", label: "active holds", entries: [{ key: "Ana", value: 2, tone: "done" }, { key: "Bo", value: 2, tone: "done" }] }] }
+  ]}
+/>
+
+A million units would mean a million rows, so the pool is **capped at 1,000 per item** and a background process refills it. If a rush empties it first, the reservation refills inline, under a lock so only one request does it.
+
+<ArchFlow
+  title="Reserve and claim in one database"
+  stages={["One database", "With refill"]}
+  nodes={[
+    { id: "co", kind: "service", label: "Checkout", at: [0, 1], copies: 3 },
+    { id: "db", kind: "db", label: "MySQL", sub: "stock, pool, holds", at: [2.2, 1], why: "One transaction can touch all three tables, so they cannot disagree." },
+    { id: "fill", kind: "worker", label: "Replenisher", sub: "keeps pool ≤ 1,000", at: [4, 1], since: 1, why: "Adds unit rows while the stock record says more can be sold." }
+  ]}
+  edges={[{ from: "co", to: "db" }, { from: "fill", to: "db", since: 1 }]}
+  flows={[
+    { id: "buy", label: "Reserve, then claim", steps: [
+      { from: "co", to: "db", packet: "reserve 2", say: "One transaction: lock and delete two unit rows, insert a hold." },
+      { from: "db", to: "co", packet: "held", say: "Locks are released at commit, after milliseconds. The hold itself is just data." },
+      { from: "co", to: "db", packet: "claim", say: "After payment, one transaction removes the hold and deducts stock." }
+    ] },
+    { id: "empty", label: "Pool runs dry", steps: [
+      { from: "co", to: "db", packet: "reserve 1", tone: "slow", say: "No free rows, though stock remains." },
+      { from: "co", to: "db", packet: "refill inline", tone: "slow", say: "This request takes the refill lock, adds rows, then reserves. It is slower but not rejected." }
+    ] },
+    { id: "dead", label: "Replenisher down", steps: [
+      { from: "co", to: "db", packet: "reserve 1", down: ["fill"], say: "The pool keeps draining." },
+      { from: "co", to: "db", packet: "refill inline", tone: "slow", down: ["fill"], say: "Checkouts do the refills themselves. Alert on this before latency hurts." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="locks" title="Making the locks behave" eyebrow="03 · Details">
+
+Three fixes, all about how InnoDB (MySQL's storage engine) takes locks.
+
+<KeyIdeas
+  items={[
+    { icon: "key", title: "Put the lookup in the primary key", text: "Searching by a secondary index locks the index entry and the row. With item columns leading the primary key, one lock per unit." },
+    { icon: "lock", title: "Use READ COMMITTED", text: "Under the default, scanning an empty pool locked the gap where refills insert, which blocked them. This level mostly drops gap locks." },
+    { icon: "check", title: "One lock order", text: "Every path takes pool rows before hold rows, so two transactions cannot each wait on the other." }
+  ]}
+/>
+
+The weaker isolation level is acceptable here because correctness rests on explicit row locks, not on repeatable snapshots. Say that reasoning aloud.
+
+</Section>
+
+<Section id="expiry" title="Buyers who vanish" eyebrow="04 · Our design">
+
+A closed laptop sends nothing. So the deadline must live in the data, and someone else must act on it.
+
+<StateFlow
+  start="held"
+  states={[
+    { id: "held", label: "Held", at: [1, 1], tone: "active", note: "Unit rows removed from the pool; hold has an expiry time." },
+    { id: "sold", label: "Claimed", at: [3, 0], tone: "done", note: "Hold deleted and stock deducted in one transaction." },
+    { id: "free", label: "Released", at: [3, 2], note: "Units can go back into the pool." },
+    { id: "late", label: "Paid too late", at: [5, 2], tone: "bad", note: "Try a fresh reservation. If stock is gone, refund." }
+  ]}
+  moves={[
+    { from: "held", to: "sold", label: "payment ok, in time" },
+    { from: "held", to: "free", label: "fail or timeout" },
+    { from: "free", to: "late", label: "payment arrives" }
+  ]}
+/>
+
+Let the refill count only holds whose `expires_at` is in the future. Expired units then return on the next refill, and the sweeper that deletes old holds is housekeeping. The claim must delete the hold **only if it is still unexpired**, and both paths should lock the same item-level record so they cannot interleave.
+
+<FollowUps
+  items={[
+    { question: "Why not keep Redis and add two-phase commit?", signal: "Redis does not take part in a MySQL transaction. An outbox or reconciliation only repairs afterwards." },
+    { question: "When is a Redis counter still right?", signal: "When the hold need not commit together with durable stock, or a brief mismatch is harmless." },
+    { question: "What did this cost?", signal: "A replenishment process to monitor, and write load on the main database.", redFlag: "Presenting it as free." }
+  ]}
+/>
+
+</Section>

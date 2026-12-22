@@ -1,0 +1,186 @@
+---
+id: "system-design/problem-breakdowns/notification-system"
+subtitle: "One internal service sends push, email and SMS for every team, without losing messages or letting marketing delay a login code."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so its deep-dive answers were not compared."
+    - "Daily volume, campaign size and drain rates are our own example values."
+sections:
+  - id: "shape"
+    title: "Quiet average, violent peaks"
+    eyebrow: "01 · Scope"
+  - id: "design"
+    title: "From request to phone"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "The API saves a notification and then publishes it to the queue. It crashes between the two. What fixes this?"
+      options:
+        - "Publish first, then save"
+        - "An outbox row written in the same transaction, relayed to the queue afterwards"
+        - "A bigger queue"
+        - "Ask the caller never to retry"
+      correctIndex: 1
+      explanation: "A database and a queue cannot be updated atomically by hoping. Commit both facts in one transaction and let a relay publish until it succeeds. It may publish twice, which consumers must tolerate."
+  - id: "urgent"
+    title: "A login code during a blast"
+    eyebrow: "03 · Priority"
+    checkpoint:
+      prompt: "Urgent messages have their own queue and workers, yet codes are still slow during campaigns. What is the likely cause?"
+      options:
+        - "The database is too normalised"
+        - "Both paths share one provider rate limit, and the campaign uses all of it"
+        - "Urgent workers poll too often"
+        - "Codes are larger than marketing emails"
+      correctIndex: 1
+      explanation: "Isolation has to reach the last shared resource. Reserve part of each provider quota, or use a separate account, for urgent traffic."
+  - id: "twice"
+    title: "Sent twice, or not at all"
+    eyebrow: "04 · Delivery"
+levelExpectations:
+  mid:
+    - "One send API, a queue and a worker per channel."
+    - "Checks preferences and retries provider errors."
+  senior:
+    - "Closes the gap between saving and queueing, and dedupes retries from callers."
+    - "Separates urgent from bulk, including provider quotas."
+  staff:
+    - "States honestly that exactly-once delivery is not available and where duplicates can still arise."
+    - "Protects the platform from one noisy team, and handles provider outages."
+---
+
+<Section id="shape" title="Quiet average, violent peaks" eyebrow="01 · Scope">
+
+Product teams call your service. You deliver through outside providers: Apple and Google for push, and email and SMS vendors. Users can opt out per channel and set quiet hours.
+
+Twenty million messages a day is only about **230 a second**. A campaign to 6 million people that should land within 10 minutes is **10,000 a second**. Design for the second number.
+
+<KeyIdeas
+  items={[
+    { icon: "database", title: "Accepted means kept", text: "Once you answer 202, the message must survive any crash of yours." },
+    { icon: "zap", title: "Urgent is separate", text: "A login code should arrive in a few seconds, whatever marketing is doing." },
+    { icon: "users", title: "Respect the reader", text: "Opt-outs and quiet hours are checked at the moment of sending, since they may have changed since the request." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="From request to phone" eyebrow="02 · Architecture">
+
+The API takes `user_id`, `template`, `priority`, an optional `send_at` and an idempotency key. A campaign takes a segment instead of a user and is expanded into single messages in the background, a page of users at a time.
+
+<ArchFlow
+  title="Notification platform"
+  stages={["It works", "Nothing lost", "Urgent lane"]}
+  nodes={[
+    { id: "team", kind: "service", label: "Product teams", at: [0, 1] },
+    { id: "api", kind: "service", label: "Send API", at: [1.2, 1], why: "Validates, dedupes by idempotency key and answers quickly." },
+    { id: "db", kind: "db", label: "Messages + outbox", at: [1.2, 0], since: 1, why: "Each request and its outbox entry commit together." },
+    { id: "relay", kind: "worker", label: "Outbox relay", sub: "also send_at", at: [2.6, 0], since: 1, why: "Publishes rows that are due and marks them. Scheduled sends are rows with a later time." },
+    { id: "bulk", kind: "queue", label: "Bulk queue", at: [3.8, 0], since: 1, why: "Campaigns pile up here. A long queue is fine." },
+    { id: "urgent", kind: "queue", label: "Urgent queue", at: [3.8, 2], since: 2, why: "Codes and security alerts. It should stay nearly empty." },
+    { id: "bw", kind: "worker", label: "Bulk senders", at: [5, 0], since: 1, copies: 3, why: "Check preferences, render the template, call the provider within its rate limit." },
+    { id: "uw", kind: "worker", label: "Urgent senders", at: [5, 2], since: 2, why: "Spare capacity on purpose. In practice each channel gets its own pool too." },
+    { id: "prefs", kind: "cache", label: "Preferences", sub: "tokens, opt-outs", at: [5, 3.2], why: "A cached copy of each user's settings and device tokens." },
+    { id: "direct", kind: "worker", label: "Sender", at: [3.8, 1], until: 0, why: "Called directly by the API. A slow provider makes every caller slow." },
+    { id: "prov", kind: "external", label: "Providers", sub: "APNs, FCM, mail, SMS", at: [6.4, 1], why: "They rate limit, fail and time out. You control none of it." }
+  ]}
+  edges={[
+    { from: "team", to: "api" },
+    { from: "api", to: "direct", until: 0 },
+    { from: "direct", to: "prov", until: 0 },
+    { from: "direct", to: "prefs", until: 0 },
+    { from: "api", to: "db", since: 1 },
+    { from: "relay", to: "db", since: 1 },
+    { from: "relay", to: "bulk", since: 1 },
+    { from: "relay", to: "urgent", since: 2 },
+    { from: "bulk", to: "bw", since: 1 },
+    { from: "urgent", to: "uw", since: 2 },
+    { from: "bw", to: "prefs", since: 1 },
+    { from: "uw", to: "prefs", since: 2 },
+    { from: "bw", to: "prov", since: 1 },
+    { from: "uw", to: "prov", since: 2 }
+  ]}
+  flows={[
+    { id: "code", label: "Send a login code", steps: [
+      { from: "team", to: "api", packet: "OTP, urgent", say: "The sign-in service asks for a code to be texted." },
+      { from: "api", to: "db", packet: "message + outbox", say: "Both are saved in one transaction, then the API answers 202." },
+      { from: "relay", to: "urgent", packet: "msg 551", say: "Priority picks the queue." },
+      { from: "urgent", to: "uw", packet: "msg 551", say: "An idle sender takes it at once." },
+      { from: "uw", to: "prov", packet: "SMS", say: "The provider accepts it. That is not yet delivery to the handset." }
+    ] },
+    { id: "blast", label: "A campaign", steps: [
+      { from: "team", to: "api", packet: "segment: 6M", say: "One request names an audience." },
+      { from: "api", to: "db", packet: "campaign row", say: "A background expander later writes one message per user, resuming from its last page if it dies." },
+      { from: "relay", to: "bulk", packet: "batches", tone: "async", say: "Messages flow into the bulk queue." },
+      { from: "bw", to: "prefs", packet: "opted out?", say: "Users who declined are skipped and recorded." },
+      { from: "bw", to: "prov", packet: "push", tone: "slow", say: "Senders pace themselves to the provider limit." }
+    ] },
+    { id: "outage", label: "A provider is down", steps: [
+      { from: "bulk", to: "bw", packet: "msg 902", say: "A sender picks up a message." },
+      { from: "bw", to: "prov", packet: "timeout", tone: "fail", down: ["prov"], say: "The call fails. Retry with growing, jittered pauses." },
+      { from: "bulk", to: "bw", packet: "wait", tone: "slow", down: ["prov"], say: "A circuit breaker stops pulling new work for this provider. The queue holds it, or a second vendor takes over." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="urgent" title="A login code during a blast" eyebrow="03 · Priority">
+
+In one shared first-in, first-out queue, a code that arrives just after a campaign waits behind all of it.
+
+<BarCompare
+  title="How long a new login code waits"
+  unit="s"
+  log={true}
+  items={[
+    { label: "Shared queue, behind 6M", value: 600, note: "6,000,000 at 10,000 a second", tone: "bad" },
+    { label: "Own queue and senders", value: 0.1, note: "Typical target, queue nearly empty", tone: "done" }
+  ]}
+/>
+
+<DecisionPath
+  start="kind"
+  nodes={{
+    kind: { ask: "Is it a security or account message?", options: [{ label: "Yes", to: "now" }, { label: "No", to: "opt" }] },
+    opt: { ask: "Has the user opted out of this channel?", options: [{ label: "Yes", to: "drop" }, { label: "No", to: "quiet" }] },
+    quiet: { ask: "Is it quiet hours in the user's time zone?", options: [{ label: "Yes", to: "later" }, { label: "No", to: "send" }] },
+    now: { answer: "Send on the urgent lane", why: "Quiet hours and marketing opt-outs do not apply to a code the user just requested." },
+    drop: { answer: "Skip and record why", why: "Teams need to see that it was suppressed, not lost." },
+    later: { answer: "Reschedule for the morning", why: "Set a new send time, spread over some minutes so a whole time zone does not fire at once." },
+    send: { answer: "Send on the bulk lane", why: "Check the expiry first: a flash sale from yesterday should be dropped." }
+  }}
+/>
+
+</Section>
+
+<Section id="twice" title="Sent twice, or not at all" eyebrow="04 · Delivery">
+
+Queues redeliver. A sender can reach the provider and die before writing that down.
+
+<SequencePlayer
+  title="The duplicate you cannot fully remove"
+  actors={[
+    { id: "q", label: "Queue" },
+    { id: "s", label: "Sender" },
+    { id: "db", label: "Message store" },
+    { id: "p", label: "SMS vendor" }
+  ]}
+  steps={[
+    { from: "q", to: "s", text: "deliver msg 902", state: { status: "queued", texts: 0 } },
+    { from: "s", to: "db", text: "claim: sending", state: { status: "sending", texts: 0 } },
+    { from: "s", to: "p", text: "send SMS", tone: "done", state: { status: "sending", texts: 1 } },
+    { from: "s", to: "s", text: "crash before saving", tone: "bad" },
+    { from: "q", to: "s", text: "redeliver msg 902", tone: "compare", note: "The new sender sees an old claim. It cannot tell whether the text left." },
+    { from: "s", to: "p", text: "send again, or give up?", tone: "compare", note: "If the vendor accepts an idempotency key or offers a status lookup, use it. If not, choose: repeat a login code, but perhaps drop a promotion." }
+  ]}
+/>
+
+So promise **at least once**, with duplicates made rare. Two cheap defences remove most of them: a unique key on the caller's idempotency key stops caller retries, and a status check before sending stops most queue redeliveries. Messages that keep failing go to a dead letter queue.
+
+</Section>

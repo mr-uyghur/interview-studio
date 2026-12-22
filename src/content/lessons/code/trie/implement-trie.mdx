@@ -1,0 +1,99 @@
+---
+id: "code/trie/implement-trie"
+subtitle: "Build insert, search, prefix check and delete, where delete is the only part that needs care."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/trie/implement-trie"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "api"
+    title: "Four methods"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "One walk, then decide"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "After walking to the last letter, what separates `search` from `startsWith`?"
+      options:
+        - "`startsWith` also walks the subtree"
+        - "`search` also checks the end-of-word flag"
+        - "`search` starts from the last letter"
+        - "`startsWith` ignores missing children"
+      correctIndex: 1
+      explanation: "Both need the path to exist. Only `search` asks whether a word stops at that node."
+  - id: "delete"
+    title: "Delete without collateral damage"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "The trie holds `tea` and `team`. You delete `tea`. How many nodes are removed?"
+      options:
+        - "Three"
+        - "One, the node for `a`"
+        - "None, only a flag changes"
+        - "Two, `e` and `a`"
+      correctIndex: 2
+      explanation: "The node for `a` still has the child `m`, so it must stay. Only its end flag is cleared."
+levelExpectations:
+  mid:
+    - "Implements insert, search and startsWith cleanly with one shared walk."
+  senior:
+    - "Deletes with pruning and explains both conditions for removing a node."
+  staff:
+    - "Discusses concurrency, memory layout and when to compress chains."
+---
+
+<Section id="api" title="Four methods" eyebrow="01 · Understand">
+
+Write a class that stores words:
+
+- `insert(word)` adds it.
+- `search(word)` is true only for a stored word.
+- `startsWith(prefix)` is true if any stored word begins that way.
+- `delete(word)` removes it and leaves the others intact.
+
+Each node needs two things: a map from letter to child, and a flag saying **a word ends here**. A list of words would answer the queries too, but it scans every word each time.
+
+</Section>
+
+<Section id="idea" title="One walk, then decide" eyebrow="02 · Idea">
+
+All four start the same way: follow one child per letter. They differ only in what happens at a missing child and at the end.
+
+<TradeoffTable
+  headers={["Method", "Child is missing", "At the last node"]}
+  rows={[
+    ["insert", "Create it", "Set the flag"],
+    ["search", "Return false", "Return the flag"],
+    ["startsWith", "Return false", "Return true"],
+    ["delete", "Return, nothing to do", "Clear the flag, then prune"]
+  ]}
+/>
+
+Put the walk in one private helper and `search` and `startsWith` become a line each. Every operation is `O(L)` in the word's length.
+
+</Section>
+
+<Section id="delete" title="Delete without collateral damage" eyebrow="03 · Interview">
+
+Clearing the flag already makes `search` correct. Pruning keeps `startsWith` honest, because otherwise a dead path still looks like a prefix.
+
+Walk back up and remove a node only if **no word ends there** and **it has no children**. At the first node that fails either test, stop: every ancestor is still needed. Play the first preset to see both a partial and a full prune.
+
+<FollowUps
+  items={[
+    {
+      question: "Could you avoid pruning?",
+      signal: "Keep a count of words passing through each node and treat a zero count as absent. Delete becomes a single walk down, after first checking the word exists.",
+      redFlag: "Decrements counts for a word that was never inserted."
+    },
+    {
+      question: "Why not recursion for delete?",
+      signal: "Recursion is just as correct: each call returns whether its node is now useless. The explicit path list avoids deep stacks for very long strings."
+    }
+  ]}
+/>
+
+</Section>

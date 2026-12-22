@@ -1,0 +1,178 @@
+---
+id: "system-design/deep-dives/change-data-capture"
+subtitle: "Let the database's own log tell other systems what changed, so your code only has to write once."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free preview of the source page could be compared. Material beyond it is our own."
+    - "Product defaults (Postgres, MySQL, Debezium) come from our own knowledge and vary by version."
+sections:
+  - id: "drift"
+    title: "Two writes, two truths"
+    eyebrow: "01 · The problem"
+  - id: "tail"
+    title: "Read the log instead"
+    eyebrow: "02 · Pipeline"
+    checkpoint:
+      prompt: "The search connector is stopped for a weekend. The Postgres database keeps taking writes. What should worry you most?"
+      options:
+        - "Changes made during the weekend are lost forever"
+        - "The database keeps the unread log and may fill its disk"
+        - "Writes to the database start failing immediately"
+        - "Search returns errors until it restarts"
+      correctIndex: 1
+      explanation: "A replication slot holds every log segment the reader has not confirmed. Nothing is lost, but storage grows until the reader returns or the slot is dropped."
+  - id: "safe"
+    title: "Making consumers safe"
+    eyebrow: "03 · Correctness"
+    checkpoint:
+      prompt: "Events carry the row's log position. A consumer receives position 88 after it has already applied 91 for that row. What should it do?"
+      options:
+        - "Apply it, because events arrive in order"
+        - "Stop and rebuild the whole index"
+        - "Ignore it, because the copy is already newer"
+        - "Ask the database to send 91 again"
+      correctIndex: 2
+      explanation: "Redelivery after a restart can replay older changes. Comparing versions makes applying them harmless."
+  - id: "fit"
+    title: "State or intent?"
+    eyebrow: "04 · Judgment"
+levelExpectations:
+  mid:
+    - "Explains why writing to a database and a search index from the app can drift."
+    - "Draws log to stream to consumer."
+  senior:
+    - "Covers the initial snapshot, at-least-once delivery, idempotent consumers and lag."
+    - "Uses an outbox when consumers need business events."
+  staff:
+    - "Treats table schemas as a contract that other teams now depend on."
+    - "Plans for slot growth, rebuilds and connector failover as operational work."
+---
+
+<Section id="drift" title="Two writes, two truths" eyebrow="01 · The problem">
+
+A shop keeps products in Postgres and searches them in Elasticsearch. The obvious code saves to the database, then updates the index. Watch two price changes race.
+
+<SequencePlayer
+  title="Both requests succeed, the copies disagree"
+  actors={[
+    { id: "a", label: "Request A: $10" },
+    { id: "b", label: "Request B: $12" },
+    { id: "db", label: "Postgres" },
+    { id: "es", label: "Search index" }
+  ]}
+  steps={[
+    { from: "a", to: "db", text: "price = 10", state: { database: "$10", search: "$9" } },
+    { from: "b", to: "db", text: "price = 12", note: "B is the later, correct value.", state: { database: "$12", search: "$9" } },
+    { from: "b", to: "es", text: "index 12", state: { database: "$12", search: "$12" } },
+    { from: "a", to: "es", text: "index 10", tone: "bad", note: "A was slow. Nothing failed and nothing was logged, yet search is wrong until the next edit.", state: { database: "$12", search: "$10" } }
+  ]}
+/>
+
+A crash between the two writes does the same damage. Retries cannot fix what the app no longer remembers.
+
+</Section>
+
+<Section id="tail" title="Read the log instead" eyebrow="02 · Pipeline">
+
+Every serious database already writes an ordered log of its changes for recovery and replicas: the write-ahead log in Postgres, the binlog in MySQL. **Change data capture** (CDC) reads that log like a replica would and publishes each committed row change. Debezium with Kafka is a common setup.
+
+<ArchFlow
+  title="Product changes to every copy"
+  stages={["Dual write", "Capture", "More copies"]}
+  nodes={[
+    { id: "app", kind: "service", label: "Catalog service", at: [0, 1], why: "With capture in place it writes to one system only." },
+    { id: "db", kind: "db", label: "Postgres", sub: "source of truth", at: [1.4, 1], why: "Its log records committed changes in commit order. Rolled back work is never published." },
+    { id: "cdc", kind: "worker", label: "Connector", sub: "reads the log", at: [2.8, 1], since: 1, why: "Remembers how far it has read, so it can resume after a restart." },
+    { id: "bus", kind: "stream", label: "Kafka", sub: "key: product id", at: [4.2, 1], since: 1, why: "Keeps changes for one product in one partition, so they stay in order, and buffers slow consumers." },
+    { id: "es", kind: "search", label: "Search index", at: [5.6, 0], why: "A derived copy. It can be rebuilt from the source." },
+    { id: "cache", kind: "cache", label: "Product cache", at: [5.6, 1], since: 2, why: "A consumer deletes the key when the row changes." },
+    { id: "wh", kind: "db", label: "Warehouse", at: [5.6, 2], since: 2, why: "Gets changes continuously instead of a nightly full export." }
+  ]}
+  edges={[
+    { from: "app", to: "db" },
+    { from: "app", to: "es", label: "second write", until: 0 },
+    { from: "db", to: "cdc", label: "log", since: 1 },
+    { from: "cdc", to: "bus", since: 1 },
+    { from: "bus", to: "es", since: 1 },
+    { from: "bus", to: "cache", since: 2 },
+    { from: "bus", to: "wh", since: 2 }
+  ]}
+  flows={[
+    { id: "edit", label: "Change a price", steps: [
+      { from: "app", to: "db", packet: "UPDATE price", say: "One write, one commit." },
+      { from: "db", to: "cdc", packet: "row change", tone: "async", say: "The connector reads the committed change from the log." },
+      { from: "cdc", to: "bus", packet: "id 42 → $12", say: "It publishes the new row, keyed by product id." },
+      { from: "bus", to: "es", packet: "upsert 42", tone: "async", say: "Search catches up, usually within seconds. It is eventually consistent." },
+      { from: "bus", to: "cache", packet: "delete 42", tone: "async", say: "The cache drops its stale entry." }
+    ] },
+    { id: "down", label: "Connector dies", steps: [
+      { from: "app", to: "db", packet: "UPDATE price", down: ["cdc"], say: "The shop keeps selling. Writes do not depend on the connector." },
+      { from: "db", to: "db", packet: "log piles up", tone: "slow", down: ["cdc"], say: "Postgres retains unread log. Alert on lag and disk space." },
+      { from: "db", to: "cdc", packet: "resume", say: "The connector restarts from its saved position. The last few changes may be sent twice." },
+      { from: "cdc", to: "bus", packet: "replay", tone: "async", say: "Duplicates are expected. Consumers must cope." }
+    ] }
+  ]}
+/>
+
+<Approaches
+  title="Other ways to notice a change"
+  items={[
+    { name: "Poll for updated_at", verdict: "works", how: "A job asks every minute for rows changed since last time.", good: ["Very simple"], bad: ["Misses hard deletes and in-between values", "Late commits can slip behind the cursor"], pick: "Minutes of delay are fine and rows are soft deleted." },
+    { name: "Triggers into a change table", verdict: "works", how: "A database trigger records each change for a job to ship.", good: ["Catches deletes"], bad: ["Adds work to every write transaction"] },
+    { name: "Log-based capture", verdict: "scales", how: "Read the replication log.", good: ["Sees every committed change, deletes included", "Little load on writes"], bad: ["A connector and a stream to operate"], pick: "Several copies must stay fresh." }
+  ]}
+/>
+
+</Section>
+
+<Section id="safe" title="Making consumers safe" eyebrow="03 · Correctness">
+
+A new index needs old rows too, and the log does not go back forever.
+
+<Steps
+  items={[
+    { title: "Mark the log position", text: "Note where the log is before copying, and keep it from being discarded." },
+    { title: "Snapshot the tables", text: "Copy the existing rows into the stream. Writes continue meanwhile." },
+    { title: "Stream from the mark", text: "Apply every change since then. Some rows arrive twice, which is fine if applying is idempotent." },
+    { title: "Switch readers over", text: "Once lag is near zero, point search traffic at the new index." }
+  ]}
+/>
+
+- **Delivery is at least once.** Upsert by primary key and reject older versions.
+- **Order holds per key only.** An order and its items, saved in one transaction, may appear downstream at different moments.
+- **Deletes need care.** By default Postgres sends only the key of a deleted row. That is enough to remove it, not to know what it held.
+- **Schema changes travel.** Renaming a column can break consumers you have never met. Add first, remove later.
+
+</Section>
+
+<Section id="fit" title="State or intent?" eyebrow="04 · Judgment">
+
+A row change says **what** is now true, not **why**. `status = cancelled` could be the customer, a fraud check or a data fix, and each may need a different email.
+
+When consumers need the reason, use an **outbox**: in the same transaction as the business change, insert an event such as `OrderCancelledByCustomer` into an outbox table. CDC publishes that table. The row and the event commit together or not at all, and your internal columns stay private.
+
+<DecisionPath
+  start="copy"
+  nodes={{
+    copy: { ask: "Does the other system just need an up-to-date copy of the data?", options: [{ label: "Yes: index, cache, warehouse", to: "cdc" }, { label: "No, it must act", to: "intent" }] },
+    intent: { ask: "Does the action depend on why the change happened?", options: [{ label: "Yes", to: "outbox" }, { label: "No, only on the new state", to: "react" }] },
+    cdc: { answer: "Plain CDC", why: "Row changes are exactly what a copy needs." },
+    outbox: { answer: "Outbox, shipped by CDC", why: "You publish a named event with its context, without a dual write." },
+    react: { answer: "CDC with an idempotent consumer", why: "Fine, as long as bulk fixes and backfills that touch rows will not trigger it by surprise." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    { question: "A user edits a product and searches immediately. What do they see?", signal: "Admits the lag, then reads their own edit from the source or shows it optimistically.", redFlag: "Claims the pipeline is instant." },
+    { question: "How would you move to a new database with no downtime?", signal: "Snapshot, stream changes until lag is tiny, compare, pause writes briefly, switch, and keep a way back." },
+    { question: "Why not just publish to Kafka from the service?", signal: "That is the same dual write with a different second system." }
+  ]}
+/>
+
+</Section>

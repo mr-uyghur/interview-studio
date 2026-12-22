@@ -1,0 +1,212 @@
+---
+id: "system-design/deep-dives/zookeeper"
+subtitle: "A small, very careful data store that helps many machines agree on who is alive, who leads and who holds a lock."
+readingMinutes: 8
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled after the opening, so internals, recipes and alternatives could not be compared and come from general knowledge."
+    - "Which projects still depend on ZooKeeper changes over time."
+sections:
+  - id: "problem"
+    title: "Agreeing is the hard part"
+    eyebrow: "01 · Why"
+  - id: "blocks"
+    title: "Three small building blocks"
+    eyebrow: "02 · Model"
+    checkpoint:
+      prompt: "A worker registers itself with an ephemeral node, then loses power. What removes the node?"
+      options:
+        - "The worker's shutdown hook"
+        - "The ensemble, when the worker's session times out"
+        - "The first client that reads it"
+        - "Nothing until an operator does"
+      correctIndex: 1
+      explanation: "An ephemeral node lives only as long as its session. Missed heartbeats expire the session, after a delay equal to the timeout."
+  - id: "lock"
+    title: "Recipe: one leader, one lock"
+    eyebrow: "03 · Recipes"
+    checkpoint:
+      prompt: "A lock holder pauses for 40 seconds, loses its session, then wakes and writes to storage. What stops the damage?"
+      options:
+        - "A longer session timeout"
+        - "Storage rejecting a token older than one it has seen"
+        - "Checking the lock just before writing"
+        - "Adding two more ZooKeeper servers"
+      correctIndex: 1
+      explanation: "Any check in the client can be followed by another pause. Only the storage can refuse a stale holder reliably."
+  - id: "inside"
+    title: "Inside the ensemble"
+    eyebrow: "04 · Guarantees"
+    checkpoint:
+      prompt: "A five-server ensemble splits into groups of two and three. What happens?"
+      options:
+        - "Both sides accept writes and merge later"
+        - "All writes stop on both sides"
+        - "The group of three can accept writes; the group of two cannot"
+        - "The side with the old leader wins"
+      correctIndex: 2
+      explanation: "A write needs a majority of the whole ensemble, three of five. Only one side can have that, so there is never a second history."
+  - id: "room"
+    title: "Would you use it today?"
+    eyebrow: "05 · Judgement"
+levelExpectations:
+  mid:
+    - "Says it is for coordination, not application data."
+    - "Explains ephemeral nodes and watches."
+  senior:
+    - "Describes leader election and locks, with session expiry."
+    - "Knows writes need a majority and reads can be stale."
+  staff:
+    - "Uses fencing tokens and explains why a lock alone is not enough."
+    - "Weighs it against etcd, Consul, a database row or a system's built-in consensus."
+---
+
+<Section id="problem" title="Agreeing is the hard part" eyebrow="01 · Why">
+
+Ten chat servers hold user connections. To deliver a message, any server must know which one holds the recipient, and notice quickly when a server dies.
+
+Each server could keep its own list, but the lists drift. A network fault looks the same as a crash, so two servers can both decide they are in charge. You want one record that everyone trusts and that survives machine failures.
+
+<KeyIdeas
+  items={[
+    { icon: "users", title: "Coordination, not storage", text: "Small facts that change rarely: who is alive, who leads, what the settings are." },
+    { icon: "check", title: "A majority decides", text: "An ensemble of 3 or 5 servers. Losing 1 or 2 leaves a working majority." },
+    { icon: "eye", title: "Watch, do not poll", text: "A client asks to be told when something changes." }
+  ]}
+/>
+
+</Section>
+
+<Section id="blocks" title="Three small building blocks" eyebrow="02 · Model">
+
+The data looks like a file system. Each entry is a **znode** with a path such as `/chat/servers/s3` and a little data (the default cap is about 1 MB).
+
+| Znode type | Lifetime | Used for |
+| --- | --- | --- |
+| Persistent | until deleted | configuration |
+| Ephemeral | gone when its owner's session ends; no children | "I am alive" |
+| Sequential (either kind) | name gets an increasing number | queuing for a turn |
+
+A **session** is a client's connection, kept alive by heartbeats. A **watch** notifies the client of a change. The classic watch fires once, so you read again and set a new one. Newer versions also offer persistent watches.
+
+<SequencePlayer
+  title="Service discovery"
+  actors={[
+    { id: "s", label: "Chat server 3" },
+    { id: "z", label: "ZooKeeper" },
+    { id: "r", label: "Router" }
+  ]}
+  steps={[
+    { from: "s", to: "z", text: "create ephemeral s3", note: "The server announces itself and its address.", state: { live: "1, 2, 3" } },
+    { from: "r", to: "z", text: "list servers, watch", note: "The router caches the list and asks to hear of changes.", state: { live: "1, 2, 3" } },
+    { from: "s", to: "s", text: "crash", tone: "bad", note: "Heartbeats stop. The node is still listed.", state: { live: "1, 2, 3" } },
+    { from: "z", to: "z", text: "session expires", tone: "compare", note: "After the timeout the ephemeral node is deleted.", state: { live: "1, 2" } },
+    { from: "z", to: "r", text: "children changed", tone: "active", state: { live: "1, 2" } },
+    { from: "r", to: "z", text: "list again, watch", tone: "done", note: "The router stops sending users to server 3.", state: { live: "1, 2" } }
+  ]}
+/>
+
+The timeout is a trade. Short finds dead servers fast but expels slow ones. Long is patient but leaves dead entries around.
+
+</Section>
+
+<Section id="lock" title="Recipe: one leader, one lock" eyebrow="03 · Recipes">
+
+Each candidate creates an **ephemeral sequential** node under `/lock`. The lowest number holds the lock (or is leader). Each of the others watches only the node just ahead of it, so one release wakes one client instead of the whole crowd.
+
+The trap: a holder that freezes can lose its session without knowing it.
+
+<SequencePlayer
+  title="A paused holder and a fencing token"
+  actors={[
+    { id: "a", label: "Worker A" },
+    { id: "z", label: "ZooKeeper" },
+    { id: "b", label: "Worker B" },
+    { id: "d", label: "Storage" }
+  ]}
+  steps={[
+    { from: "a", to: "z", text: "create node", note: "A gets number 7 and holds the lock.", state: { holder: "A (7)", newest: "none" } },
+    { from: "b", to: "z", text: "create node, watch 7", note: "B gets number 8 and waits.", state: { holder: "A (7)", newest: "none" } },
+    { from: "a", to: "a", text: "long pause", tone: "bad", note: "Garbage collection freezes A. Its heartbeats stop.", state: { holder: "A (7)", newest: "none" } },
+    { from: "z", to: "b", text: "node 7 deleted", tone: "active", note: "A's session expired, so B now holds the lock.", state: { holder: "B (8)", newest: "none" } },
+    { from: "b", to: "d", text: "write, token 8", tone: "done", note: "Storage remembers the highest token it has seen.", state: { holder: "B (8)", newest: 8 } },
+    { from: "a", to: "d", text: "write, token 7", tone: "bad", note: "A wakes and believes it still holds the lock. Storage rejects the older token.", state: { holder: "B (8)", newest: 8 } }
+  ]}
+/>
+
+The number that only grows is the **fencing token**. It helps only if the thing being protected checks it.
+
+</Section>
+
+<Section id="inside" title="Inside the ensemble" eyebrow="04 · Guarantees">
+
+All writes go through one leader, using a protocol called **ZAB**. Reads are answered by whichever server you are connected to.
+
+<ArchFlow
+  title="Three-server ensemble"
+  stages={["Ensemble"]}
+  nodes={[
+    { id: "c1", kind: "service", label: "Writer", at: [0, 0] },
+    { id: "c2", kind: "service", label: "Reader", at: [0, 2] },
+    { id: "f1", kind: "coordinator", label: "Follower 1", at: [1.6, 0], why: "Accepts clients, forwards writes to the leader and answers reads from its own copy." },
+    { id: "lead", kind: "coordinator", label: "Leader", sub: "orders writes", at: [3.2, 1], why: "Gives every write a place in one global order." },
+    { id: "f2", kind: "coordinator", label: "Follower 2", at: [1.6, 2], why: "Votes on writes. It may apply them a moment after the leader." }
+  ]}
+  edges={[
+    { from: "c1", to: "f1" },
+    { from: "c2", to: "f2" },
+    { from: "f1", to: "lead" },
+    { from: "f2", to: "lead" },
+    { from: "f1", to: "f2" }
+  ]}
+  flows={[
+    { id: "write", label: "A write", steps: [
+      { from: "c1", to: "f1", packet: "set config", say: "The client is connected to a follower." },
+      { from: "f1", to: "lead", packet: "forward", say: "Only the leader orders writes." },
+      { from: "lead", to: "f1", packet: "propose", say: "The leader sends the change to followers, which log it to disk." },
+      { from: "f1", to: "lead", packet: "ack", say: "Leader plus one follower is two of three, a majority." },
+      { from: "lead", to: "f1", packet: "commit", say: "The change is applied and the client is told." },
+      { from: "lead", to: "f2", packet: "commit", tone: "async", say: "Follower 2 receives the proposal and commit too, perhaps later." }
+    ] },
+    { id: "read", label: "A stale read", steps: [
+      { from: "c2", to: "f2", packet: "get config", say: "A read right after that write, on a lagging follower." },
+      { from: "f2", to: "c2", packet: "old value", tone: "slow", say: "Answered locally, so fast but possibly behind. Calling sync before the read makes the follower catch up." }
+    ] },
+    { id: "fail", label: "Leader dies", steps: [
+      { from: "f1", to: "lead", packet: "forward", tone: "fail", down: ["lead"], say: "The leader is gone, so writes stop for a moment." },
+      { from: "f1", to: "f2", packet: "elect", down: ["lead"], say: "Two of three remain. They pick the follower with the most complete log." },
+      { from: "f2", to: "f1", packet: "resume", down: ["lead"], say: "The new leader brings the other up to date and writes continue." }
+    ] }
+  ]}
+/>
+
+Each client sees its own operations in order and never goes back to an older state. All data is held in memory, backed by a transaction log and snapshots on disk. Adding servers helps reads and slows writes.
+
+</Section>
+
+<Section id="room" title="Would you use it today?" eyebrow="05 · Judgement">
+
+Older big-data systems such as HBase rely on it. Kafka replaced it with its own built-in consensus (KRaft) and dropped it in version 4.0.
+
+<DecisionPath
+  start="need"
+  nodes={{
+    need: { ask: "What do you need to coordinate?", options: [{ label: "A lock that only saves duplicate work", to: "redis" }, { label: "A rule inside one database", to: "row" }, { label: "Leader, membership or config", to: "consensus" }] },
+    redis: { answer: "A Redis key with an expiry", why: "Simple and fast. An occasional double run is acceptable here." },
+    row: { answer: "A transaction or conditional update", why: "The database already orders writes. No new cluster." },
+    consensus: { answer: "A consensus store: etcd, Consul or ZooKeeper", why: "Pick what your platform already runs. Kubernetes, for example, uses etcd." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    { question: "Why not store every user's connection in it?", signal: "Notes that every write goes through one leader and the data sits in memory, so frequent churn belongs in a cache or a routing layer.", redFlag: "Treats it as a general database." },
+    { question: "ZooKeeper is unreachable. What do your services do?", signal: "Keeps serving with the cached view where safe, and stops acting as leader once the session may have expired." }
+  ]}
+/>
+
+</Section>

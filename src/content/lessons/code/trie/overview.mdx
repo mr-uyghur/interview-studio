@@ -1,0 +1,87 @@
+---
+id: "code/trie/overview"
+subtitle: "Store words as paths of letters, so asking about a prefix costs only the length of that prefix."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "code/trie/overview"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "shape"
+    title: "A tree of shared beginnings"
+    eyebrow: "01 · Understand"
+    checkpoint:
+      prompt: "A trie holds `car` and `cart`. How does it know that `ca` is not a stored word?"
+      options:
+        - "The node for `a` has a child"
+        - "Words are also kept in a separate list"
+        - "The node for `a` has no end-of-word mark"
+        - "Two-letter words are not allowed"
+      correctIndex: 2
+      explanation: "A path only proves that some word starts this way. Whether a word stops here needs its own flag."
+  - id: "choose"
+    title: "Trie or hash set?"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "You only ever ask whether an exact word is in a fixed dictionary. What do you use?"
+      options:
+        - "A trie, since it is faster for words"
+        - "A hash set"
+        - "A trie with counts"
+        - "A sorted list with a linear scan"
+      correctIndex: 1
+      explanation: "Hashing already costs O(L) per lookup and uses far less memory. A trie pays off when prefixes matter."
+  - id: "slips"
+    title: "What to get right"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Builds nodes with a child map and an end flag, and states O(L) per operation."
+  senior:
+    - "Stores extra data in nodes, such as counts, to answer queries without walking subtrees."
+    - "Says when a hash set or sorted array is the better choice."
+  staff:
+    - "Discusses memory per node, compressing single-child chains and sharding by first letters."
+---
+
+<Section id="shape" title="A tree of shared beginnings" eyebrow="01 · Understand">
+
+In a **trie**, each edge is one letter. A word is the path from the root, and words that begin the same way share that part of the path.
+
+The warm-up in the editor: for each prefix, how many words start with it? Scanning every word for every query gets slow. Instead, give each node a **counter** and add 1 to every node a word passes through.
+
+Press play. Watch `cart` reuse `car`'s nodes, then watch a query walk down and stop.
+
+</Section>
+
+<Section id="choose" title="Trie or hash set?" eyebrow="02 · Choose">
+
+A walk takes `L` steps for a string of length `L`, however many words are stored. A hash set matches that for exact words, so the trie has to earn its memory.
+
+<TradeoffTable
+  headers={["Question", "Trie", "Hash set", "Sorted array"]}
+  rows={[
+    ["Is this exact word stored?", "O(L)", "O(L) average", "O(L log n)"],
+    ["Any word with this prefix?", "O(L)", "Scan all words", "O(L log n)"],
+    ["Follow a stream letter by letter", "One step per letter", "Rehash each substring", "Narrow a range"],
+    ["Memory", "A node per distinct prefix", "The words", "The words"]
+  ]}
+/>
+
+Reach for a trie when you extend a string **one character at a time** and want to give up as soon as nothing can match, as in searching a letter grid for many words.
+
+</Section>
+
+<Section id="slips" title="What to get right" eyebrow="03 · Interview">
+
+<KeyIdeas
+  items={[
+    { icon: "check", title: "A path is not a word", text: "Mark where words end. Without the mark, every prefix looks stored." },
+    { icon: "layers", title: "Children: map or array", text: "A map holds only letters that occur. A 26-slot array indexes faster and wastes space on sparse nodes." },
+    { icon: "target", title: "Put answers in the nodes", text: "A count, a best score or a top-3 list, updated on insert, saves a subtree walk on every query." }
+  ]}
+/>
+
+</Section>

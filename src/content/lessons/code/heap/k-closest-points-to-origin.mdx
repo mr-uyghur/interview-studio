@@ -1,0 +1,97 @@
+---
+id: "code/heap/k-closest-points-to-origin"
+subtitle: "Pick the k nearest points by holding k of them in a heap with the farthest on top."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/heap/k-closest-points-to-origin"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "task"
+    title: "Nearest k on a map"
+    eyebrow: "01 · Understand"
+  - id: "flip"
+    title: "Turn the heap upside down"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "You keep the k smallest distances. Which heap, and why?"
+      options:
+        - "Min-heap, because you want small values"
+        - "Max-heap, because the one to throw out is the farthest kept"
+        - "Either, they behave the same"
+        - "Two heaps, one per axis"
+      correctIndex: 1
+      explanation: "The heap's top must be the eviction candidate. Among the nearest k that is the largest distance."
+  - id: "edges"
+    title: "Details that trip people"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "Why can you compare x² + y² and skip the square root?"
+      options:
+        - "The root is always an integer"
+        - "Coordinates are small"
+        - "Square root keeps the order of non-negative numbers"
+        - "The heap computes it later"
+      correctIndex: 2
+      explanation: "If a is less than b, then √a is less than √b. Skipping it also avoids floating point rounding."
+levelExpectations:
+  mid:
+    - "Uses a size-k max-heap and squared distances."
+    - "Negates values for Python's min-heap."
+  senior:
+    - "Compares with sorting and quickselect."
+    - "Asks how ties at the boundary should be handled."
+  staff:
+    - "Moves to a spatial index when many queries hit the same fixed points."
+---
+
+<Section id="task" title="Nearest k on a map" eyebrow="01 · Understand">
+
+You stand at `(0, 0)`. Shops are at `(x, y)` points. Return the `k` nearest, in any order. Distance is straight-line.
+
+For shops `(5,4)`, `(1,2)`, `(-3,1)` and `k = 2`, the squared distances are 41, 5 and 10, so you return `(1,2)` and `(-3,1)`.
+
+</Section>
+
+<Section id="flip" title="Turn the heap upside down" eyebrow="02 · Idea">
+
+Hold the nearest `k` seen so far. A new point only matters if it beats the **worst** of those, so keep the worst on top.
+
+<StepPlayer
+  title="One decision, two outcomes (k = 2)"
+  frames={[
+    { title: "Kept: 41 and 5", note: "The top, 41, is the one at risk.", panels: [{ kind: "array", label: "kept distances, farthest first", values: [41, 5], tones: { 0: "compare" } }] },
+    { title: "10 arrives and beats 41", note: "41 leaves. Two points are already nearer than it.", panels: [{ kind: "array", label: "kept distances, farthest first", values: [10, 5], tones: { 0: "active" } }] },
+    { title: "20 arrives and loses to 10", note: "Two kept points are nearer, so 20 is ignored.", panels: [{ kind: "array", label: "kept distances, farthest first", values: [10, 5], tones: { 0: "done", 1: "done" } }] }
+  ]}
+/>
+
+Each point costs at most `O(log k)`, so the total is `O(n log k)` with `O(k)` memory.
+
+</Section>
+
+<Section id="edges" title="Details that trip people" eyebrow="03 · Interview">
+
+<TradeoffTable
+  headers={["Method", "Time", "Good when"]}
+  rows={[
+    ["Sort by distance", "O(n log n)", "Shortest code, small n"],
+    ["Max-heap of size k", "O(n log k)", "k is much smaller than n, or points stream in"],
+    ["Quickselect", "O(n) expected, O(n²) worst", "All points are in memory"]
+  ]}
+/>
+
+- **Python** has only a min-heap. Store `(-dist, x, y)` so the farthest comes out first.
+- **Ties** at the k-th distance make several answers valid. Say so out loud.
+- **Large coordinates:** squares can overflow 32-bit integers in some languages.
+
+<Callout tone="insight" title="If the question changes">
+
+Many queries from different spots against the same shops call for a spatial index (k-d tree, grid or geohash), not a fresh scan each time.
+
+</Callout>
+
+</Section>

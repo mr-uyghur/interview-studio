@@ -1,0 +1,94 @@
+---
+id: "code/linked-list/remove-nth-node-from-end-of-list"
+subtitle: "Delete a node counted from the tail in one pass, by holding two pointers a fixed distance apart."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "code/linked-list/remove-nth-node-from-end-of-list"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+sections:
+  - id: "problem"
+    title: "Counting from the wrong end"
+    eyebrow: "01 · Understand"
+  - id: "idea"
+    title: "A ruler of length n"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The list has 9 nodes and n = 4. After the loop, which node (counting from 1) is slow on?"
+      options:
+        - "Node 4"
+        - "Node 6"
+        - "Node 5"
+        - "Node 9"
+      correctIndex: 2
+      explanation: "fast stops on node 9 and slow is 4 behind, on node 5. The node removed is node 6, the 4th from the end."
+  - id: "traps"
+    title: "Edges and follow-ups"
+    eyebrow: "03 · Interview"
+    checkpoint:
+      prompt: "What goes wrong without the dummy node when n equals the length?"
+      options:
+        - "The node to delete is the head, which has no predecessor to rewire"
+        - "The loop never ends"
+        - "The tail is removed instead"
+        - "The list gets reversed"
+      correctIndex: 0
+      explanation: "Deleting means changing the previous node's next. The head has no previous node unless you add one."
+levelExpectations:
+  mid:
+    - "Writes the two-pointer version with a dummy and gets the off-by-one right."
+    - "Tests removing the head and the only node."
+  senior:
+    - "States the invariant that fixes the gap, and uses it to justify where slow stops."
+  staff:
+    - "Says plainly that one pass does the same number of pointer moves as two, and explains when a single pass still matters."
+---
+
+<Section id="problem" title="Counting from the wrong end" eyebrow="01 · Understand">
+
+Delete the node in position `n` **counting from the tail** (the tail is 1), then hand back the head. In `10 → 20 → 30 → 40` with `n = 2`, the node `30` goes. `n` is always between 1 and the length.
+
+The list does not know its length. You could walk once to count, then walk again to node `length − n`. That works. The usual follow-up is to do it in one walk.
+
+</Section>
+
+<Section id="idea" title="A ruler of length n" eyebrow="02 · Idea">
+
+Send `fast` ahead by `n` nodes. Then move `fast` and `slow` together. The distance between them never changes.
+
+When `fast` stands on the last node, `slow` is `n` places before it. So `slow.next` is the `n`-th from the end, and `slow` is exactly the node you need in order to delete it:
+
+`slow.next = slow.next.next`
+
+Both pointers start on a **dummy** node placed before the head. That one extra node makes "delete the head" the same as any other delete.
+
+</Section>
+
+<Section id="traps" title="Edges and follow-ups" eyebrow="03 · Interview">
+
+<DecisionPath
+  start="ask"
+  nodes={{
+    ask: { ask: "Which node do you need to stop on?", options: [{ label: "The one to delete", to: "bad" }, { label: "The one before it", to: "good" }] },
+    bad: { answer: "You cannot delete from there", why: "A singly linked list has no back pointer, so you could not change the previous node's next." },
+    good: { answer: "Start at the dummy, open a gap of n", why: "Stop when fast.next is null. A gap of n then leaves slow one node before the target." }
+  }}
+/>
+
+<FollowUps
+  items={[
+    {
+      question: "Is one pass actually faster than two?",
+      signal: "Barely. Both do about the same number of next reads in memory. One pass matters when the input can only be read once, such as a stream, where you keep a buffer of the last n + 1 items.",
+      redFlag: "Claims the one-pass version halves the time complexity."
+    },
+    {
+      question: "What if n might be larger than the list?",
+      signal: "Check for null during the head start and return the list unchanged, or raise an error. Ask which the caller wants."
+    }
+  ]}
+/>
+
+</Section>

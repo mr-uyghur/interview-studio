@@ -1,0 +1,210 @@
+---
+id: "system-design/problem-breakdowns/google-docs"
+subtitle: "Many people type into one document at once, and every screen must end up showing the same text."
+readingMinutes: 9
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free part of the source page was readable, so our deep dives could not be compared in full."
+    - "Connection counts, operation sizes and typing rates are our own assumptions."
+sections:
+  - id: "clash"
+    title: "Two cursors, one sentence"
+    eyebrow: "01 · The problem"
+  - id: "merge"
+    title: "Picking a way to merge"
+    eyebrow: "02 · Convergence"
+    checkpoint:
+      prompt: "The text is `dog`. Ana inserts `s` at position 3 while Ben inserts `big ` at position 0. The server applies Ben's edit first. Where must Ana's insert go?"
+      options:
+        - "Position 3, as Ana typed it"
+        - "Position 0"
+        - "Position 7"
+        - "Nowhere, because it conflicts"
+      correctIndex: 2
+      explanation: "Ben added 4 characters before Ana's spot, so it shifts from 3 to 7, giving `big dogs`."
+  - id: "serve"
+    title: "One document, one referee"
+    eyebrow: "03 · Architecture"
+    checkpoint:
+      prompt: "A network glitch leaves two servers both believing they own a document. What keeps the history from forking?"
+      options:
+        - "The log accepts each revision number for a document only once"
+        - "Each server keeps a private copy of the history, and a nightly job merges the two"
+        - "Clients pick whichever server is faster"
+        - "WebSockets guarantee a single connection"
+      correctIndex: 0
+      explanation: "Both may try to write revision 57, and only one succeeds. The loser learns it is stale and steps down."
+  - id: "around"
+    title: "Cursors, reconnects and size"
+    eyebrow: "04 · The rest"
+  - id: "drill"
+    title: "Drill"
+    eyebrow: "05 · Rehearse"
+levelExpectations:
+  mid:
+    - "Explains why sending the whole document, or locking it, fails."
+    - "Sends small edits over WebSockets through a server that orders and saves them."
+  senior:
+    - "Describes OT or CRDTs well enough to work a two-edit example."
+    - "Routes all editors of a document to one place and recovers that place safely."
+    - "Snapshots the log and keeps cursors out of durable storage."
+  staff:
+    - "Argues OT against CRDT from the product's needs, such as long offline work."
+    - "Handles split ownership, very popular documents and server drains."
+    - "Treats the operation log as the truth and everything else as rebuildable."
+---
+
+<Section id="clash" title="Two cursors, one sentence" eyebrow="01 · The problem">
+
+Users create documents, edit them together, and see each other's changes and cursors quickly. Rich formatting and permissions are out of scope. The hard requirement is **convergence**: once everyone stops typing, all copies match.
+
+Sending the whole document on each change means the last save wins and someone's words vanish. So clients send small operations such as "insert `s` at position 3". That creates a new trap.
+
+<SequencePlayer
+  title="Positions go stale"
+  actors={[
+    { id: "ana", label: "Ana" },
+    { id: "s", label: "Server" },
+    { id: "ben", label: "Ben" }
+  ]}
+  steps={[
+    { from: "ana", to: "ana", text: "insert s at 3", note: "Ana turns `cat` into `cats` on screen at once.", state: { server: "cat", ana: "cats", ben: "cat" } },
+    { from: "ben", to: "ben", text: "insert \"the \" at 0", note: "Ben types at the same moment.", state: { server: "cat", ana: "cats", ben: "the cat" } },
+    { from: "ben", to: "s", text: "Ben's edit arrives first", note: "The server applies it.", state: { server: "the cat", ana: "cats", ben: "the cat" } },
+    { from: "ana", to: "s", text: "position 3, unadjusted", tone: "bad", note: "Position 3 now means something else. The result is `thes cat`.", state: { server: "thes cat", ana: "cats", ben: "the cat" } },
+    { from: "s", to: "s", text: "shift 3 to 7 instead", tone: "done", note: "Ben added 4 characters in front, so Ana's position moves by 4.", state: { server: "the cats", ana: "cats", ben: "the cat" } },
+    { from: "s", to: "ana", text: "send Ben's edit", tone: "done", note: "Both copies now agree.", state: { server: "the cats", ana: "the cats", ben: "the cat" } },
+    { from: "s", to: "ben", text: "send Ana's adjusted edit", tone: "done", note: "Everyone converged.", state: { server: "the cats", ana: "the cats", ben: "the cats" } }
+  ]}
+/>
+
+</Section>
+
+<Section id="merge" title="Picking a way to merge" eyebrow="02 · Convergence">
+
+<Approaches
+  title="From crude to correct"
+  items={[
+    { name: "Lock while editing", verdict: "breaks", how: "One person holds the document or a paragraph; others wait.", bad: ["Kills live collaboration", "A closed laptop leaves a lock behind"] },
+    { name: "Operational transformation (OT)", verdict: "scales", how: "Each edit says which revision it was made on. A central server rewrites it to account for edits it had not seen, then gives it the next revision number. Clients apply the same adjustment to their unsent edits.", good: ["Small operations and little memory", "Natural fit when a server exists"], bad: ["Transform rules get intricate with rich text", "Needs one ordering point"], pick: "A central service, mostly online. Google has described using OT." },
+    { name: "CRDT", verdict: "scales", how: "Every character gets a permanent ID, and an insert says 'after this ID', not 'at position 3'. Deletes leave hidden markers. Copies that have received the same operations match, whatever the order.", good: ["Works offline and peer to peer", "No transform step"], bad: ["Extra metadata per character", "Deleted markers need cleanup"], pick: "Long offline editing or no central server. Yjs and Automerge are libraries for this." }
+  ]}
+/>
+
+<Callout tone="note" title="Converging is not the same as agreeing">
+If two people rewrite one word differently, both methods produce the same text everywhere. It may still read badly. Live cursors help people avoid this.
+</Callout>
+
+</Section>
+
+<Section id="serve" title="One document, one referee" eyebrow="03 · Architecture">
+
+Choose OT and send every editor of a document to the **same** collaboration server, picked by hashing the document ID. That server orders edits for its documents, so ordering needs no vote between machines.
+
+<ArchFlow
+  title="Collaborative editor"
+  stages={["One server", "Many servers", "Long documents stay fast"]}
+  nodes={[
+    { id: "a", kind: "client", label: "Ana", at: [0, 0] },
+    { id: "b", kind: "client", label: "Ben", at: [0, 2] },
+    { id: "meta", kind: "service", label: "Document service", sub: "create, list", at: [1.4, 1], why: "Ordinary HTTP for titles and access checks." },
+    { id: "metadb", kind: "db", label: "Metadata DB", at: [1.4, 2.3] },
+    { id: "router", kind: "lb", label: "Router", sub: "hash of doc ID", at: [1.4, 0], since: 1, why: "Sends both editors to whichever server owns the document." },
+    { id: "collab", kind: "service", label: "Collaboration server", sub: "orders edits", at: [2.9, 0.9], copies: 3, why: "Holds open WebSockets and the live text in memory." },
+    { id: "coord", kind: "coordinator", label: "Ownership registry", at: [2.9, 2.3], since: 1, why: "Records which server owns which document, with a lease that expires." },
+    { id: "log", kind: "db", label: "Operation log", sub: "doc + revision", at: [4.4, 0], why: "Append only. An edit is confirmed only after it is here, and each document revision can be written once." },
+    { id: "snap", kind: "blob", label: "Snapshots", at: [4.4, 1.9], since: 2, why: "The full text at a known revision, so loading does not replay everything." }
+  ]}
+  edges={[
+    { from: "a", to: "meta" },
+    { from: "meta", to: "metadb" },
+    { from: "a", to: "collab", until: 0 },
+    { from: "b", to: "collab", until: 0 },
+    { from: "a", to: "router", since: 1 },
+    { from: "b", to: "router", since: 1 },
+    { from: "router", to: "collab", since: 1 },
+    { from: "router", to: "coord", since: 1 },
+    { from: "collab", to: "log" },
+    { from: "collab", to: "snap", since: 2 },
+    { from: "collab", to: "coord", since: 1 }
+  ]}
+  flows={[
+    { id: "edit", label: "Ana types", steps: [
+      { from: "a", to: "router", packet: "op on rev 56", say: "Ana's screen already shows the letter. The operation goes up the socket." },
+      { from: "router", to: "collab", say: "Her document lives on this server." },
+      { from: "collab", to: "log", packet: "rev 58", say: "Ben's edit took 57, so hers is transformed and saved as 58." },
+      { from: "collab", to: "router", packet: "ack 58", say: "The edit is durable, so it can be confirmed." },
+      { from: "router", to: "a", packet: "ack 58", say: "Ana now knows it is safe." },
+      { from: "router", to: "b", packet: "insert", tone: "async", say: "Ben receives the adjusted operation over his open socket." }
+    ] },
+    { id: "open", label: "Ben opens the doc", steps: [
+      { from: "b", to: "router", packet: "open doc 9", say: "Ben connects after access is checked." },
+      { from: "router", to: "collab", say: "Routed to the owner." },
+      { from: "collab", to: "snap", packet: "latest", say: "If the text is not in memory, load the newest snapshot." },
+      { from: "collab", to: "log", packet: "ops after it", say: "Replay only what came later." },
+      { from: "collab", to: "router", packet: "text + rev", say: "The text and its revision number go back." },
+      { from: "router", to: "b", say: "Ben starts editing from that revision." }
+    ] },
+    { id: "crash", label: "The owner crashes", steps: [
+      { from: "a", to: "router", packet: "op 58?", say: "Ana sends an edit and hears nothing." },
+      { from: "router", to: "collab", packet: "timeout", tone: "fail", down: ["collab"], say: "The server is dead and its sockets drop." },
+      { from: "router", to: "coord", packet: "new owner", tone: "slow", say: "After the lease expires, another server takes the document." },
+      { from: "a", to: "router", packet: "resend, same op ID", say: "Ana reconnects and resends anything unconfirmed. The ID stops a double insert." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="around" title="Cursors, reconnects and size" eyebrow="04 · The rest">
+
+**Presence** (who is here, where their cursor is) changes constantly and matters for seconds. Keep it in the server's memory, send it a few times a second at most, and never log it. Adjust cursor positions with the same transforms as text.
+
+A dropped client catches up like this:
+
+<Steps
+  items={[
+    { title: "Reconnect with a delay", text: "Back off with random jitter, so a restarted server is not hit by everyone at once." },
+    { title: "Report the last revision", text: "The server sends only the operations after it, or a snapshot if that point is gone." },
+    { title: "Rebase and resend", text: "The client transforms its unconfirmed edits over what it missed, then sends them again with their original IDs." }
+  ]}
+/>
+
+<Estimator
+  title="Connections and log growth"
+  inputs={[
+    { id: "open", label: "Open connections", min: 100000, max: 100000000, value: 10000000, log: true },
+    { id: "per", label: "Connections per server", min: 10000, max: 500000, value: 100000, step: 10000 },
+    { id: "typing", label: "Share typing right now", min: 0.01, max: 0.5, value: 0.1, step: 0.01 },
+    { id: "rate", label: "Operations per typist per second", min: 0.5, max: 10, value: 2, step: 0.5 },
+    { id: "size", label: "Bytes per logged operation", min: 20, max: 500, value: 100, step: 10 }
+  ]}
+  outputs={[
+    { label: "Collaboration servers", formula: "ceil(open / per)" },
+    { id: "ops", label: "Operations per second", formula: "open * typing * rate", unit: "/s" },
+    { label: "Log growth per day at that rate", formula: "ops * size * 86400", unit: "bytes", note: "An upper bound if the rate holds all day." }
+  ]}
+/>
+
+That growth is why you **compact**: write a snapshot every few thousand operations, then drop or merge older ones, keeping what version history needs. Batching keystrokes for a short moment also cuts the operation count.
+
+</Section>
+
+<Section id="drill" title="Drill" eyebrow="05 · Rehearse">
+
+<FlipCards
+  cards={[
+    { front: "Why WebSockets and not polling?", back: "Both sides send often. A held-open connection avoids a new request per keystroke and lets the server push." },
+    { front: "When may the server confirm an edit?", back: "After it is durably in the log. Broadcasting first risks showing text that disappears on a crash." },
+    { front: "Two inserts at the same position?", back: "Use a fixed tie-break, such as the lower client ID goes first. Every copy must apply the same rule." },
+    { front: "100,000 people read one document.", back: "Cap editors at a modest number. Serve viewers from separate fan-out servers that subscribe to the owner, with slightly delayed updates." },
+    { front: "How do you deploy without chaos?", back: "Drain a server: hand its documents over, close sockets gradually, and let clients reconnect." },
+    { front: "Why keep the log and snapshots?", back: "The log is the truth and gives history. Snapshots only make loading fast and can be rebuilt." }
+  ]}
+/>
+
+</Section>
