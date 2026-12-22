@@ -1,0 +1,151 @@
+---
+id: "ml-system-design/core-concepts/generalization"
+subtitle: "Why a model that aced training disappoints in use, how to tell which failure you have, and what to do."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "fit"
+    title: "Too little or too much"
+    eyebrow: "01 · Fit"
+    checkpoint:
+      prompt: "Training error is 2%, validation error is 18%, and both come from the same week. What should you try first?"
+      options:
+        - "A bigger model"
+        - "More data, augmentation or stronger regularization"
+        - "A higher learning rate only"
+        - "Retraining monthly"
+      correctIndex: 1
+      explanation: "A large gap on data from the same period is overfitting. A bigger model would widen it."
+  - id: "restraint"
+    title: "Ways to hold a model back"
+    eyebrow: "02 · Regularization"
+  - id: "drift"
+    title: "The world moves"
+    eyebrow: "03 · Drift"
+    checkpoint:
+      prompt: "Fraudsters change tactics: the same transaction features now mean fraud when they used to mean safe. What is this?"
+      options:
+        - "Label shift"
+        - "Overfitting"
+        - "Concept drift"
+        - "Covariate shift"
+      correctIndex: 2
+      explanation: "The relationship between input and answer changed. You need fresh labels and retraining; watching inputs alone may show nothing."
+levelExpectations:
+  mid:
+    - "Reads train and validation curves and names a fix."
+    - "Knows what dropout, weight decay and early stopping do."
+  senior:
+    - "Uses transfer learning or self-supervision when labels are scarce."
+    - "Names the type of drift and how to detect it before labels arrive."
+  staff:
+    - "Designs retraining triggers, gates and rollback."
+    - "Separates a changed world from a broken pipeline."
+---
+
+<Section id="fit" title="Too little or too much" eyebrow="01 · Fit">
+
+**Underfitting:** the model misses the pattern, so training and validation error are both high. **Overfitting:** it memorises quirks, so training error keeps falling while validation error turns back up.
+
+<StepPlayer
+  title="Error by training stage"
+  frames={[
+    { title: "Epoch 1: underfit", note: "Both errors are high. It has not learned the pattern yet.", panels: [{ kind: "array", label: "training error %", as: "bars", values: [40], hideIndex: true }, { kind: "array", label: "validation error %", as: "bars", values: [42], hideIndex: true }] },
+    { title: "Epoch 5: good", note: "Both fell together and the gap is small.", panels: [{ kind: "array", label: "training error %", as: "bars", values: [40, 14], hideIndex: true }, { kind: "array", label: "validation error %", as: "bars", values: [42, 17], tones: { "1": "done" }, hideIndex: true }] },
+    { title: "Epoch 20: overfit", note: "Training looks superb. New data is worse than at epoch 5. Keep the epoch 5 weights.", panels: [{ kind: "array", label: "training error %", as: "bars", values: [40, 14, 2], hideIndex: true }, { kind: "array", label: "validation error %", as: "bars", values: [42, 17, 26], tones: { "2": "bad" }, hideIndex: true }] }
+  ]}
+/>
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "Is training error acceptable?", options: [{ label: "No", to: "under" }, { label: "Yes", to: "b" }] },
+    b: { ask: "Is validation error on the same period close to it?", options: [{ label: "No", to: "over" }, { label: "Yes", to: "c" }] },
+    c: { ask: "Is live performance close to validation?", options: [{ label: "No", to: "shift" }, { label: "Yes", to: "ok" }] },
+    under: { answer: "Underfitting", why: "Add capacity or better features, train longer, or reduce regularization. Check the labels too." },
+    over: { answer: "Overfitting", why: "More data, augmentation, a smaller model, regularization or early stopping." },
+    shift: { answer: "Skew or drift", why: "First compare training and serving features. Then look for a real change in the world." },
+    ok: { answer: "It generalizes", why: "Keep monitoring. This answer has an expiry date." }
+  }}
+/>
+
+A bigger model needs more examples. With few labels, borrow knowledge:
+
+<TradeoffTable
+  headers={["Technique", "Idea", "Care needed"]}
+  rows={[
+    ["Transfer learning", "Start from a pretrained model; freeze most layers when data is tiny", "The source domain should resemble yours"],
+    ["Augmentation", "Make label-preserving variants: crops, paraphrases", "A flipped arrow sign is a different label"],
+    ["Self-supervision", "Pretrain by predicting hidden parts of unlabelled data", "Compute heavy"],
+    ["Semi-supervision", "Train on confident predictions for unlabelled data", "Can amplify its own mistakes"]
+  ]}
+/>
+
+</Section>
+
+<Section id="restraint" title="Ways to hold a model back" eyebrow="02 · Regularization">
+
+<FlipCards
+  cards={[
+    { front: "L2 (ridge)", back: "Penalises squared weights, pushing all of them toward small values. Weight decay is the closely related form used with optimisers such as AdamW." },
+    { front: "L1 (lasso)", back: "Penalises absolute values. Drives some weights to exactly zero, so it also selects features." },
+    { front: "Dropout", back: "Randomly zeroes activations during training, so no unit can rely on one partner. Off at inference." },
+    { front: "Layer normalization", back: "Rescales activations within each example. Mainly stabilises training; any regularizing effect is small." },
+    { front: "Early stopping", back: "Stop when validation error stops improving and keep the best checkpoint. Cheap, and worth doing by default." }
+  ]}
+/>
+
+</Section>
+
+<Section id="drift" title="The world moves" eyebrow="03 · Drift">
+
+<TradeoffTable
+  headers={["Type", "What changes", "Example"]}
+  rows={[
+    ["Covariate shift", "The inputs", "A new market brings shorter messages"],
+    ["Label shift", "How common each answer is", "A spam wave triples the spam share"],
+    ["Concept drift", "What the inputs mean", "A harmless phrase becomes a scam script"]
+  ]}
+/>
+
+Labels often arrive weeks late, so watch what you can see now: feature distributions, the score distribution and missing values. A shift score such as PSI or a KS test flags movement; it does not say whether accuracy suffered.
+
+<ArchFlow
+  title="Retraining with a safety gate"
+  stages={["Manual", "Monitored"]}
+  nodes={[
+    { id: "model", kind: "model", label: "Live model", at: [0, 0.5] },
+    { id: "data", kind: "db", label: "Recent labels", at: [0, 2] },
+    { id: "train", kind: "worker", label: "Retrain", at: [1.6, 2] },
+    { id: "gate", kind: "service", label: "Evaluation gate", at: [3.2, 2], why: "Compares candidate and live model on the newest data and on fixed hard cases." },
+    { id: "mon", kind: "scheduler", label: "Drift monitor", at: [1.6, 0.5], since: 1, why: "Watches inputs and scores, and asks for a retrain." }
+  ]}
+  edges={[
+    { from: "data", to: "train" },
+    { from: "train", to: "gate" },
+    { from: "gate", to: "model" },
+    { from: "model", to: "mon", label: "scores", since: 1 },
+    { from: "mon", to: "train", label: "trigger", since: 1 }
+  ]}
+  flows={[
+    { id: "ok", label: "Drift, then recovery", steps: [
+      { from: "model", to: "mon", packet: "score shift", tone: "slow", say: "Far more posts than usual land near the threshold." },
+      { from: "mon", to: "train", packet: "retrain", say: "Do not wait for the calendar." },
+      { from: "data", to: "train", packet: "last 4 weeks", say: "Weight recent examples more." },
+      { from: "train", to: "gate", packet: "candidate", say: "Offline checks first." },
+      { from: "gate", to: "model", packet: "ramp 5%", say: "Release gradually, with the old version ready." }
+    ] },
+    { id: "bad", label: "Bad training data", steps: [
+      { from: "data", to: "train", packet: "broken labels", tone: "fail", say: "A logging bug marked everything as fine." },
+      { from: "train", to: "gate", packet: "candidate", say: "It scores terribly on the fixed hard cases." },
+      { from: "gate", to: "model", packet: "rejected", tone: "fail", say: "The live model stays. A person is paged." }
+    ] }
+  ]}
+/>
+
+</Section>

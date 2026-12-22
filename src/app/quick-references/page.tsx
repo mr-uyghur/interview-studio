@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { BookMarked, Pin, StickyNote, Trash2 } from 'lucide-react';
+import { Pin, StickyNote, Trash2 } from 'lucide-react';
 import { useStudyActions, useStudyData } from '@/components/AppProvider';
 import { getModuleById } from '@/content/curriculum';
 import { QUICK_REFERENCES } from '@/content/quick-references';
@@ -11,6 +11,7 @@ export default function QuickReferencesPage() {
   const { snapshot } = useStudyData();
   const { saveNote, deleteNote } = useStudyActions();
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [topic, setTopic] = useState('All');
 
   const pinnedCount = useMemo(
     () => snapshot.notes.filter((n) => n.pinnedToQuickRef).length,
@@ -34,21 +35,22 @@ export default function QuickReferencesPage() {
   return (
     <div className="mx-auto max-w-[1040px] px-4 py-10 sm:px-6 space-y-10">
       <header className="max-w-2xl border-b border-hairline pb-6">
-        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-accent">
-          <BookMarked className="h-3.5 w-3.5" aria-hidden />
-          <span>Reference Sheets &amp; Margin Notes</span>
-        </div>
         <h1 className="font-serif text-3xl font-medium tracking-tight text-ink">
-          Quick references &amp; pinned notes
+          Quick references
         </h1>
         <p className="mt-2 font-sans text-[1.03125rem] leading-[1.7] text-ink-secondary">
-          Latency envelopes, capacity formulas, delivery cadence, pattern triggers, and your persisted lesson notes.
+          Short tables for the last day before an interview. Rows link to the lesson behind them. Your own notes are at the bottom.
         </p>
       </header>
 
       {/* Reference Sheets */}
       <section aria-label="Reference sheets" className="space-y-8">
-        {QUICK_REFERENCES.map((card) => (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Topic">
+          {['All', ...new Set(QUICK_REFERENCES.map((c) => c.category))].map((c) => (
+            <button key={c} type="button" aria-pressed={topic === c} onClick={() => setTopic(c)} className={`rounded-lg px-3 py-1.5 font-sans text-sm font-medium ${topic === c ? 'bg-accent text-canvas' : 'bg-subtle text-ink-secondary hover:text-ink'}`}>{c}</button>
+          ))}
+        </div>
+        {QUICK_REFERENCES.filter((c) => topic === 'All' || c.category === topic).map((card) => (
           <article
             key={card.id}
             id={card.id}
@@ -68,27 +70,25 @@ export default function QuickReferencesPage() {
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-hairline text-xs font-semibold text-ink-muted">
-                    <th scope="col" className="py-2.5 pr-4">
-                      Item
-                    </th>
-                    <th scope="col" className="py-2.5 pr-4">
-                      Anchor / Formula
-                    </th>
-                    <th scope="col" className="py-2.5">
-                      Engineering Note
-                    </th>
+                    {card.columns.map((c) => (
+                      <th key={c} scope="col" className="py-2.5 pr-4">{c}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {card.rows.map((row) => (
                     <tr key={row.label} className="align-top">
-                      <td className="py-2.5 pr-4 font-medium text-ink whitespace-nowrap">
-                        {row.label}
+                      <td className="py-2.5 pr-4 font-medium text-ink">
+                        {row.moduleId ? (
+                          <Link href={`/learn/${row.moduleId}`} className="underline decoration-hairline underline-offset-4 hover:text-accent hover:decoration-accent">{row.label}</Link>
+                        ) : (
+                          row.label
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 font-mono text-xs text-accent whitespace-nowrap">
                         {row.value}
                       </td>
-                      <td className="py-2.5 text-xs leading-relaxed text-ink-secondary">
+                      <td className="min-w-52 py-2.5 text-sm leading-relaxed text-ink-secondary">
                         {row.detail}
                       </td>
                     </tr>
@@ -112,7 +112,7 @@ export default function QuickReferencesPage() {
           <div className="flex items-center gap-2">
             <StickyNote className="h-4 w-4 text-accent" aria-hidden />
             <h2 className="font-serif text-2xl font-medium text-ink">
-              Your margin notes ({snapshot.notes.length})
+              Your notes ({snapshot.notes.length})
             </h2>
           </div>
 

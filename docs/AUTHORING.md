@@ -166,7 +166,7 @@ values. Tell the reader what to try.
 | `FollowUps` | interviewer follow-ups | `items: {question, signal, redFlag?}` |
 | `ClassMap` | classes and their relationships | `classes: {id, name ≤28, kind?: class interface enum abstract, job ≤110, fields?[], methods?[]}`, `links: {from, to, kind: owns uses implements extends, note?}` |
 | `CodeTabs` | a short snippet in both languages | `python, typescript, title?` as template strings |
-| `Callout` | one warning or tip | `tone: note insight warn danger`, `title` |
+| `Callout` | one warning or tip | `tone: note insight warn danger interview`, `title` |
 | `StepPlayer` | a small hand-written animation | `title?, caption?, frames`: 2–30 of `{title, note, panels, vars?}`, same format as traces below |
 | `AlgoTrace` | another spec's animation | `spec: "code/…"`, `preset?`, `title?` |
 

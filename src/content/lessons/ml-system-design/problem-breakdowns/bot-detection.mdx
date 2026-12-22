@@ -1,0 +1,215 @@
+---
+id: "ml-system-design/problem-breakdowns/bot-detection"
+subtitle: "Find automated accounts on a social network when true labels are scarce and the opponent adapts."
+readingMinutes: 10
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic, label volumes and thresholds are our own assumptions for practice."
+sections:
+  - id: "frame"
+    title: "What counts as winning"
+    eyebrow: "01 · Framing"
+    checkpoint:
+      prompt: "Which goal is best for a bot team?"
+      options:
+        - "Ban as many accounts as possible"
+        - "Maximise model accuracy"
+        - "Cut how often real people see or receive bot activity, with few wrong bans"
+        - "Maximise the number of accounts sent to review"
+      correctIndex: 2
+      explanation: "It measures the harm and limits the cost of mistakes. A count of bans rewards banning dormant bots that hurt nobody, or real people."
+  - id: "labels"
+    title: "Labels you can lean on"
+    eyebrow: "02 · Data"
+    checkpoint:
+      prompt: "You train only on accounts that the current system banned. What is the danger?"
+      options:
+        - "The model learns to copy the old system and stays blind to what it misses"
+        - "There will be too many positive examples to store"
+        - "Banned accounts have no features"
+        - "Nothing, bans are ground truth"
+      correctIndex: 0
+      explanation: "The old system's blind spots become the new model's. Investigators need to label random and unflagged accounts too."
+  - id: "model"
+    title: "Signals and models"
+    eyebrow: "03 · Modelling"
+  - id: "system"
+    title: "Deciding in time"
+    eyebrow: "04 · Serving"
+  - id: "adapt"
+    title: "They change, you measure"
+    eyebrow: "05 · Evaluation"
+levelExpectations:
+  mid:
+    - "Frames a classifier with sensible features and several label sources."
+    - "Talks about precision, recall and the cost of banning a real person."
+  senior:
+    - "Separates trusted from noisy labels and uses graph and sequence signals."
+    - "Matches actions to confidence and places cheap checks before expensive ones."
+  staff:
+    - "Treats it as an adversarial system: probing, delayed enforcement, holdouts."
+    - "Measures bot prevalence independently of the model."
+---
+
+<Section id="frame" title="What counts as winning" eyebrow="01 · Framing">
+
+A bot here is an account run by software to spam, scam, fake engagement or spread junk. Declared, well-behaved automation is out of scope. Assume 200 million daily users doing about 20 actions each.
+
+The goal: **reduce bot activity that reaches real people, while rarely hurting real people by mistake.** The ML task: estimate, for an account at a moment in time, the probability that it is a bot.
+
+<Estimator
+  title="How much scoring is that?"
+  inputs={[
+    { id: "users", label: "Daily active accounts", min: 1000000, max: 1000000000, value: 200000000, log: true },
+    { id: "actions", label: "Actions per account per day", min: 1, max: 100, value: 20, step: 1 },
+    { id: "deep", label: "Actions needing the deep model", min: 0.01, max: 20, value: 1, unit: "%", log: true }
+  ]}
+  outputs={[
+    { id: "qps", label: "Actions per second, average", formula: "users * actions / 86400", unit: "/s", note: "Peaks run higher." },
+    { label: "Deep-model calls per second", formula: "qps * deep / 100", unit: "/s", note: "Triggering keeps this affordable." }
+  ]}
+/>
+
+</Section>
+
+<Section id="labels" title="Labels you can lean on" eyebrow="02 · Data">
+
+Investigators can confirm a few hundred accounts a week. Everything else is a weaker hint.
+
+<TradeoffTable
+  headers={["Source", "Volume", "Trust", "Use"]}
+  rows={[
+    ["Investigator verdicts", "Small", "High", "Final fine-tuning, calibration, test set"],
+    ["Successful appeals", "Small", "High for \"real\"", "Hard negatives"],
+    ["User reports, blocks", "Huge", "Noisy, can be weaponised", "Weighted weak labels"],
+    ["Old rules and models", "Huge", "Biased", "Pretraining hints, never the test set"],
+    ["Accounts you generate with scripts", "Any", "Only covers what you imagined", "Rare attack patterns"]
+  ]}
+/>
+
+Bots act in groups, so labels can spread through shared devices and addresses. Step through it.
+
+<StepPlayer
+  title="Spreading suspicion carefully"
+  frames={[
+    { title: "One confirmed bot", note: "An investigator confirmed account A. B, C and D are unlabelled.", panels: [{ kind: "graph", nodes: [{ id: "a", label: "A", x: 0.1, y: 0.5, tone: "bad", badge: "1.0" }, { id: "b", label: "B", x: 0.4, y: 0.2 }, { id: "c", label: "C", x: 0.4, y: 0.8 }, { id: "d", label: "D", x: 0.85, y: 0.8 }], edges: [{ from: "a", to: "b", label: "same device" }, { from: "a", to: "c", label: "same IP" }, { from: "c", to: "d", label: "same IP" }] }] },
+    { title: "A shared device is strong evidence", note: "B gets a high weak label.", panels: [{ kind: "graph", nodes: [{ id: "a", label: "A", x: 0.1, y: 0.5, tone: "bad", badge: "1.0" }, { id: "b", label: "B", x: 0.4, y: 0.2, tone: "bad", badge: "0.8" }, { id: "c", label: "C", x: 0.4, y: 0.8 }, { id: "d", label: "D", x: 0.85, y: 0.8 }], edges: [{ from: "a", to: "b", label: "same device", tone: "active" }, { from: "a", to: "c", label: "same IP" }, { from: "c", to: "d", label: "same IP" }] }] },
+    { title: "A shared IP is weak evidence", note: "Offices, schools and mobile carriers put many strangers behind one address.", panels: [{ kind: "graph", nodes: [{ id: "a", label: "A", x: 0.1, y: 0.5, tone: "bad", badge: "1.0" }, { id: "b", label: "B", x: 0.4, y: 0.2, tone: "bad", badge: "0.8" }, { id: "c", label: "C", x: 0.4, y: 0.8, tone: "compare", badge: "0.3" }, { id: "d", label: "D", x: 0.85, y: 0.8 }], edges: [{ from: "a", to: "b", label: "same device" }, { from: "a", to: "c", label: "same IP", tone: "compare" }, { from: "c", to: "d", label: "same IP" }] }] },
+    { title: "Stop before it floods", note: "Do not pass weak labels on. D stays unlabelled, or one cafe turns into a thousand bots.", panels: [{ kind: "graph", nodes: [{ id: "a", label: "A", x: 0.1, y: 0.5, tone: "bad", badge: "1.0" }, { id: "b", label: "B", x: 0.4, y: 0.2, tone: "bad", badge: "0.8" }, { id: "c", label: "C", x: 0.4, y: 0.8, tone: "compare", badge: "0.3" }, { id: "d", label: "D", x: 0.85, y: 0.8, tone: "mute", badge: "?" }], edges: [{ from: "a", to: "b", label: "same device" }, { from: "a", to: "c", label: "same IP" }, { from: "c", to: "d", label: "same IP", tone: "mute" }] }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="model" title="Signals and models" eyebrow="03 · Modelling">
+
+<TradeoffTable
+  headers={["Signal family", "Examples", "Cost to fake"]}
+  rows={[
+    ["Activity rhythm", "Gaps between actions, no night rest, bursts", "Medium"],
+    ["Content", "Near-duplicate messages, the same link from many accounts", "Low"],
+    ["Network", "Many requests sent, few accepted; dense new clusters", "High"],
+    ["Account", "Age, signup path, completeness", "Low to medium"],
+    ["Live session", "Impossible typing speed, scripted click paths", "Medium"]
+  ]}
+/>
+
+<Approaches
+  title="From rules to a fused model"
+  items={[
+    { name: "Rules and blocklists", verdict: "works", how: "Rate limits, known bad links and hashes of known spam.", good: ["Instant, explainable", "Catches the lazy bulk"], bad: ["Bots learn the limits"] },
+    { name: "Boosted trees on aggregates", verdict: "works", how: "Counts and ratios over time windows, plus account fields.", good: ["Cheap, strong with few labels"], bad: ["Misses order of actions and group behaviour"], pick: "The baseline, and the cheap first stage forever." },
+    { name: "Sequence + graph model", verdict: "scales", how: "One branch reads the action sequence. Another runs an inductive graph network over the nearby neighbourhood, so brand-new accounts work. A small head combines them.", good: ["Sees coordination and timing"], bad: ["Expensive", "Needs pretraining"], pick: "The second stage, on suspicious traffic." }
+  ]}
+/>
+
+With millions of accounts but few labels, pretrain first: predict hidden actions in sequences and hidden links in the graph. Then fine-tune on trusted labels with weighted cross-entropy, giving more weight to accounts that reach more people (with a cap).
+
+</Section>
+
+<Section id="system" title="Deciding in time" eyebrow="04 · Serving">
+
+Score the risky moments: signup, first messages, bursts, new reports. Match the response to confidence, and keep bans for near certainty.
+
+<ArchFlow
+  title="Bot detection"
+  stages={["Rules only", "Two models", "Learning loop"]}
+  nodes={[
+    { id: "acct", kind: "client", label: "Account", at: [0, 1] },
+    { id: "api", kind: "gateway", label: "Action API", at: [1.3, 1] },
+    { id: "rules", kind: "service", label: "Rules + rate limits", at: [2.6, 1], why: "Runs inline in milliseconds." },
+    { id: "bus", kind: "stream", label: "Action events", at: [2.6, 2.3], since: 1 },
+    { id: "light", kind: "model", label: "Light scorer", at: [3.9, 2.3], since: 1, why: "Trees on live counters. Sees every trigger." },
+    { id: "deep", kind: "model", label: "Deep scorer", at: [5.2, 2.3], since: 1, why: "Only the uncertain or high-reach cases." },
+    { id: "act", kind: "service", label: "Enforcement", at: [5.2, 1], since: 1, why: "Allow, challenge, limit reach, or suspend." },
+    { id: "review", kind: "external", label: "Investigators", at: [5.2, 0], since: 2, why: "Judge a sample of cases and appeals. Their verdicts are the best labels." },
+    { id: "train", kind: "worker", label: "Retraining", at: [3.9, 0], since: 2 }
+  ]}
+  edges={[
+    { from: "acct", to: "api" },
+    { from: "api", to: "rules" },
+    { from: "rules", to: "bus", since: 1 },
+    { from: "bus", to: "light", since: 1 },
+    { from: "light", to: "deep", since: 1 },
+    { from: "deep", to: "act", since: 1 },
+    { from: "light", to: "act", since: 1 },
+    { from: "act", to: "review", since: 2 },
+    { from: "review", to: "train", since: 2 },
+    { from: "train", to: "light", since: 2 }
+  ]}
+  flows={[
+    { id: "spam", label: "A spam burst", steps: [
+      { from: "acct", to: "api", packet: "40th message", say: "A new account messages strangers quickly." },
+      { from: "api", to: "rules", say: "Under the hard limit, so rules let it pass." },
+      { from: "rules", to: "bus", packet: "event", tone: "async", say: "The action is logged and scored off the request path." },
+      { from: "bus", to: "light", packet: "trigger", say: "The burst triggers a score." },
+      { from: "light", to: "deep", packet: "0.7", say: "Uncertain: look at sequence and graph." },
+      { from: "deep", to: "act", packet: "0.95", say: "Shared device with a confirmed ring." },
+      { from: "act", to: "review", packet: "sample", tone: "async", say: "Some decisions are checked by a person." }
+    ] },
+    { id: "down", label: "Deep scorer down", steps: [
+      { from: "bus", to: "light", packet: "trigger", say: "Scoring continues." },
+      { from: "light", to: "deep", packet: "0.7", tone: "fail", down: ["deep"], say: "The second stage is unavailable." },
+      { from: "light", to: "act", packet: "challenge", tone: "slow", say: "Use a reversible step such as a captcha, not a ban." }
+    ] }
+  ]}
+/>
+
+<BarCompare
+  title="Example action thresholds (score needed)"
+  items={[
+    { label: "Challenge", value: 0.6 },
+    { label: "Limit reach", value: 0.8, tone: "compare" },
+    { label: "Suspend", value: 0.98, tone: "bad" }
+  ]}
+/>
+
+Thresholds like these only mean something if scores are **calibrated**: of accounts scored 0.8, about 80% are bots. Fit the calibration on a random sample of investigator labels, because training on reweighted data distorts probabilities.
+
+</Section>
+
+<Section id="adapt" title="They change, you measure" eyebrow="05 · Evaluation">
+
+Offline, report precision at the enforcement thresholds and recall on later weeks. Online, compare bot impressions per thousand views, appeal success and report rates. A/B tests are awkward, since each model flags different accounts, so label samples from both arms. Bots also move between arms.
+
+<SequencePlayer
+  title="Why instant feedback helps the attacker"
+  actors={[
+    { id: "bot", label: "Bot operator" },
+    { id: "sys", label: "Detector" },
+    { id: "team", label: "Investigators" }
+  ]}
+  steps={[
+    { from: "bot", to: "sys", text: "200 messages an hour", note: "Banned within a minute." },
+    { from: "sys", to: "bot", text: "instant ban", tone: "bad", note: "The operator learns exactly which behaviour was caught." },
+    { from: "bot", to: "sys", text: "tries 90, then 40", note: "A few throwaway accounts find the limit." },
+    { from: "sys", to: "bot", text: "quietly limit reach", tone: "compare", note: "Delayed or silent action makes the boundary hard to probe. Keep real users' appeal route open." },
+    { from: "team", to: "sys", text: "review odd clusters", tone: "done", note: "Anomaly detection surfaces new patterns that no label describes yet." }
+  ]}
+/>
+
+</Section>

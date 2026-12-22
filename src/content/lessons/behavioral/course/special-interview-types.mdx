@@ -1,0 +1,107 @@
+---
+id: "behavioral/course/special-interview-types"
+subtitle: "Recruiter screens, leadership rounds and project deep dives want different things from the same experience."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; round formats vary by company, so confirm yours with the recruiter."
+sections:
+  - id: "which"
+    title: "Know which room you are in"
+    eyebrow: "01 · Formats"
+  - id: "recruiter"
+    title: "The first call"
+    eyebrow: "02 · Screens"
+    checkpoint:
+      prompt: "Early in a recruiter call you are asked for your expected salary. What is a reasonable reply?"
+      options:
+        - "Name a low figure to stay in the process"
+        - "Say you would like to learn the level and range first, and ask what they are"
+        - "Refuse to discuss money at any stage"
+        - "Invent a competing offer"
+      correctIndex: 1
+      explanation: "It keeps you open without stalling, and never requires saying anything untrue."
+  - id: "deep"
+    title: "Leadership rounds and deep dives"
+    eyebrow: "03 · Long rounds"
+    checkpoint:
+      prompt: "In a leadership round the interviewer keeps cutting in with new questions. What should you do?"
+      options:
+        - "Ask to finish your prepared story first"
+        - "Speed up so you can fit everything in"
+        - "Take it as a sign of failure and wind down"
+        - "Answer the new question directly, then offer to return to the thread"
+      correctIndex: 3
+      explanation: "Interruptions usually mean they are steering toward what they need to score."
+levelExpectations:
+  mid:
+    - "Handles a screen and a standard behavioral round with prepared stories"
+  senior:
+    - "Can run a 45-minute project walk-through with a diagram and trade-offs"
+  staff:
+    - "Discusses philosophy, strategy and their own mistakes with a senior leader"
+---
+
+<Section id="which" title="Know which room you are in" eyebrow="01 · Formats">
+
+Ask the recruiter who you will meet, how long it lasts and what it assesses.
+
+<DecisionPath
+  title="What should I prepare?"
+  start="who"
+  nodes={{
+    who: { ask: "Who is the conversation with?", options: [{ label: "A recruiter", to: "rec" }, { label: "A senior leader", to: "lead" }, { label: "An engineer, about one project", to: "deep" }, { label: "Product, design or another function", to: "cross" }] },
+    rec: { answer: "Your introduction and your questions", why: "They check fit for the opening and logistics. Keep it clear and free of jargon." },
+    lead: { answer: "Big stories and your opinions", why: "Expect questions on direction, people and priorities, with less patience for implementation detail." },
+    deep: { answer: "A project you know to the bottom", why: "Be ready for architecture, numbers, alternatives, incidents and what you would redo." },
+    cross: { answer: "Collaboration in plain words", why: "They ask what it is like to build things with you: trade-offs explained, dates negotiated, disagreement handled." }
+  }}
+/>
+
+</Section>
+
+<Section id="recruiter" title="The first call" eyebrow="02 · Screens">
+
+A screen also lets you gather information. Hiring manager chats and team matching work the same way in reverse: you are choosing too.
+
+<SequencePlayer
+  actors={[{ id: "r", label: "Recruiter" }, { id: "c", label: "Ari (candidate)" }]}
+  steps={[
+    { from: "r", to: "c", text: "Tell me about your background", note: "Ari gives the one-minute version, matched to the job posting." },
+    { from: "r", to: "c", text: "Worked with queues?", note: "A quick subject check. Say yes, partly or no, with one example." },
+    { from: "c", to: "r", text: "Yes, for order processing" },
+    { from: "r", to: "c", text: "What pay are you looking for?", note: "An early number can cap you later.", tone: "compare" },
+    { from: "c", to: "r", text: "What level and range is this?", note: "\"I'd like to understand the role first. What range has been set for it?\"" },
+    { from: "c", to: "r", text: "What will the rounds assess?", note: "Ari ends the call knowing what to prepare.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="deep" title="Leadership rounds and deep dives" eyebrow="03 · Long rounds">
+
+For a deep dive you usually lead. Agree a route early so the time is not spent on background. Later follow-up rounds are often there to fill a gap, so ask what they want to revisit.
+
+<Steps items={[
+  { title: "Headline and agenda", text: "What it was, why it mattered, your role, and the two or three parts worth opening.", time: "3 min" },
+  { title: "Draw the system", text: "A few boxes and the main flow. Mark what you designed.", time: "7 min" },
+  { title: "Hard decisions", text: "Options, choice, cost. Include one that turned out wrong.", time: "20 min" },
+  { title: "Outcome and hindsight", text: "Numbers or visible changes, what you would redo, then their questions.", time: "10 min" }
+]} />
+
+<FlipCards cards={[
+  { front: "\"How do you run a team that disagrees?\"", back: "Give a principle, then a time you applied it, then where it does not work." },
+  { front: "\"Why did that project take so long?\"", back: "Name your share of the cause and what you changed. Do not only list outside blockers." }
+]} />
+
+<Callout tone="warn" title="Think how a line can be misheard">
+
+"I skipped the review to make the date" may be a small, sensible call. Said bare, it sounds like a habit. Add the reason and the safeguard.
+
+</Callout>
+
+</Section>

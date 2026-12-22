@@ -1,0 +1,142 @@
+---
+id: "low-level-design/concurrency/intro"
+subtitle: "Why two correct threads can produce a wrong answer, the five tools that stop it, and the three kinds of problem."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "race"
+    title: "Watch it break"
+    eyebrow: "01 · The problem"
+    checkpoint:
+      prompt: "Two threads each run `hits += 1` once, starting from 0, with no lock. Which final values are possible?"
+      options:
+        - "Only 2"
+        - "1 or 2"
+        - "0, 1 or 2"
+        - "Only 1"
+      correctIndex: 1
+      explanation: "Each thread reads, adds, writes. If both read 0, both write 1. If one finishes first, the result is 2."
+  - id: "tools"
+    title: "Five tools"
+    eyebrow: "02 · Toolbox"
+    checkpoint:
+      prompt: "At most 3 uploads may run at once. Which tool says that most directly?"
+      options:
+        - "A mutex"
+        - "An atomic counter alone"
+        - "A semaphore with 3 permits"
+        - "A condition variable per upload"
+      correctIndex: 2
+      explanation: "A semaphore hands out a fixed number of permits and makes the fourth caller wait."
+  - id: "families"
+    title: "Three families"
+    eyebrow: "03 · Recognise it"
+  - id: "js"
+    title: "What about TypeScript?"
+    eyebrow: "04 · One thread"
+levelExpectations:
+  mid:
+    - "Spots shared state that two requests can change at once."
+    - "Protects it with a lock and releases it reliably."
+  senior:
+    - "Picks the tool by problem family and keeps the locked region small."
+    - "Explains deadlock and how to avoid it."
+  staff:
+    - "Questions whether sharing is needed at all, and weighs confinement or message passing."
+---
+
+<Section id="race" title="Watch it break" eyebrow="01 · The problem">
+
+Threads in one process share memory. The scheduler may pause any of them between any two steps. `hits += 1` looks like one step, but it is read, add, write. This is a **race condition**: the result depends on timing.
+
+<SequencePlayer
+  title="Broken: one hit disappears"
+  actors={[{ id: "a", label: "Thread A" }, { id: "m", label: "hits" }, { id: "b", label: "Thread B" }]}
+  steps={[
+    { from: "a", to: "m", text: "read → 0", state: { hits: 0, A_saw: 0, B_saw: "-" } },
+    { from: "b", to: "m", text: "read → 0", note: "B reads before A has written.", tone: "compare", state: { hits: 0, A_saw: 0, B_saw: 0 } },
+    { from: "a", to: "m", text: "write 0 + 1", state: { hits: 1, A_saw: 0, B_saw: 0 } },
+    { from: "b", to: "m", text: "write 0 + 1", tone: "bad", note: "B overwrites A's work. Two hits happened, the counter says one.", state: { hits: 1, A_saw: 0, B_saw: 0 } }
+  ]}
+/>
+
+The fix is a **lock**: only the holder may enter the region, so the three steps cannot be split.
+
+<SequencePlayer
+  title="Fixed: read and write under one lock"
+  actors={[{ id: "a", label: "Thread A" }, { id: "m", label: "hits" }, { id: "b", label: "Thread B" }]}
+  steps={[
+    { from: "a", to: "a", text: "lock", state: { hits: 0, holder: "A" } },
+    { from: "a", to: "m", text: "read → 0", state: { hits: 0, holder: "A" } },
+    { from: "b", to: "b", text: "lock: waits", tone: "compare", note: "B cannot enter while A holds it.", state: { hits: 0, holder: "A" } },
+    { from: "a", to: "m", text: "write 1", state: { hits: 1, holder: "A" } },
+    { from: "a", to: "a", text: "unlock", state: { hits: 1, holder: "none" } },
+    { from: "b", to: "m", text: "read → 1", tone: "done", state: { hits: 1, holder: "B" } },
+    { from: "b", to: "m", text: "write 2, unlock", tone: "done", state: { hits: 2, holder: "none" } }
+  ]}
+/>
+
+<Callout tone="warn" title="Python's global lock does not save you">
+The GIL lets one thread run Python bytecode at a time, but it can switch between your read and your write. Lock shared state anyway. Some newer Python builds remove the GIL altogether.
+</Callout>
+
+</Section>
+
+<Section id="tools" title="Five tools" eyebrow="02 · Toolbox">
+
+<TradeoffTable
+  headers={["Tool", "What it does", "Reach for it when", "Python"]}
+  rows={[
+    ["Atomic", "One indivisible update of one value", "A counter or flag", "No general atomic; use a lock"],
+    ["Lock (mutex)", "One holder at a time", "Several steps or fields must change together", "threading.Lock"],
+    ["Semaphore", "N permits", "Cap how many run at once", "threading.Semaphore"],
+    ["Condition variable", "Sleep until something changes", "Waiting on your own rule", "threading.Condition"],
+    ["Blocking queue", "Put waits when full, get waits when empty", "Handing work between threads", "queue.Queue"]
+  ]}
+/>
+
+<CodeTabs
+  title="Protecting one counter"
+  python={`with self.lock:            # released on return or exception
+    self.hits += 1`}
+  typescript={`// Shared memory between workers: one atomic add
+const hits = new Int32Array(new SharedArrayBuffer(4));
+Atomics.add(hits, 0, 1);`}
+/>
+
+</Section>
+
+<Section id="families" title="Three families" eyebrow="03 · Recognise it">
+
+<DecisionPath
+  title="Which problem is this?"
+  start="q"
+  nodes={{
+    q: { ask: "What can go wrong?", options: [{ label: "Shared data ends up wrong", to: "c" }, { label: "Threads must hand work over", to: "co" }, { label: "Too few of something", to: "s" }] },
+    c: { answer: "Correctness", why: "Double bookings and lost updates. Locks, atomics, or giving each piece of data a single owner." },
+    co: { answer: "Coordination", why: "Producers and consumers, background jobs. Blocking queues and condition variables." },
+    s: { answer: "Scarcity", why: "Five connections, a hundred callers. Semaphores and pools, with timeouts." }
+  }}
+/>
+
+</Section>
+
+<Section id="js" title="What about TypeScript?" eyebrow="04 · One thread">
+
+JavaScript runs your code on one thread. Synchronous code is never interrupted, so `hits += 1` is safe there. Concurrency comes from **interleaving at `await`**: while one request waits for I/O, another runs. Read, `await`, write is the same race as above.
+
+True parallelism needs workers. They exchange messages, or share a `SharedArrayBuffer` and use `Atomics`. There is no built-in lock class.
+
+<FlipCards
+  cards={[
+    { front: "Can this break in Node? `count++` in a request handler", back: "No. No `await` splits it, and there is one thread." },
+    { front: "And this? `const n = await db.get(); await db.set(n + 1)`", back: "Yes. Another request can read the same `n` during the first `await`." }
+  ]}
+/>
+
+</Section>

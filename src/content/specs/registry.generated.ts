@@ -2,6 +2,19 @@
 import type { CodingSpec } from './types';
 
 export const CODING_SPEC_LOADERS: Record<string, () => Promise<{ default: CodingSpec }>> = {
+  'ai-coding/problem-breakdowns/battleship': () => import('./ai-coding/problem-breakdowns/battleship'),
+  'ai-coding/problem-breakdowns/card-game': () => import('./ai-coding/problem-breakdowns/card-game'),
+  'ai-coding/problem-breakdowns/connect-four': () => import('./ai-coding/problem-breakdowns/connect-four'),
+  'ai-coding/problem-breakdowns/friend-recommender': () => import('./ai-coding/problem-breakdowns/friend-recommender'),
+  'ai-coding/problem-breakdowns/inventory-packer': () => import('./ai-coding/problem-breakdowns/inventory-packer'),
+  'ai-coding/problem-breakdowns/kitchen-orders': () => import('./ai-coding/problem-breakdowns/kitchen-orders'),
+  'ai-coding/problem-breakdowns/maximize-unique-chars': () => import('./ai-coding/problem-breakdowns/maximize-unique-chars'),
+  'ai-coding/problem-breakdowns/maze-solver': () => import('./ai-coding/problem-breakdowns/maze-solver'),
+  'ai-coding/problem-breakdowns/nonogram-solver': () => import('./ai-coding/problem-breakdowns/nonogram-solver'),
+  'ai-coding/problem-breakdowns/route-planner': () => import('./ai-coding/problem-breakdowns/route-planner'),
+  'ai-coding/problem-breakdowns/spell-checker': () => import('./ai-coding/problem-breakdowns/spell-checker'),
+  'ai-coding/problem-breakdowns/task-scheduler': () => import('./ai-coding/problem-breakdowns/task-scheduler'),
+  'ai-coding/problem-breakdowns/word-container': () => import('./ai-coding/problem-breakdowns/word-container'),
   'code/backtracking/combination-sum': () => import('./code/backtracking/combination-sum'),
   'code/backtracking/generate-parentheses': () => import('./code/backtracking/generate-parentheses'),
   'code/backtracking/n-queens': () => import('./code/backtracking/n-queens'),
@@ -116,4 +129,13 @@ export const CODING_SPEC_LOADERS: Record<string, () => Promise<{ default: Coding
   'code/two-pointers/trapping-rain-water': () => import('./code/two-pointers/trapping-rain-water'),
   'code/two-pointers/two-sum': () => import('./code/two-pointers/two-sum'),
   'code/two-pointers/valid-triangle-number': () => import('./code/two-pointers/valid-triangle-number'),
+  'low-level-design/problem-breakdowns/amazon-locker': () => import('./low-level-design/problem-breakdowns/amazon-locker'),
+  'low-level-design/problem-breakdowns/bookmyshow': () => import('./low-level-design/problem-breakdowns/bookmyshow'),
+  'low-level-design/problem-breakdowns/connect-four': () => import('./low-level-design/problem-breakdowns/connect-four'),
+  'low-level-design/problem-breakdowns/elevator': () => import('./low-level-design/problem-breakdowns/elevator'),
+  'low-level-design/problem-breakdowns/file-system': () => import('./low-level-design/problem-breakdowns/file-system'),
+  'low-level-design/problem-breakdowns/inventory-management': () => import('./low-level-design/problem-breakdowns/inventory-management'),
+  'low-level-design/problem-breakdowns/logging-service': () => import('./low-level-design/problem-breakdowns/logging-service'),
+  'low-level-design/problem-breakdowns/parking-lot': () => import('./low-level-design/problem-breakdowns/parking-lot'),
+  'low-level-design/problem-breakdowns/rate-limiter': () => import('./low-level-design/problem-breakdowns/rate-limiter'),
 };

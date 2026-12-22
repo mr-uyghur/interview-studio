@@ -1,0 +1,106 @@
+---
+id: "behavioral/course/deliver-telling-a-good-story"
+subtitle: "Set the scene briefly, spend most time on what you did, then give the result and what changed."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; the timings and examples here are our own."
+sections:
+  - id: "shape"
+    title: "Where the minutes go"
+    eyebrow: "01 · Shape"
+    checkpoint:
+      prompt: "Two minutes into your answer you are still explaining the company's architecture. What went wrong?"
+      options:
+        - "Nothing, detail shows expertise"
+        - "Context has eaten the time meant for your actions"
+        - "You should have started with the lesson"
+        - "The story was too recent"
+      correctIndex: 1
+      explanation: "Context only needs to make your choices understandable. The scoring happens in the actions."
+  - id: "story"
+    title: "One story, told well"
+    eyebrow: "02 · Example"
+  - id: "after"
+    title: "Then comes the digging"
+    eyebrow: "03 · Follow-ups"
+    checkpoint:
+      prompt: "You have no metric for the result. What is the best move?"
+      options:
+        - "Make up a plausible percentage"
+        - "Leave the result out"
+        - "Say the project was a big success"
+        - "Describe what changed that someone could observe"
+      correctIndex: 3
+      explanation: "A visible change, such as a task no longer needed or a team adopting your tool, is honest evidence."
+levelExpectations:
+  mid:
+    - "Says \"I\" for their own actions and gives a clear outcome"
+  senior:
+    - "Explains why each major choice was made and what was rejected"
+  staff:
+    - "Summarises a long effort in a headline, then lets the interviewer choose where to go deep"
+---
+
+<Section id="shape" title="Where the minutes go" eyebrow="01 · Shape">
+
+<KeyIdeas items={[
+  { icon: "branch", title: "Choices, not chores", text: "Keep actions where you could have done something else. Skip routine steps." },
+  { icon: "chat", title: "Stop and listen", text: "A shorter answer with room for questions beats a complete monologue." }
+]} />
+
+The pattern is called CARL: context, actions, result, learning. Aim for two or three minutes before you pause. These shares are a guide.
+
+<BarCompare
+  title="Share of a three-minute answer"
+  unit="seconds"
+  items={[
+    { label: "Context", value: 25, note: "stakes and your role", tone: "alt" },
+    { label: "Actions", value: 110, note: "choices, reasons, obstacles", tone: "active" },
+    { label: "Result", value: 25, note: "what changed", tone: "done" },
+    { label: "Learning", value: 20, note: "what you do differently", tone: "compare" }
+  ]}
+/>
+
+For a long story, start with a one-line headline: "I led our move off a failing job system, in three parts." It gives the listener a map.
+
+</Section>
+
+<Section id="story" title="One story, told well" eyebrow="02 · Example">
+
+The question: "Tell me about something you improved without being asked." Devi is invented.
+
+<Approaches
+  items={[
+    { name: "Thin", verdict: "breaks", how: "\"Our deploys were flaky, so we fixed the pipeline. It was much better after and everyone was happy.\"", bad: ["Who did what?", "No reason, no size, no lesson"] },
+    { name: "Detailed but shapeless", verdict: "works", how: "\"So we had this pipeline, it was set up years ago with a tool that, well, first some history...\" and much later: \"anyway I added retries.\"", good: ["Real detail"], bad: ["The action arrives after the listener has tired"] },
+    { name: "CARL", verdict: "scales", how: "\"Context: a third of our deploys failed and people reran them by hand. I was a mid-level dev on the team. Actions: I logged two weeks of failures and found most came from one test setup, so I isolated its database and asked its owner to review. Result: failures became rare, and reruns stopped being a daily chat topic. Learning: I now count the failures before guessing at a fix.\"", good: ["Each sentence does one job", "Invites questions about the logging and the review"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="after" title="Then comes the digging" eyebrow="03 · Follow-ups">
+
+A good answer is the start of a conversation. Follow-ups test whether the story is yours.
+
+<FollowUps items={[
+  { question: "What other options did you consider?", signal: "Names a real alternative and why it lost.", redFlag: "\"That was the only way.\"" },
+  { question: "What did your teammates do?", signal: "Credits others precisely while keeping their own part clear.", redFlag: "Cannot separate their work from the team's." },
+  { question: "What would you change now?", signal: "A specific decision, with the information that was missing then.", redFlag: "Nothing at all." }
+]} />
+
+<FlipCards
+  title="Bend one story to the listener"
+  cards={[
+    { front: "Asked about conflict instead of initiative", back: "Same project. Open with the disagreement over test isolation and spend the actions there." },
+    { front: "Listener is not an engineer", back: "Swap tool names for effects: \"releases failed often and cost people their mornings.\"" },
+    { front: "Listener is a senior engineer", back: "Keep context short and be ready for the technical why behind each choice." }
+  ]}
+/>
+
+</Section>

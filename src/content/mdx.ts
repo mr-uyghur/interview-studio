@@ -99,6 +99,14 @@ export function hasMdxLesson(moduleId: string, options: LoadMdxLessonOptions = {
 }
 
 /**
+ * MDX drops two columns of indentation from every continuation line of a JSX attribute, which
+ * breaks code passed as a template literal. Adding them first keeps the code as written.
+ */
+function keepCodeIndent(source: string): string {
+  return source.replace(/=\{`(?:\\[\s\S]|[^`\\])*`\}/g, (literal) => literal.replace(/\n(?=[^\n])/g, '\n  '));
+}
+
+/**
  * Loads, validates and evaluates `src/content/lessons/<moduleId>.mdx`.
  * Returns `null` when the module has no authored lesson file; throws
  * LessonFormatError when frontmatter/MDX is invalid.
@@ -139,7 +147,7 @@ export async function loadMdxLesson(
 
   let MDXContent: Awaited<ReturnType<typeof evaluate>>['default'];
   try {
-    const mod = await evaluate(parsed.content, {
+    const mod = await evaluate(keepCodeIndent(parsed.content), {
       ...(runtime as unknown as Record<string, unknown>),
       remarkPlugins: [remarkGfm],
     } as Parameters<typeof evaluate>[1]);

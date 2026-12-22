@@ -1,0 +1,104 @@
+---
+id: "ai-coding/overview/introduction"
+subtitle: "You get an AI assistant and a real task, and the interviewer watches who is making the decisions."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "shift"
+    title: "What changes with an assistant"
+    eyebrow: "01 · The format"
+    checkpoint:
+      prompt: "The assistant writes 150 lines that pass the visible test. You cannot explain one of the functions. What now?"
+      options:
+        - "Move on, because a passing test is proof enough"
+        - "Read it, question it or cut it before building anything on top"
+        - "Ask the assistant to add more comments and keep going"
+        - "Delete everything and write the whole task by hand"
+      correctIndex: 1
+      explanation: "Code you cannot explain is not yours yet. Every later step depends on it, so the cost of not understanding it only grows."
+  - id: "graded"
+    title: "What is being judged"
+    eyebrow: "02 · Signals"
+    checkpoint:
+      prompt: "Which moment shows the interviewer the most control?"
+      options:
+        - "A very long first prompt that covers every requirement at once"
+        - "Accepting each suggestion quickly to save time"
+        - "Turning down a suggested rewrite and saying why it does not help here"
+      correctIndex: 2
+      explanation: "Rejecting something for a stated reason proves you have your own model of the problem."
+  - id: "route"
+    title: "Where to go next"
+    eyebrow: "03 · Study plan"
+levelExpectations:
+  mid:
+    - "Gets a working result and can explain each part of it."
+    - "Runs the code after each generated change."
+  senior:
+    - "Sets the design before prompting and rejects output that drifts from it."
+    - "Finds at least one mistake the given tests miss."
+  staff:
+    - "Names the risky part first and keeps the hard reasoning for themselves."
+    - "Says what they would not ship yet, and why."
+---
+
+<Section id="shift" title="What changes with an assistant" eyebrow="01 · The format">
+
+In this round you work in an editor with an AI assistant. The task is usually bigger than a single function: several files, a bug or a feature, sometimes a size limit that arrives late. Typing stops being the slow part. **Understanding and checking** become the slow parts.
+
+<SequencePlayer
+  title="One healthy cycle"
+  actors={[{ id: "them", label: "Interviewer" }, { id: "you", label: "You" }, { id: "ai", label: "Assistant" }, { id: "code", label: "Code and tests" }]}
+  steps={[
+    { from: "you", to: "them", text: "Next: make expired coupons fail", note: "Say the step before you take it." },
+    { from: "you", to: "ai", text: "One function, one file, one rule", tone: "active", note: "A small request is a request you can check." },
+    { from: "ai", to: "you", text: "Proposed diff", dashed: true },
+    { from: "you", to: "you", text: "Read every changed line", tone: "compare", note: "You spot a date compared as a string." },
+    { from: "you", to: "ai", text: "Compare dates, not strings", tone: "active" },
+    { from: "you", to: "code", text: "Run the tests", note: "Now the change is real, or it is not." },
+    { from: "code", to: "you", text: "All green, plus your new case", tone: "done", dashed: true },
+    { from: "you", to: "them", text: "Done. Next is the discount cap", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="graded" title="What is being judged" eyebrow="02 · Signals">
+
+Clever wording in a prompt is not the point. The question behind each signal is: would this person be safe with these tools on a real team?
+
+<KeyIdeas items={[
+  { icon: "target", title: "Approach", text: "You understand the problem, split it sensibly and do the risky part in the right order." },
+  { icon: "key", title: "Control", text: "You pick the design. The assistant carries it out, and you overrule it when needed." },
+  { icon: "shield", title: "Verification", text: "You read diffs, run code and test the cases nobody handed you." },
+  { icon: "chat", title: "Communication", text: "The interviewer always knows what you are doing and why." }
+]} />
+
+<TradeoffTable
+  headers={["Moment", "Passenger", "Driver"]}
+  rows={[
+    ["First five minutes", "Pastes the task into the chat", "Reads the code and tests, then states a plan"],
+    ["A big diff arrives", "Accept all", "Reads it, trims what was not asked for"],
+    ["A test fails", "\"Fix it\"", "\"I think the end index is off by one. Check `page()`\""],
+    ["The assistant suggests a redesign", "Follows it", "Asks what problem it solves here"]
+  ]}
+/>
+
+</Section>
+
+<Section id="route" title="Where to go next" eyebrow="03 · Study plan">
+
+Short on time? Read [interview formats](/learn/ai-coding/overview/interview-formats), then do one timed run of the [AI coding mock](/practice/ai-coding). With more time, work through orientation, planning, driving, verification and communication, in that order. Rules differ between companies and change often, so confirm yours with the recruiter.
+
+<FlipCards title="Check yourself" cards={[
+  { front: "What is now the slow part of coding?", back: "Understanding the code and checking what was generated. Producing text is cheap." },
+  { front: "Who owns a bug in generated code?", back: "You. If you accepted it, you explain it and fix it." },
+  { front: "When do you open the chat?", back: "After you can say what the code does today and what your first step is." }
+]} />
+
+</Section>

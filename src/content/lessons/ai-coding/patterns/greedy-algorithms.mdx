@@ -1,0 +1,128 @@
+---
+id: "ai-coding/patterns/greedy-algorithms"
+subtitle: "Decide whether a take-the-best-first rule is safe, and break the assistant's version with three bookings."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The studio bookings, packing sizes, prompt and bug are our own examples."
+sections:
+  - id: "tempting"
+    title: "Tempting rules"
+    eyebrow: "01 · Recognise"
+  - id: "order"
+    title: "Put the rule in the prompt"
+    eyebrow: "02 · Specify"
+    checkpoint:
+      prompt: "Why is taking the booking that ends earliest safe?"
+      options:
+        - "Short bookings are always best"
+        - "It leaves at least as much free time as any other first pick"
+        - "It is the fastest to sort"
+        - "Early bookings pay more"
+      correctIndex: 1
+      explanation: "In any best solution you can swap its first booking for the earliest-ending one without creating an overlap, so nothing is lost."
+  - id: "break"
+    title: "Three bookings break it"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "First-fit on large items first uses 3 bins where 2 would do. What should you tell the interviewer?"
+      options:
+        - "The code has a bug"
+        - "It is a fast heuristic, not guaranteed optimal; exact answers need search"
+        - "Sorting ascending fixes it"
+        - "Bin packing has no solution"
+      correctIndex: 1
+      explanation: "Bin packing is NP-hard. Offer the heuristic, say what it can miss, and ask whether that is acceptable."
+levelExpectations:
+  mid:
+    - "States the sort key and why, before the code is written."
+    - "Tries to break the rule with a tiny input."
+  senior:
+    - "Argues an exchange proof for interval picking."
+    - "Separates exact greedy problems from heuristics such as packing."
+  staff:
+    - "Asks what the business maximises: number of bookings, hours or revenue, since each needs a different method."
+---
+
+<Section id="tempting" title="Tempting rules" eyebrow="01 · Recognise">
+
+"Studio bookings clash. Accept as many requests as we can."
+
+One resource, a count to maximise, a natural order: that smells greedy. The catch is that several orders sound sensible and only one is right.
+
+<Approaches title="Which request first?" items={[
+  { name: "Earliest start", verdict: "breaks", how: "Take requests in the order they begin.", bad: ["One booking from 9:00 to 17:00 blocks everything else."] },
+  { name: "Shortest first", verdict: "breaks", how: "Short bookings leave more room, surely.", bad: ["A short request can straddle two longer ones and block both."] },
+  { name: "Earliest end", verdict: "scales", how: "Sort by end time. Accept a request if it starts at or after the last accepted end.", good: ["Provably optimal for the count", "O(n log n)"], pick: "Maximising the number of bookings. For revenue or hours, use DP instead." }
+]} />
+
+More on the proof in [Greedy](/learn/code/greedy/overview). The same rule seen as removing the fewest overlaps:
+
+<AlgoTrace spec="code/intervals/non-overlapping-intervals" title="Keep the one that frees the room soonest" />
+
+</Section>
+
+<Section id="order" title="Put the rule in the prompt" eyebrow="02 · Specify">
+
+"Maximise bookings" leaves the order to chance. State the key, the boundary and the goal.
+
+```text
+accept_bookings(requests), each (start, end), end > start.
+Maximise the NUMBER of accepted requests, no overlaps.
+Sort by end time. Accept if start >= end of the last accepted one.
+Touching is allowed: one may start exactly when another ends.
+```
+
+</Section>
+
+<Section id="break" title="Three bookings break it" eyebrow="03 · Verify">
+
+<CodeTabs title="accept_bookings from the assistant" python={`def accept_bookings(requests):
+    """requests: (start, end). Return the largest set that never overlaps."""
+    accepted = []
+    for start, end in sorted(requests, key=lambda r: r[1] - r[0]):
+        if all(end <= s or start >= e for s, e in accepted):
+            accepted.append((start, end))
+    return sorted(accepted)
+`} typescript={`type Slot = [start: number, end: number];
+
+/** Return the largest set of requests that never overlaps. */
+function acceptBookings(requests: Slot[]): Slot[] {
+  const accepted: Slot[] = [];
+  const shortestFirst = [...requests].sort((a, b) => a[1] - a[0] - (b[1] - b[0]));
+  for (const [start, end] of shortestFirst) {
+    if (accepted.every(([s, e]) => end <= s || start >= e)) accepted.push([start, end]);
+  }
+  return accepted.sort((a, b) => a[0] - b[0]);
+}
+`} />
+
+<TryFirst question="Find three requests where this accepts one, although two fit.">
+
+Use (1, 6), (5, 8), (7, 12). The middle one is shortest, so it is taken first and overlaps both others. Sorting by end accepts (1, 6) then (7, 12).
+
+</TryFirst>
+
+<StepPlayer title="Shortest first against earliest end" frames={[
+  { title: "Three requests", note: "The middle one is 3 units long, the others 5.", panels: [{ kind: "intervals", items: [{ start: 1, end: 6, row: 0 }, { start: 5, end: 8, row: 1 }, { start: 7, end: 12, row: 0 }], min: 0, max: 13 }] },
+  { title: "Shortest first takes 5 to 8", note: "Both neighbours now overlap it. Total accepted: 1.", panels: [{ kind: "intervals", items: [{ start: 1, end: 6, row: 0, tone: "bad" }, { start: 5, end: 8, row: 1, tone: "done" }, { start: 7, end: 12, row: 0, tone: "bad" }], min: 0, max: 13 }] },
+  { title: "Earliest end takes 1 to 6, then 7 to 12", note: "5 to 8 starts before 6, so it is skipped. Total accepted: 2.", panels: [{ kind: "intervals", items: [{ start: 1, end: 6, row: 0, tone: "done" }, { start: 5, end: 8, row: 1, tone: "bad" }, { start: 7, end: 12, row: 0, tone: "done" }], min: 0, max: 13, cursors: [{ at: 12, label: "free from 12" }] }] }
+]} />
+
+Sometimes no simple order works. Packing files of size 4, 4, 3, 3, 3, 3 into batches of 10, largest first into the first batch with room:
+
+<BarCompare title="Batches used" items={[
+  { label: "First-fit, largest first", value: 3, note: "[4,4] [3,3,3] [3]", tone: "bad" },
+  { label: "Best possible", value: 2, note: "[4,3,3] [4,3,3]", tone: "done" }
+]} />
+
+<FollowUps items={[
+  { question: "Each booking now has a price.", signal: "Earliest end is no longer safe. Weighted interval scheduling: DP with binary search." },
+  { question: "There are two studios.", signal: "Sort by end, and give each request to the studio that freed up most recently before it starts." }
+]} />
+
+</Section>

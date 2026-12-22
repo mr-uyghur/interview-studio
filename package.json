@@ -19,7 +19,6 @@
     "@monaco-editor/react": "^4.7.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@xyflow/react": "^13.0.3",
     "better-sqlite3": "^13.2.0",
     "cmdk": "^1.1.1",
     "drizzle-orm": "^0.45.4",

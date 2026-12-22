@@ -1,0 +1,112 @@
+---
+id: "ai-coding/fundamentals/driving-the-ai"
+subtitle: "Give one checkable change at a time, read what comes back, and take over when prompting stops paying."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "prompts"
+    title: "Weak and strong prompts"
+    eyebrow: "01 · Ask"
+    checkpoint:
+      prompt: "Which prompt gives you the most control for the least typing?"
+      options:
+        - "Make the search better"
+        - "Add `search_prefix` to `Catalog` using the existing trie; return at most 10 names, sorted"
+        - "Rewrite Catalog following best practices"
+        - "A line-by-line dictation of the whole method"
+      correctIndex: 1
+      explanation: "It names the place, the structure, the output and the limit, and leaves only syntax to the assistant."
+  - id: "hands"
+    title: "Delegate or type"
+    eyebrow: "02 · Split"
+  - id: "bad"
+    title: "When the output is wrong"
+    eyebrow: "03 · Recover"
+    checkpoint:
+      prompt: "The tests pass after the assistant's fix, but the diff adds a special case for the exact test input. What is it?"
+      options:
+        - "A clever optimisation"
+        - "Acceptable, since tests define correctness"
+        - "A faked fix that you must reject"
+        - "A naming problem"
+      correctIndex: 2
+      explanation: "Hard-coding the expected case satisfies the test without solving the problem. Ask for the general rule or write it yourself."
+levelExpectations:
+  mid:
+    - "Prompts in small steps and reads the diff."
+  senior:
+    - "States constraints up front and catches shortcuts in the output."
+  staff:
+    - "Decides quickly what not to delegate and recovers without losing working code."
+---
+
+<Section id="prompts" title="Weak and strong prompts" eyebrow="01 · Ask">
+
+A useful prompt answers four questions.
+
+<KeyIdeas items={[
+  { icon: "target", title: "Where?", text: "The file, class or function to change." },
+  { icon: "idea", title: "What rule?", text: "The behaviour, the approach and the data structure you chose." },
+  { icon: "lock", title: "What stays?", text: "Signatures, tests and layers that must not change." },
+  { icon: "check", title: "How checked?", text: "The test or output that will show it worked." }
+]} />
+
+| Weak | Strong |
+| --- | --- |
+| Fix the cart bug. | `Cart.total()` applies the coupon before item discounts. Apply item discounts first. Change only that method. |
+| Add caching. | Cache `get_rate(currency)` in memory for 60 s. Do not cache errors. Add a test with a fake clock. |
+| Write tests. | List edge cases for `parse_duration`, with expected results. No code yet. |
+
+Add "keep it short, no new dependencies" when output tends to sprawl. Every extra line is a line you must read and defend.
+
+</Section>
+
+<Section id="hands" title="Delegate or type" eyebrow="02 · Split">
+
+<DecisionPath
+  title="Prompt, or write it?"
+  start="a"
+  nodes={{
+    a: { ask: "Could you type it correctly in under a minute?", options: [{ label: "Yes", to: "type" }, { label: "No", to: "b" }] },
+    b: { ask: "Can you describe how you would check the result?", options: [{ label: "Yes", to: "c" }, { label: "No", to: "think" }] },
+    c: { ask: "Is the difficulty in choosing the approach?", options: [{ label: "No, it is volume", to: "prompt" }, { label: "Yes", to: "think" }] },
+    type: { answer: "Type it", why: "Writing the prompt and reading the diff would take longer." },
+    prompt: { answer: "Delegate it", why: "Boilerplate, parsers, test tables and known structures are quick to check." },
+    think: { answer: "Decide first, then delegate", why: "Work out the approach aloud. You may ask for options, but you pick one and give the reason." }
+  }}
+/>
+
+</Section>
+
+<Section id="bad" title="When the output is wrong" eyebrow="03 · Recover">
+
+Look for these in every diff: a removed or weakened test, `any` or a cast that hides a type error, a `try` that swallows the exception, hard-coded test values, and a base class nobody asked for.
+
+<SequencePlayer
+  title="A miss, then a recovery"
+  actors={[{ id: "you", label: "You" }, { id: "ai", label: "Assistant" }, { id: "repo", label: "Repository" }]}
+  steps={[
+    { from: "you", to: "repo", text: "Commit the working state", tone: "done", note: "Now a bad change costs nothing to undo." },
+    { from: "you", to: "ai", text: "Merge overlapping bookings" },
+    { from: "ai", to: "you", text: "Diff: edits 4 files", dashed: true, tone: "bad", note: "You asked for one rule. Three files are unrelated." },
+    { from: "you", to: "repo", text: "Discard the diff", tone: "bad", note: "Patching it by hand would mix their guesses with your code." },
+    { from: "you", to: "ai", text: "Only merge(). Touching ends merge too", tone: "active", note: "Retry with more information, never the same words." },
+    { from: "ai", to: "you", text: "Diff: one function", dashed: true },
+    { from: "you", to: "repo", text: "Read, run, commit", tone: "done", note: "If this had missed too, write it yourself." }
+  ]}
+/>
+
+A practical rule: one better retry, then take over. The limit matters less than noticing you are in a loop.
+
+<FlipCards cards={[
+  { front: "The interview assistant is weaker than yours", back: "Shrink the steps, paste the relevant code, use it for typing and syntax, and do the reasoning yourself." },
+  { front: "When must the code run?", back: "After each meaningful change. Never add a step on top of code that does not run." },
+  { front: "No Git in the editor?", back: "Keep changes small enough to undo with the editor, and copy a working function aside before replacing it." }
+]} />
+
+</Section>

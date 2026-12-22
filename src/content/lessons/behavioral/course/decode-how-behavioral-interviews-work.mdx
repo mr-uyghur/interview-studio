@@ -1,0 +1,102 @@
+---
+id: "behavioral/course/decode-how-behavioral-interviews-work"
+subtitle: "Every question is testing something narrower than its words; name that thing before you answer."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so the detail on each signal area is our own."
+sections:
+  - id: "lenses"
+    title: "Three lenses on one answer"
+    eyebrow: "01 · What gets scored"
+    checkpoint:
+      prompt: "A company publishes a value about frugality. How should that affect your preparation?"
+      options:
+        - "Say the word frugality in every answer"
+        - "Find a true story where you did more with less, and be ready to tell it"
+        - "Ignore it, only signal areas are scored"
+        - "Invent a cost-saving project"
+      correctIndex: 1
+      explanation: "Values are shown by behaviour in a real story. Reciting the word adds nothing."
+  - id: "types"
+    title: "Three shapes of question"
+    eyebrow: "02 · Question types"
+  - id: "signals"
+    title: "Eight things they listen for"
+    eyebrow: "03 · Signals"
+    checkpoint:
+      prompt: "\"Tell me about a project where nobody could say what done looked like.\" Which signal leads?"
+      options: ["Conflict resolution", "Communication", "Growth", "Handling ambiguity"]
+      correctIndex: 3
+      explanation: "The hard part is unclear goals. They want to hear how you turned fog into a plan and checked it."
+levelExpectations:
+  mid:
+    - "Recognises which signal a plain question is testing"
+  senior:
+    - "Covers a second signal without drifting from the first"
+  staff:
+    - "Reads the interviewer's concern from their follow-ups and adjusts mid-answer"
+---
+
+<Section id="lenses" title="Three lenses on one answer" eyebrow="01 · What gets scored">
+
+An interviewer may be scoring your answer in three ways at once.
+
+<KeyIdeas items={[
+  { icon: "target", title: "Signal areas", text: "Named skills on a scorecard, such as ownership or conflict resolution. Most companies use some version of these." },
+  { icon: "key", title: "Company values", text: "What this employer says good people do. Often published, so read them before you go." },
+  { icon: "users", title: "Way of working", text: "Unwritten habits: how much is written down, who decides, how fast things ship." }
+]} />
+
+<Steps items={[
+  { title: "Read what the company publishes", text: "Values page, engineering blog, the job description. Note words that repeat." },
+  { title: "Ask the recruiter", text: "Which qualities does this round assess? Who runs it? They usually can say something useful." },
+  { title: "Translate into behaviour", text: "For each value, write what a person would actually do to show it, then match a story of yours." }
+]} />
+
+</Section>
+
+<Section id="types" title="Three shapes of question" eyebrow="02 · Question types">
+
+<Approaches
+  title="Same topic, three shapes"
+  items={[
+    { name: "Past: tell me about a time", verdict: "scales", how: "\"Tell me about a time you pushed back on a deadline.\" Answer with one real story. This is the most common shape and carries the most evidence.", pick: "Always have a story ready for this one." },
+    { name: "Hypothetical: what would you do", verdict: "works", how: "\"Your lead wants to ship Friday and you see a data loss risk.\" Say how you would find out more, what you would do and what would change your mind. Then offer a real case.", good: ["Shows reasoning on the spot"], bad: ["Easy to sound ideal; anchor it in something you did"] },
+    { name: "Values: what do you think", verdict: "works", how: "\"What makes a good code review?\" Give a short opinion, the reason behind it, and one example where you practised it.", good: ["Lets your judgment show"], bad: ["An opinion with no example is only a slogan"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="signals" title="Eight things they listen for" eyebrow="03 · Signals">
+
+Names differ between companies, but these eight cover most scorecards. Guess the meaning before you flip.
+
+<FlipCards cards={[
+  { front: "Ownership", back: "Did you act as if the outcome was yours, including the dull parts and the problems nobody assigned?" },
+  { front: "Communication", back: "Did the right people know the right thing in time, in words they could use?" },
+  { front: "Scope", back: "How big and tangled was the problem: a task, a feature, a system, or an organisation? It drives level more than anything else." },
+  { front: "Conflict resolution", back: "Could you state the other view fairly, settle the real disagreement and keep the relationship?" },
+  { front: "Growth", back: "Do you name your own mistakes and show a habit that changed afterwards?" },
+  { front: "Ambiguity", back: "When the goal or path was unclear, did you find out, choose a first step and correct course?" },
+  { front: "Leadership", back: "Did others do better work, or move in one direction, because of you? No title needed." },
+  { front: "Perseverance", back: "What did you do when it got hard? Changing approach counts. Only working longer hours is weak evidence." }
+]} />
+
+<SequencePlayer
+  title="Decoding a follow-up"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "c", label: "Noor (candidate)" }]}
+  steps={[
+    { from: "i", to: "c", text: "Tell me about a hard bug.", note: "Sounds technical. It usually tests perseverance and method." },
+    { from: "c", to: "i", text: "A payment retry charged twice...", note: "Noor gives the stakes, then what they tried and ruled out." },
+    { from: "i", to: "c", text: "Who else knew about it?", note: "The follow-up reveals a second signal: communication.", tone: "compare" },
+    { from: "c", to: "i", text: "I told support the same hour.", note: "Noor answers that concern directly instead of returning to the debugging story.", tone: "done" }
+  ]}
+/>
+
+</Section>

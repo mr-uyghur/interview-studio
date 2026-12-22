@@ -1,0 +1,98 @@
+---
+id: "salary-negotiation/guide/introduction"
+subtitle: "A polite, truthful counter is a normal step; learn the sequence before the call arrives."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "General guidance only, not legal or tax advice. Laws and customs differ by place."
+    - "How much room an offer has varies by employer; some do not negotiate at all."
+sections:
+  - id: "worry"
+    title: "Will asking cost me the offer?"
+    eyebrow: "01 · Risk"
+    checkpoint:
+      prompt: "What is most likely to damage a negotiation?"
+      options:
+        - "Thanking them and asking for two days"
+        - "Asking how the equity vests"
+        - "Countering once with a reason"
+        - "Changing your story and demands from one call to the next"
+      correctIndex: 3
+      explanation: "A recruiter can only argue for a clear, stable case. Courteous questions and a reasoned counter are ordinary."
+  - id: "path"
+    title: "From last interview to signature"
+    eyebrow: "02 · Sequence"
+  - id: "first"
+    title: "The verbal offer"
+    eyebrow: "03 · First reply"
+    checkpoint:
+      prompt: "The recruiter reads you an offer you like. Best first response?"
+      options:
+        - "Accept at once to show enthusiasm"
+        - "Thank them, ask for it in writing and agree when you will talk next"
+        - "Say it is too low before hearing the details"
+        - "Ask the hiring manager to raise it"
+      correctIndex: 1
+      explanation: "You keep the goodwill and get time to read every part."
+levelExpectations:
+  mid:
+    - "Asks what each part of the offer is before answering"
+  senior:
+    - "Counters with a reason and a priority order"
+  staff:
+    - "Negotiates level and scope as well as pay"
+---
+
+<Section id="worry" title="Will asking cost me the offer?" eyebrow="01 · Risk">
+
+Usually a calm counter does not, and many employers expect one. It is not a guarantee: offers can have firm limits, and a few get withdrawn. Manner and honesty lower the risk.
+
+<KeyIdeas items={[
+  { icon: "chat", title: "Stay warm", text: "You will work with these people. Ask, do not demand." },
+  { icon: "shield", title: "Stay truthful", text: "Never invent an offer, a salary or a deadline." }
+]} />
+
+<Approaches
+  title="Three replies to the same offer"
+  items={[
+    { name: "Instant yes", verdict: "works", how: "\"Amazing, I accept!\"", good: ["Safe if the offer already meets your needs and you have checked it"], bad: ["You give up any improvement, unread terms included"] },
+    { name: "Ultimatum", verdict: "breaks", how: "\"I need thirty percent more by Friday or I walk.\"", bad: ["Unexplained and hard to defend", "Only say you will walk if you will"] },
+    { name: "Warm counter", verdict: "scales", how: "Invented, Rene speaking: \"I'm glad about this team. Looking at the role and what I'd leave behind, could we get the equity grant higher? If so I'm ready to decide this week.\"", good: ["Positive, specific and reasoned"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="path" title="From last interview to signature" eyebrow="02 · Sequence">
+
+The order varies, but changes are far easier before you sign.
+
+<Steps items={[
+  { title: "Interviews passed", text: "You are approved in principle. Some companies then match you to a team." },
+  { title: "Compensation call", text: "The recruiter explains the parts and asks what you expect. Listen and ask for the range." },
+  { title: "Verbal offer", text: "Level and numbers, often spoken first. Write everything down." },
+  { title: "Counter", text: "One clear request with reasons, in your priority order." },
+  { title: "Written offer", text: "Check it matches what was agreed, including start date and conditions, before you sign." }
+]} />
+
+</Section>
+
+<Section id="first" title="The verbal offer" eyebrow="03 · First reply">
+
+<SequencePlayer
+  actors={[{ id: "r", label: "Recruiter" }, { id: "c", label: "Rene" }]}
+  steps={[
+    { from: "r", to: "c", text: "Good news, here is the offer" },
+    { from: "c", to: "r", text: "Thank you, I'm excited", note: "Say it and mean it. Do not react to the number yet." },
+    { from: "c", to: "r", text: "How does the equity vest?", note: "Ask about every part you do not understand." },
+    { from: "r", to: "c", text: "Can you decide today?", tone: "compare" },
+    { from: "c", to: "r", text: "Could I have until Thursday?", note: "\"I want to decide properly. Can I see it in writing and reply Thursday?\" Some deadlines are firm, so ask." },
+    { from: "r", to: "c", text: "Yes, talk Thursday", tone: "done" }
+  ]}
+/>
+
+</Section>

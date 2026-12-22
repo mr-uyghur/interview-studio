@@ -1,0 +1,120 @@
+---
+id: "ai-coding/fundamentals/planning-your-approach"
+subtitle: "Turn the task into three to five checkable steps, say them aloud, and change them only for a reason."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "plan"
+    title: "A plan you can check"
+    eyebrow: "01 · Decompose"
+    checkpoint:
+      prompt: "Which is the best single step in a plan?"
+      options:
+        - "Build the notification system"
+        - "Add the `channel` field name"
+        - "Improve the code"
+        - "Skip users who opted out, proven by two tests"
+      correctIndex: 3
+      explanation: "It is one rule with a visible result. The first is too broad to check, the second too small to delegate, the third has no end."
+  - id: "who"
+    title: "Who drafts it"
+    eyebrow: "02 · Choose"
+  - id: "change"
+    title: "When to change course"
+    eyebrow: "03 · Adapt"
+    checkpoint:
+      prompt: "Two fixes failed and the assistant now proposes restructuring the whole module. What should you do?"
+      options:
+        - "Stop, reproduce the failure and find the cause yourself"
+        - "Accept it, since a clean start removes the bug"
+        - "Ask for a second restructure to compare"
+        - "Hide the failing test"
+      correctIndex: 0
+      explanation: "A sweeping rewrite without a diagnosis is a guess. Find the cause first, then decide how much to change."
+levelExpectations:
+  mid:
+    - "States an ordered plan before writing code."
+  senior:
+    - "Puts data shape and risky rules first, and gives each step a check."
+  staff:
+    - "Negotiates scope: says what will not be built and what would change the design."
+---
+
+<Section id="plan" title="A plan you can check" eyebrow="01 · Decompose">
+
+The task: "send each user a daily digest of unread alerts." A plan that fits on screen, kept in a notes file or a comment:
+
+```text
+Goal: one digest per opted-in user per day. No real email sending.
+
+1. Digest type: user_id, day, alerts[]        check: it constructs
+2. Select unread alerts in the user's day     check: test at midnight
+3. Skip opted-out users and empty digests     check: two tests
+4. Never send twice for (user_id, day)        check: run the job twice
+Later if time: batching for many users
+
+Unsure: whose time zone defines "day"?  Ask now.
+```
+
+Each step is one cycle of prompt, read and run. The open question goes to the interviewer before step 2, because the answer changes the code.
+
+<KeyIdeas items={[
+  { icon: "layers", title: "Data before logic", text: "Agree on the shapes first. Generated code that invents its own types is hard to join up later." },
+  { icon: "check", title: "Every step has a check", text: "A test, a command or an output you can point at." },
+  { icon: "alert", title: "Risk early", text: "Do the part most likely to be wrong while there is still time to redo it." }
+]} />
+
+</Section>
+
+<Section id="who" title="Who drafts it" eyebrow="02 · Choose">
+
+Ask the interviewer whether they want your design or are happy for the assistant to draft one that you review.
+
+<Approaches title="Three ways to get a plan" items={[
+  { name: "Adopt whatever it proposes", verdict: "breaks", how: "Paste the task, ask for a plan, say yes.", bad: ["You cannot defend choices you never weighed", "Extra scope slips in unnoticed"] },
+  { name: "You write it, it implements", verdict: "works", how: "You set the types and steps, then prompt one step at a time.", good: ["Clearly your design", "Easy to explain"], bad: ["Slower on unfamiliar ground"], pick: "The interviewer wants to see you design." },
+  { name: "It drafts, you edit hard", verdict: "scales", how: "Ask for a short plan with no code. Cut, reorder and correct it aloud before anything is generated.", good: ["Fast, and can surface a case you missed"], bad: ["Only works if you can judge every line"], pick: "The interviewer is happy for the assistant to help design." }
+]} />
+
+```text
+Plan only, no code. At most 5 steps. Use the existing `Alert` and
+`User` types. No new dependencies. List assumptions separately.
+```
+
+</Section>
+
+<Section id="change" title="When to change course" eyebrow="03 · Adapt">
+
+A new fact can change the plan: a limit, a data shape you misread, a hint from the interviewer. A different suggestion from the assistant is not by itself a new fact.
+
+<StateFlow
+  title="Keep or revise?"
+  start="run"
+  states={[
+    { id: "run", label: "Follow plan", at: [0, 1], tone: "active" },
+    { id: "signal", label: "Something new", at: [1, 1], tone: "compare", note: "Name it: what did you learn?" },
+    { id: "check", label: "Check it", at: [2, 0], note: "Reproduce, measure or ask." },
+    { id: "revise", label: "Revise aloud", at: [2, 2], tone: "done", note: "Say the old step, the new step and the reason." }
+  ]}
+  moves={[
+    { from: "run", to: "signal", label: "surprise or suggestion" },
+    { from: "signal", to: "check", label: "not sure it matters" },
+    { from: "signal", to: "run", label: "only a preference" },
+    { from: "check", to: "revise", label: "it changes the answer" },
+    { from: "check", to: "run", label: "it does not" },
+    { from: "revise", to: "run", label: "new plan agreed" }
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "What makes a step too big?", back: "You could not say what output would prove it worked." },
+  { front: "What makes a step too small?", back: "Typing it is faster than asking for it." },
+  { front: "Say a pivot in one sentence", back: "\"The list scan is too slow for 10⁵ users, so I am grouping alerts by user first.\"" }
+]} />
+
+</Section>

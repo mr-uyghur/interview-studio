@@ -1,0 +1,150 @@
+---
+id: "ml-system-design/core-concepts/evaluation"
+subtitle: "Choose metrics that match the product, read a confusion matrix, and know why offline wins can vanish online."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "ladder"
+    title: "Three rungs of measurement"
+    eyebrow: "01 · Order of thought"
+  - id: "matrix"
+    title: "Classifiers and the threshold"
+    eyebrow: "02 · Classification"
+    checkpoint:
+      prompt: "A rare-fraud model has 99% recall and a 1% false positive rate. Fraud is 0.1% of payments. Roughly what share of flagged payments is fraud?"
+      options:
+        - "About 99%"
+        - "About 9%"
+        - "About 50%"
+        - "About 1%"
+      correctIndex: 1
+      explanation: "Per 100,000 payments: 99 frauds caught, plus about 999 honest payments flagged. 99 of 1,098 is 9%."
+  - id: "ranked"
+    title: "Ranking, search and generated text"
+    eyebrow: "03 · Other systems"
+  - id: "online"
+    title: "Offline says yes, users say no"
+    eyebrow: "04 · Trust"
+    checkpoint:
+      prompt: "A new recommender beats the old one on logged data but loses the A/B test. Which cause fits best?"
+      options:
+        - "Logs only contain items the old system chose to show"
+        - "A/B tests are always noise"
+        - "The new model has too few parameters"
+        - "Offline data is too recent"
+      correctIndex: 0
+      explanation: "Items the old model never showed have no feedback, so a model that would surface them gets no credit, and one that copies the old model looks good."
+levelExpectations:
+  mid:
+    - "Picks precision, recall or a ranking metric and says why."
+    - "Separates offline evaluation from online testing."
+  senior:
+    - "Ties the threshold to the cost of each kind of mistake."
+    - "Handles imbalance, delayed labels and biased logs."
+  staff:
+    - "Designs how to measure something with no ready labels, including sampling and cost."
+    - "Guards against a metric that can be won while the product gets worse."
+---
+
+<Section id="ladder" title="Three rungs of measurement" eyebrow="01 · Order of thought">
+
+Work downward: what the business wants, what users will visibly do, then what you can compute on stored data.
+
+<Steps
+  items={[
+    { title: "Business goal", text: "For a spam filter: people trust their inbox." },
+    { title: "Online product metric", text: "Spam reports per thousand messages seen, and messages rescued from the spam folder." },
+    { title: "Offline ML metric", text: "Precision and recall on a recent, hand-labelled sample." }
+  ]}
+/>
+
+</Section>
+
+<Section id="matrix" title="Classifiers and the threshold" eyebrow="02 · Classification">
+
+A classifier outputs a score. The **threshold** turns it into an action. Here are 1,000 posts, 50 of them bad. Lower the threshold and watch mistakes change type.
+
+<StepPlayer
+  title="One model, four thresholds"
+  frames={[
+    { title: "Flag nothing", note: "Accuracy is 95% and the model is useless. Accuracy hides rare classes.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[0, 50], [0, 950]], tones: { "0,1": "bad" } }], vars: { precision: "undefined", recall: "0%" } },
+    { title: "High threshold", note: "Flag only the obvious. Few innocent posts hit, many bad ones missed.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[27, 23], [3, 947]], tones: { "0,0": "done", "0,1": "bad" } }], vars: { precision: "90%", recall: "54%" } },
+    { title: "Middle threshold", note: "Catch far more, at the price of 18 wrong flags.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[42, 8], [18, 932]], tones: { "0,0": "done", "1,0": "compare" } }], vars: { precision: "70%", recall: "84%" } },
+    { title: "Low threshold", note: "Nearly everything bad is caught, but 3 of every 4 flags are wrong.", panels: [{ kind: "grid", label: "posts", rowLabels: ["Really bad", "Really fine"], colLabels: ["Flagged", "Not flagged"], cells: [[48, 2], [152, 798]], tones: { "0,0": "done", "1,0": "bad" } }], vars: { precision: "24%", recall: "96%" } }
+  ]}
+/>
+
+**Precision:** of what you flagged, how much was right. **Recall:** of what was there, how much you found. **PR-AUC** summarises both over all thresholds and is more informative than ROC-AUC when positives are rare.
+
+<Estimator
+  title="Rarity crushes precision"
+  inputs={[
+    { id: "n", label: "Posts per day", min: 10000, max: 1000000000, value: 1000000, log: true },
+    { id: "prev", label: "Share that is bad", min: 0.01, max: 20, value: 1, unit: "%", log: true },
+    { id: "rec", label: "Recall", min: 10, max: 99, value: 90, step: 1, unit: "%" },
+    { id: "fpr", label: "Fine posts wrongly flagged", min: 0.01, max: 10, value: 1, unit: "%", log: true }
+  ]}
+  outputs={[
+    { id: "tp", label: "Bad posts caught", formula: "n * prev / 100 * rec / 100" },
+    { id: "fp", label: "Fine posts flagged", formula: "n * (1 - prev / 100) * fpr / 100" },
+    { label: "Precision", formula: "100 * tp / (tp + fp)", unit: "%", note: "Same model, rarer problem, worse precision." }
+  ]}
+/>
+
+To measure how common a problem really is, label a random sample of all traffic. Do not count only what the model flagged, or you cannot see what it misses. Labelling more where scores are high saves money if you reweight by the sampling rate.
+
+</Section>
+
+<Section id="ranked" title="Ranking, search and generated text" eyebrow="03 · Other systems">
+
+For ranked lists, position matters. **NDCG** rewards putting the most relevant results first: gain divided by log of position, compared with the ideal order.
+
+<StepPlayer
+  title="Scoring four results with relevance 3, 0, 2, 1"
+  frames={[
+    { title: "Discount by position", note: "Each gain is divided by log2(position + 1).", panels: [{ kind: "grid", cells: [[3, 0, 2, 1], [3, 0, 1, 0.43]], rowLabels: ["relevance", "discounted"], colLabels: ["#1", "#2", "#3", "#4"] }], vars: { DCG: 4.43 } },
+    { title: "Build the ideal order", note: "Sort by relevance and score it the same way.", panels: [{ kind: "grid", cells: [[3, 2, 1, 0], [3, 1.26, 0.5, 0]], rowLabels: ["relevance", "discounted"], colLabels: ["#1", "#2", "#3", "#4"], tones: { "0,0": "done", "0,1": "done" } }], vars: { idealDCG: 4.76 } },
+    { title: "Divide", note: "1.0 means the order could not be better.", panels: [{ kind: "text", value: "NDCG = 4.43 / 4.76 = 0.93", tone: "done" }] }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["System", "Offline", "Online", "Watch out for"]}
+  rows={[
+    ["Recommendations", "Recall@k for retrieval, NDCG for ranking", "Time well spent, return visits", "Short-term clicks that hurt long-term use"],
+    ["Search", "NDCG, MRR (rank of first good result) on judged queries", "Reformulations, clicks followed by a stay", "Vague queries, rare queries with no judgments, stale judgments"],
+    ["Generated text or images", "Rubric grading by people or an LLM judge; FID for image sets", "Edits, regenerations, thumbs", "Made-up facts, unsafe output, judge bias, grading cost"]
+  ]}
+/>
+
+BLEU and ROUGE count word overlap with a reference answer, so a correct answer in other words scores badly. For open-ended output, check an LLM judge against human ratings before trusting it, and keep a fixed set of hard and unsafe prompts.
+
+</Section>
+
+<Section id="online" title="Offline says yes, users say no" eyebrow="04 · Trust">
+
+<SequencePlayer
+  title="The logs flatter the old model"
+  actors={[
+    { id: "old", label: "Old model" },
+    { id: "u", label: "Users" },
+    { id: "log", label: "Logs" },
+    { id: "new", label: "New model" }
+  ]}
+  steps={[
+    { from: "old", to: "u", text: "shows mostly pop songs", note: "Other genres are rarely shown." },
+    { from: "u", to: "log", text: "clicks on pop", note: "No clicks on jazz, because jazz was never offered." },
+    { from: "log", to: "new", text: "test on these clicks", tone: "compare", note: "A new model that would suggest jazz gets no credit for it." },
+    { from: "new", to: "u", text: "A/B test", tone: "alt", note: "Only live traffic shows what users do with new choices." },
+    { from: "old", to: "u", text: "keep a small random slice", tone: "done", note: "A little exploration gives unbiased data for future offline tests." }
+  ]}
+/>
+
+Also split by time (train on the past, test on the next week), report results per segment, and remember that some effects take months. A small long-running holdout group catches them.
+
+</Section>

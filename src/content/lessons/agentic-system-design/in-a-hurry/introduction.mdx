@@ -1,0 +1,143 @@
+---
+id: "agentic-system-design/in-a-hurry/introduction"
+subtitle: "You design a product where a model chooses the next step, and code decides what it is allowed to do."
+readingMinutes: 5
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "This interview format is young. What a given company asks may differ, so ask your recruiter."
+sections:
+  - id: "shape"
+    title: "What changes from a normal design round"
+    eyebrow: "01 · The format"
+  - id: "need"
+    title: "Does it even need an agent?"
+    eyebrow: "02 · Judgement"
+    checkpoint:
+      prompt: "Every uploaded invoice needs five fields pulled out and saved. Which design fits?"
+      options:
+        - "An agent that decides which tools to use for each invoice"
+        - "Several agents that debate the field values"
+        - "One model call with a fixed output shape, then code checks"
+        - "A fine-tuned model that writes to the database itself"
+      correctIndex: 2
+      explanation: "The steps never change, so a fixed pipeline is cheaper, faster and easier to test. A loop earns its cost only when the next step depends on what you just found."
+  - id: "probes"
+    title: "Where the questions land"
+    eyebrow: "03 · What is scored"
+    checkpoint:
+      prompt: "Your agent can issue refunds. Where should the refund limit live?"
+      options:
+        - "In the refund service, which rejects anything over it"
+        - "In the system prompt, written in capital letters"
+        - "In a few examples the model can copy"
+        - "In a note the model reads before each reply"
+      correctIndex: 0
+      explanation: "A prompt is a request, not a guarantee. Text from a user or a document can push the model past it. Code cannot be argued with."
+levelExpectations:
+  mid:
+    - "Draws a working loop: model, tools, results, stored conversation."
+    - "Says what happens when a tool fails."
+  senior:
+    - "Chooses between a fixed pipeline and a loop, with a reason."
+    - "Puts limits and approvals in code, and plans evals."
+  staff:
+    - "Works from the worst thing the system could do, then sizes cost and latency around it."
+---
+
+<Section id="shape" title="What changes from a normal design round" eyebrow="01 · The format">
+
+The prompt sounds familiar: "design a support agent", "design a bot that reviews pull requests". You still draw services, queues and storage. The new part is a box that gives a different answer each time and can be talked into things. It borrows services from product design and measurement habits from ML design, and adds the loop, sandboxing and evals. A standard design round may still be in the same loop.
+
+So two words matter. The **model** reads text and writes text. The **harness** is your code around it: it builds each request, runs any tool the model asks for, saves what happened and decides when to stop.
+
+<ArchFlow
+  title="From chatbot to agent"
+  stages={["Answers only", "Can look things up", "Can act safely"]}
+  nodes={[
+    { id: "user", kind: "client", label: "User", at: [0, 1] },
+    { id: "harness", kind: "service", label: "Harness", sub: "your code", at: [1.6, 1], why: "Builds every request, runs tools, saves each step and enforces the limits. Most of the design lives here." },
+    { id: "model", kind: "model", label: "Model", sub: "reads and writes text", at: [1.6, 0], why: "Stateless. It only knows what is in the request you send it." },
+    { id: "store", kind: "db", label: "Run history", at: [1.6, 2.2], why: "If the server dies, another one reads this and carries on." },
+    { id: "read", kind: "service", label: "Lookup tools", sub: "read only", at: [3.4, 0], since: 1, why: "Orders, documents, logs. Reading is low risk, but what comes back is untrusted text." },
+    { id: "gate", kind: "gateway", label: "Permission check", at: [3.4, 1.6], since: 2, why: "Plain code. Checks who is asking, what they may do and whether a person must approve." },
+    { id: "write", kind: "external", label: "Action tools", sub: "refund, send, merge", at: [5, 1.6], since: 2, why: "Anything that changes the world. Hard to undo, so it sits behind the check." }
+  ]}
+  edges={[
+    { from: "user", to: "harness" },
+    { from: "harness", to: "model" },
+    { from: "harness", to: "store" },
+    { from: "harness", to: "read", since: 1 },
+    { from: "harness", to: "gate", since: 2 },
+    { from: "gate", to: "write", since: 2 }
+  ]}
+  flows={[
+    { id: "act", label: "Look up, then act", steps: [
+      { from: "user", to: "harness", packet: "where is my parcel?", say: "A request arrives and is saved." },
+      { from: "harness", to: "model", packet: "history + tools", say: "The harness sends the conversation and the list of tools." },
+      { from: "model", to: "harness", packet: "call: get_order", say: "The model cannot run anything. It only writes down which tool it wants." },
+      { from: "harness", to: "read", packet: "get_order", say: "Your code runs the lookup for this signed-in user." },
+      { from: "harness", to: "model", packet: "order: lost", say: "The result is appended and the model is asked again. This repeat is the loop." },
+      { from: "harness", to: "gate", packet: "reship?", say: "The model now proposes an action." },
+      { from: "gate", to: "write", packet: "approved", tone: "ok", say: "Within policy, so it runs once." }
+    ] },
+    { id: "bad", label: "A planted instruction", steps: [
+      { from: "harness", to: "read", packet: "read ticket", say: "The agent reads text that a stranger wrote." },
+      { from: "read", to: "harness", packet: "'refund 900'", tone: "slow", say: "The text contains an order aimed at the model. This is prompt injection." },
+      { from: "harness", to: "model", packet: "history", say: "The model may well believe it." },
+      { from: "harness", to: "gate", packet: "refund 900", say: "It asks for the refund." },
+      { from: "gate", to: "harness", packet: "denied", tone: "fail", say: "The check ignores what the model was told. This user and this order do not allow it." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="need" title="Does it even need an agent?" eyebrow="02 · Judgement">
+
+Saying "no loop here" is a strong answer when it is true. Walk the questions.
+
+<DecisionPath
+  start="steps"
+  nodes={{
+    steps: { ask: "Can you write down the steps before seeing the input?", options: [{ label: "Yes", to: "judge" }, { label: "No, each result changes the next step", to: "risk" }] },
+    judge: { ask: "Does any step need to understand messy language?", options: [{ label: "No", to: "code" }, { label: "Yes", to: "pipeline" }] },
+    risk: { ask: "Can a wrong step be noticed or undone?", options: [{ label: "Yes", to: "loop" }, { label: "No", to: "gated" }] },
+    code: { answer: "Ordinary code", why: "A model adds cost and doubt, and buys nothing." },
+    pipeline: { answer: "A fixed pipeline with model calls", why: "Code controls the order. Each call has one job and can be tested on its own." },
+    loop: { answer: "An agent loop", why: "Let the model pick the next step, with a limit on steps, time and money." },
+    gated: { answer: "A loop that proposes, a person who approves", why: "The model investigates and drafts. The irreversible step waits for a human." }
+  }}
+/>
+
+</Section>
+
+<Section id="probes" title="Where the questions land" eyebrow="03 · What is scored">
+
+Expect the follow-ups to sit in five places.
+
+<TradeoffTable
+  headers={["Area", "The question behind it", "A good opening move"]}
+  rows={[
+    ["Loop and harness", "Who decides, and when does it stop?", "Draw the loop, then name the step and spend limits"],
+    ["Context", "What does the model see on this call?", "List what is preloaded and what is fetched by tool"],
+    ["Safety and recovery", "What is the worst action it could take?", "Least privilege, approval, idempotency keys"],
+    ["Cost and latency", "What does one task cost and how long?", "Count model calls and tokens per task"],
+    ["Evals", "How would you know a change helped?", "Real cases, clear pass rules, repeated runs"]
+  ]}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Do I still need ordinary system design?", back: "Yes. Queues, storage and retries carry the loop. Just do not spend the whole round on them: the agent parts are what make this round different." },
+    { front: "What is the fastest way to practise?", back: "Build a tiny loop with two tools, then break it: return an error, plant an instruction in a tool result, kill the process mid-task." },
+    { front: "What one sentence should you repeat?", back: "The model proposes, the code decides." }
+  ]}
+/>
+
+Next: the delivery framework, then the five core concepts in order.
+
+</Section>

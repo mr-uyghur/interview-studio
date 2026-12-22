@@ -1,0 +1,167 @@
+---
+id: "low-level-design/in-a-hurry/delivery"
+subtitle: "A timed plan for the round, shown on one example: booking meeting rooms."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The minute budgets assume a round of about 35 to 45 minutes and are a guide, not a rule."
+sections:
+  - id: "clock"
+    title: "Spend the clock on purpose"
+    eyebrow: "01 · The plan"
+    checkpoint:
+      prompt: "You are 15 minutes in and still adding requirements. What is the best move?"
+      options:
+        - "Keep going until nothing could be ambiguous"
+        - "Skip entities and start typing methods"
+        - "Read the list back, mark the rest out of scope, and move on"
+        - "Ask the interviewer to design the classes with you"
+      correctIndex: 2
+      explanation: "A confirmed short list is enough. Design is where most of the signal is."
+  - id: "shape"
+    title: "Rules first, then owners"
+    eyebrow: "02 · Scope and classes"
+    checkpoint:
+      prompt: "\"A room cannot be double booked.\" Where should this rule live?"
+      options:
+        - "In the class that holds that room's bookings"
+        - "In every caller, before it asks to book"
+        - "In the user interface"
+        - "In the `Booking` object being created"
+      correctIndex: 0
+      explanation: "The class that owns the data needed to check a rule should enforce it. A new booking cannot see the others."
+  - id: "code"
+    title: "Code one path, then trace it"
+    eyebrow: "03 · Implement"
+  - id: "extend"
+    title: "Take the follow-up"
+    eyebrow: "04 · Extend"
+levelExpectations:
+  mid:
+    - "Follows a clear order and finishes a working main path."
+    - "Handles the obvious invalid requests."
+  senior:
+    - "Keeps time, narrates choices and checks them with a traced example."
+    - "Absorbs a follow-up by changing one class."
+  staff:
+    - "Picks the hard part early and spends the time there."
+    - "Says what they would change if the scale or concurrency requirement changed."
+---
+
+<Section id="clock" title="Spend the clock on purpose" eyebrow="01 · The plan">
+
+Most weak rounds are not wrong, they are unfinished. Give each stage a budget.
+
+<Steps
+  items={[
+    { title: "Requirements", time: "5 min", text: "Ask what it must do, which rules decide success or refusal, and what is out. Write the list where both of you see it." },
+    { title: "Entities", time: "3 min", text: "Pick the nouns that hold changing state or enforce a rule. Plain values become fields." },
+    { title: "Class design", time: "10 to 15 min", text: "For each class, starting from the entry point: what must it remember, and what can it be asked to do?" },
+    { title: "Implementation", time: "10 min", text: "Code the most interesting method, happy path first, then the refusals. Trace one example." },
+    { title: "Extensions", time: "5 min", text: "Show where a new requirement would go. Often the interviewer picks it." }
+  ]}
+/>
+
+If the interviewer pulls you somewhere else, go. The plan is for when nobody is steering.
+
+</Section>
+
+<Section id="shape" title="Rules first, then owners" eyebrow="02 · Scope and classes">
+
+Prompt: "Design meeting room booking." After a few questions, the whole spec fits in four lines:
+
+- Book a room for a time range; refuse overlaps.
+- Cancel a booking by its id.
+- Find rooms that are free and big enough.
+- Out of scope: recurring meetings, permissions, storage, UI.
+
+Not every noun earns a class. Run a doubtful one through this:
+
+<DecisionPath
+  title="Class, field or nothing?"
+  start="state"
+  nodes={{
+    state: { ask: "Does it hold state that changes, or enforce a rule?", options: [{ label: "Yes", to: "cls" }, { label: "No", to: "need" }] },
+    need: { ask: "Does any requirement read it?", options: [{ label: "Yes", to: "field" }, { label: "No", to: "drop" }] },
+    cls: { answer: "Make it a class", why: "A room guards its bookings, so it is a class." },
+    field: { answer: "Make it a field", why: "Capacity is just a number on the room." },
+    drop: { answer: "Leave it out", why: "The office building is a noun, but no rule here mentions it." }
+  }}
+/>
+
+<ClassMap
+  title="Derived from those four lines"
+  classes={[
+    { id: "svc", name: "BookingService", job: "Entry point. Finds rooms and routes requests.", fields: ["rooms"], methods: ["book(roomId, start, end)", "cancel(bookingId)", "freeRooms(start, end, people)"] },
+    { id: "room", name: "Room", job: "Owns its calendar and enforces no overlap.", fields: ["id", "capacity", "bookings"], methods: ["isFree(start, end)", "add(booking)", "remove(bookingId)"] },
+    { id: "bk", name: "Booking", job: "One reserved time range. Never changes.", fields: ["id", "start", "end"], methods: ["overlaps(start, end)"] }
+  ]}
+  links={[
+    { from: "svc", to: "room", kind: "owns" },
+    { from: "room", to: "bk", kind: "owns" }
+  ]}
+/>
+
+Say your tests out loud: "`bookings` exists because of the overlap rule. `capacity` exists because of the search." A field you cannot justify this way can go. A plain list of boxes and arrows is enough, with no formal UML.
+
+</Section>
+
+<Section id="code" title="Code one path, then trace it" eyebrow="03 · Implement">
+
+<CodeTabs
+  title="The method that carries the rule"
+  python={`class Room:
+    def add(self, booking):
+        if booking.start >= booking.end:
+            raise ValueError("empty time range")
+        if not self.is_free(booking.start, booking.end):
+            raise ValueError("room already booked")
+        self.bookings.append(booking)
+
+    def is_free(self, start, end):
+        return not any(b.overlaps(start, end) for b in self.bookings)`}
+  typescript={`class Room {
+  add(booking: Booking): void {
+    if (booking.start >= booking.end) throw new Error("empty time range");
+    if (!this.isFree(booking.start, booking.end)) {
+      throw new Error("room already booked");
+    }
+    this.bookings.push(booking);
+  }
+
+  isFree(start: number, end: number): boolean {
+    return !this.bookings.some((b) => b.overlaps(start, end));
+  }
+}`}
+/>
+
+Ranges include the start and not the end, so `overlaps` is `start < this.end and end > this.start`. Now walk real values through it. This catches off-by-one mistakes before the interviewer does.
+
+<StepPlayer
+  title="Trace: three requests for one room"
+  frames={[
+    { title: "9:00 to 10:00 is requested", note: "The calendar is empty, so nothing can overlap. Accept.", panels: [{ kind: "intervals", label: "Room A", min: 8, max: 13, items: [{ start: 9, end: 10, label: "first", tone: "done" }] }] },
+    { title: "9:30 to 10:30 is requested", note: "9.5 < 10 and 10.5 > 9, so both halves of the test are true. Refuse.", panels: [{ kind: "intervals", label: "Room A", min: 8, max: 13, items: [{ start: 9, end: 10, label: "first", tone: "done" }, { start: 9.5, end: 10.5, label: "refused", tone: "bad", row: 1 }] }] },
+    { title: "10:00 to 11:00 is requested", note: "It starts exactly when the first ends. 10 < 10 is false, so no overlap. Accept.", panels: [{ kind: "intervals", label: "Room A", min: 8, max: 13, items: [{ start: 9, end: 10, label: "first", tone: "done" }, { start: 10, end: 11, label: "second", tone: "done" }] }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="extend" title="Take the follow-up" eyebrow="04 · Extend">
+
+Answer in two moves: name the class that changes, then say what stays untouched.
+
+<FollowUps
+  items={[
+    { question: "Add weekly recurring meetings.", signal: "A series object creates ordinary bookings, so the overlap rule is reused. Asks what happens if one week clashes.", redFlag: "Adds recurrence flags to every method." },
+    { question: "Two people book the same slot at once.", signal: "Puts a lock in `Room` around check and append, since each room is independent.", redFlag: "Says it cannot happen." },
+    { question: "A room has thousands of bookings.", signal: "Keeps bookings sorted by start and binary searches for the two neighbours.", redFlag: "Jumps to a distributed database." }
+  ]}
+/>
+
+</Section>

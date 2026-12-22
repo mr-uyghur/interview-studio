@@ -1,0 +1,99 @@
+---
+id: "behavioral/course/answering-ai-questions"
+subtitle: "Show where AI tools help you, how you check them, and what you still own."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; the five areas are matched from its headings and the advice is our own."
+    - "Expectations about AI use change quickly and differ by employer."
+sections:
+  - id: "areas"
+    title: "Five things to have examples of"
+    eyebrow: "01 · Inventory"
+    checkpoint:
+      prompt: "\"How do you use AI in your work?\" What makes an answer convincing?"
+      options:
+        - "Listing every tool you have tried"
+        - "One task, how you used a tool, how you checked the output, what it changed"
+        - "Saying it writes most of your code now"
+        - "Saying you avoid it to keep your skills sharp"
+      correctIndex: 1
+      explanation: "Specific practice with verification shows judgment. Tool names and volume do not."
+  - id: "trust"
+    title: "Trust is the part that gets probed"
+    eyebrow: "02 · Verification"
+    checkpoint:
+      prompt: "Generated code passes the existing tests. You are about to merge it. What is still missing?"
+      options:
+        - "Nothing, the tests are the contract"
+        - "A second run of the same tests"
+        - "Asking the tool whether the code is correct"
+        - "Reading it and testing the cases the old tests never covered"
+      correctIndex: 3
+      explanation: "Old tests cover old behaviour. You are still the author of what you merge."
+  - id: "views"
+    title: "When they ask your opinion"
+    eyebrow: "03 · Views"
+levelExpectations:
+  mid:
+    - "Uses tools on real tasks and checks the output"
+  senior:
+    - "Knows where the tools fail on their codebase and has a habit that guards against it"
+  staff:
+    - "Has spread a safe practice to other people and can say how they measured it"
+---
+
+<Section id="areas" title="Five things to have examples of" eyebrow="01 · Inventory">
+
+Write one true example under each. If an area is empty, say so in the interview rather than inflate it.
+
+<FlipCards cards={[
+  { front: "Daily use", back: "What do you build or do with these tools? Name a task, not a product: drafting a migration, exploring unfamiliar code." },
+  { front: "Sharing", back: "What did you pass on to others: a shared instructions file, a review rule, a short demo?" },
+  { front: "Checking", back: "How do you verify output, and what do you never paste into an outside service?" },
+  { front: "Keeping current", back: "How do you keep up, and what did you try and then drop?" },
+  { front: "Improving", back: "What did you change after a poor result: better context, smaller steps, a test first?" }
+]} />
+
+<KeyIdeas items={[
+  { icon: "check", title: "You own the output", text: "A tool can draft. You answer for what ships, so describe your check." },
+  { icon: "shield", title: "Respect the data", text: "Follow your employer's rules on what may be sent to outside services." }
+]} />
+
+</Section>
+
+<Section id="trust" title="Trust is the part that gets probed" eyebrow="02 · Verification">
+
+Invented example: Rene asks a coding tool to speed up a slow export.
+
+<SequencePlayer
+  actors={[{ id: "r", label: "Rene" }, { id: "a", label: "Coding tool" }, { id: "t", label: "Tests and data" }]}
+  steps={[
+    { from: "r", to: "a", text: "Speed up this export", note: "Rene gives the file, the row count and the constraint that output must not change." },
+    { from: "a", to: "r", text: "Batched version", note: "It looks right and is much faster.", tone: "compare" },
+    { from: "r", to: "t", text: "Compare old and new output", note: "Rene runs both on a copy of realistic data, with sensitive fields removed." },
+    { from: "t", to: "r", text: "Rows with no owner vanish", note: "The new query joins in a way that drops them. No existing test covered it.", tone: "bad" },
+    { from: "r", to: "a", text: "Keep them; add a test", note: "Rene fixes the cause and locks it in." },
+    { from: "r", to: "t", text: "Outputs match", note: "What Rene reports: the speed-up, the bug they caught, and that they now compare outputs for any rewrite.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="views" title="When they ask your opinion" eyebrow="03 · Views">
+
+"Will these tools replace junior engineers?" Give a view, its reason, and what would change it.
+
+<Approaches
+  items={[
+    { name: "Hype", verdict: "breaks", how: "\"AI changes everything. I use it for all my work, it's amazing.\"", bad: ["No judgment on show"] },
+    { name: "Dismissal", verdict: "breaks", how: "\"It's autocomplete. Real engineers don't need it.\"", bad: ["Sounds closed to learning"] },
+    { name: "Grounded view", verdict: "scales", how: "\"It's fast at code I can verify and risky where I can't. I let it draft tests and unfamiliar setup. For permissions and money I write the design myself and use it to review. I'd change that line if I had better ways to check.\"", good: ["A rule, a reason and a limit"] }
+  ]}
+/>
+
+</Section>

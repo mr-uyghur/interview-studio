@@ -1,0 +1,176 @@
+---
+id: "agentic-system-design/in-a-hurry/delivery"
+subtitle: "The usual design round plus one extra step at the end: showing how you would measure whether it works."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Time boxes are a guide, and every price and token count in the calculator is an estimate you should change."
+sections:
+  - id: "clock"
+    title: "Spend the time on purpose"
+    eyebrow: "01 · Order of play"
+  - id: "ask"
+    title: "Questions that change the design"
+    eyebrow: "02 · Scope"
+    checkpoint:
+      prompt: "Which requirement can you actually design and test against?"
+      options:
+        - "The agent should be accurate and safe"
+        - "No calendar change is sent unless the user approves that exact change"
+        - "The agent should behave like a good assistant"
+        - "We will use the strongest model available"
+      correctIndex: 1
+      explanation: "It names an action and a condition, so code can enforce it and a test can catch a breach."
+  - id: "worked"
+    title: "A worked run: the meeting scheduler"
+    eyebrow: "03 · Example"
+    checkpoint:
+      prompt: "A scheduling run waits hours for a colleague to reply. How should the server handle it?"
+      options:
+        - "Keep the HTTP request open until the reply arrives"
+        - "Have the model poll the inbox in a loop"
+        - "Save the run as waiting, free the worker, resume on the reply event"
+        - "Start a new conversation when the reply arrives"
+      correctIndex: 2
+      explanation: "Waiting should cost nothing. Saved state plus an event lets any worker continue."
+  - id: "close"
+    title: "Finish with proof"
+    eyebrow: "04 · Evals"
+levelExpectations:
+  mid:
+    - "Reaches a working end-to-end loop with a short list of tools."
+  senior:
+    - "Picks deep dives from the requirements and ends with a concrete eval plan."
+  staff:
+    - "Cuts the routine parts and spends the time on the riskiest behaviour and how to release changes to it."
+---
+
+<Section id="clock" title="Spend the time on purpose" eyebrow="01 · Order of play">
+
+<Steps
+  items={[
+    { title: "Requirements", text: "Three things users can do. Then targets: quality, safety, response time, cost per task, recovery.", time: "0–5" },
+    { title: "Nouns", text: "Usually a run or conversation, its steps, the pending action and an audit record.", time: "5–7" },
+    { title: "Interface", text: "Start a run, send a message, approve an action, stream progress. Keep it brief.", time: "7–10" },
+    { title: "High-level design", text: "One requirement at a time. Say which service calls the model, what it sends and what it saves.", time: "10–25" },
+    { title: "Deep dives", text: "Fix the targets the simple design misses. Name the cost of each fix.", time: "25–38" },
+    { title: "Evals", text: "Pass rules, test cases, grading, comparison and production feedback.", time: "38–45" }
+  ]}
+/>
+
+</Section>
+
+<Section id="ask" title="Questions that change the design" eyebrow="02 · Scope">
+
+The prompt is "design an agent that schedules meetings". Ask only what would move a box.
+
+<SequencePlayer
+  title="Four questions worth asking"
+  actors={[{ id: "you", label: "You" }, { id: "int", label: "Interviewer" }]}
+  steps={[
+    { from: "you", to: "int", text: "May it send invites alone?", note: "This decides whether there is an approval step." },
+    { from: "int", to: "you", text: "Ask first, every time", tone: "active", note: "So a run must be able to pause and resume." },
+    { from: "you", to: "int", text: "Who else writes to it?", note: "Replies from outsiders are untrusted text." },
+    { from: "int", to: "you", text: "Anyone with our email", tone: "active", note: "Plan for prompt injection from the start." },
+    { from: "you", to: "int", text: "Chat speed or background?", note: "This picks streaming or a queue." },
+    { from: "int", to: "you", text: "Start fast, finish later", tone: "active", note: "A quick first reply, then a background run." },
+    { from: "you", to: "int", text: "What may one run cost?", note: "A budget limits model choice and loop length." },
+    { from: "int", to: "you", text: "Under 15 cents", tone: "active", note: "An invented figure for this example, but get one." }
+  ]}
+/>
+
+</Section>
+
+<Section id="worked" title="A worked run: the meeting scheduler" eyebrow="03 · Example">
+
+Two endpoints carry it: `POST /runs` to start, and `POST /actions/{id}/approve` to release a proposed action. A stream reports progress. The user's identity comes from the signed-in session, never from the request body, because it decides whose calendar is opened. The calendar itself belongs to the provider, so do not design its storage.
+
+<ArchFlow
+  title="Meeting scheduler"
+  stages={["One loop", "Survives waiting", "Safe to send"]}
+  nodes={[
+    { id: "app", kind: "client", label: "User app", at: [0, 1] },
+    { id: "api", kind: "service", label: "Run API", at: [1.3, 1], why: "Creates runs, takes approvals and streams progress." },
+    { id: "queue", kind: "queue", label: "Run queue", at: [2.6, 1], since: 1, why: "A run that is waiting holds no server." },
+    { id: "worker", kind: "worker", label: "Agent worker", sub: "runs the loop", at: [3.9, 1], copies: 2, why: "Loads the run, calls the model, runs tools, saves after every step." },
+    { id: "model", kind: "model", label: "Model API", at: [3.9, 0] },
+    { id: "db", kind: "db", label: "Runs and steps", at: [2.6, 2.2], why: "The single record of what has happened, including pending approvals." },
+    { id: "gate", kind: "gateway", label: "Action gate", sub: "checks approval", at: [5.2, 1], since: 2, why: "Sends only what matches an approval: same people, same time, same text." },
+    { id: "cal", kind: "external", label: "Calendar + mail", at: [6.5, 1] }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "worker", until: 0 },
+    { from: "api", to: "queue", since: 1 },
+    { from: "queue", to: "worker", since: 1 },
+    { from: "api", to: "db" },
+    { from: "worker", to: "db" },
+    { from: "worker", to: "model" },
+    { from: "worker", to: "cal", until: 1 },
+    { from: "worker", to: "gate", since: 2 },
+    { from: "gate", to: "cal", since: 2 },
+    { from: "gate", to: "db", since: 2 }
+  ]}
+  flows={[
+    { id: "plan", label: "Propose a time", steps: [
+      { from: "app", to: "api", packet: "POST /runs", say: "Find 30 minutes with Priya next week." },
+      { from: "api", to: "queue", packet: "run 7", say: "The API answers at once and queues the work." },
+      { from: "queue", to: "worker", say: "Any free worker picks it up." },
+      { from: "worker", to: "model", packet: "goal + tools", say: "The model asks to see both calendars." },
+      { from: "worker", to: "gate", packet: "free/busy", say: "Reads pass straight through the gate." },
+      { from: "gate", to: "cal", packet: "lookup", say: "The lookup uses the signed-in user's own access." },
+      { from: "worker", to: "db", packet: "pending: invite", say: "The model drafts an invite. It is saved as pending, not sent." }
+    ] },
+    { id: "send", label: "Approve and send", steps: [
+      { from: "app", to: "api", packet: "approve", say: "The user sees the exact invite and approves it." },
+      { from: "api", to: "queue", packet: "resume 7", say: "Approval is just another event." },
+      { from: "queue", to: "worker", say: "A worker reloads the saved steps." },
+      { from: "worker", to: "gate", packet: "invite + key", say: "The key is the same on every retry, so a retry cannot send twice." },
+      { from: "gate", to: "cal", packet: "send", tone: "ok", say: "The invite goes out." }
+    ] },
+    { id: "crash", label: "Worker dies", steps: [
+      { from: "queue", to: "worker", packet: "run 7", say: "A worker is halfway through." },
+      { from: "worker", to: "db", packet: "crash", tone: "fail", down: ["worker"], say: "The process dies. Its claim on the run expires." },
+      { from: "queue", to: "worker", packet: "run 7 again", tone: "slow", say: "Another worker takes the run and reads what was already done." },
+      { from: "worker", to: "gate", packet: "same key", say: "If the send may have happened, the gate checks by key before trying again." }
+    ] }
+  ]}
+/>
+
+Size one run out loud. It takes a minute and shows which lever matters.
+
+<Estimator
+  title="What does one run cost?"
+  inputs={[
+    { id: "calls", label: "Model calls per run", min: 1, max: 30, value: 6, step: 1 },
+    { id: "intok", label: "Average input tokens per call (estimate)", min: 1000, max: 100000, value: 8000, log: true },
+    { id: "outtok", label: "Average output tokens per call (estimate)", min: 50, max: 5000, value: 400, log: true },
+    { id: "pin", label: "Price per million input tokens (assumed)", min: 0.1, max: 20, value: 2, log: true, unit: "$" },
+    { id: "pout", label: "Price per million output tokens (assumed)", min: 0.5, max: 100, value: 10, log: true, unit: "$" },
+    { id: "runs", label: "Runs per day", min: 100, max: 1000000, value: 10000, log: true }
+  ]}
+  outputs={[
+    { id: "one", label: "Cost per run", formula: "calls * (intok * pin + outtok * pout) / 1000000", unit: "$" },
+    { label: "Cost per day", formula: "one * runs", unit: "$" }
+  ]}
+/>
+
+</Section>
+
+<Section id="close" title="Finish with proof" eyebrow="04 · Evals">
+
+A model's output varies, so one demo proves little. Say what you would run before shipping a prompt or model change: the same cases and starting state for old and new, several times, comparing quality, time and cost. Test a part alone, such as whether a saved preference was loaded, only to explain a failure.
+
+<FollowUps
+  items={[
+    { question: "What would block a release?", signal: "Names hard failures, such as sending without approval, and separates them from quality scores that may trade off.", redFlag: "One overall accuracy number for everything." },
+    { question: "How do you grade an open-ended result?", signal: "Code checks the calendar end state. A model judge covers tone, after being compared with human labels.", redFlag: "Asking the agent whether it succeeded." },
+    { question: "How do new failures get in?", signal: "Reviews real runs, turns confirmed failures into test cases and keeps a held-out set.", redFlag: "A test set written once and never touched." }
+  ]}
+/>
+
+</Section>

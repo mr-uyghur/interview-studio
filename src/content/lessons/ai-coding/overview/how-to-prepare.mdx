@@ -1,0 +1,99 @@
+---
+id: "ai-coding/overview/how-to-prepare"
+subtitle: "Practise the whole loop on a clock, with a weaker assistant than you are used to, then fix your weakest habit."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "loop"
+    title: "One practice run"
+    eyebrow: "01 · Drill"
+    checkpoint:
+      prompt: "Why record yourself during a practice run?"
+      options:
+        - "To measure how many lines you produced"
+        - "To replay the silences and the diffs you accepted without reading"
+        - "To memorise your prompts word for word"
+        - "Because interviewers ask for the recording"
+      correctIndex: 1
+      explanation: "You do not notice silence or blind accepts while doing them. They are obvious on playback."
+  - id: "weak"
+    title: "Fix the weakest habit"
+    eyebrow: "02 · Target"
+  - id: "setup"
+    title: "Before the day"
+    eyebrow: "03 · Setup"
+    checkpoint:
+      prompt: "You always practise with your favourite agent. The interview gives you a plain chat panel. What is the main risk?"
+      options:
+        - "You type more slowly in a browser"
+        - "The language will be different"
+        - "You rely on it gathering context and running tests, which you now must do"
+      correctIndex: 2
+      explanation: "An agent reads files and runs commands for you. A chat panel may see only what you paste, so practise choosing that context."
+levelExpectations:
+  mid:
+    - "Can finish a multi-file task inside the time box."
+  senior:
+    - "Works well with a weak assistant or none for part of the session."
+  staff:
+    - "Has a repeatable routine and can explain the trade-offs it makes under time pressure."
+---
+
+<Section id="loop" title="One practice run" eyebrow="01 · Drill">
+
+Reading about this round is not enough. The hard part is doing four things at once while someone watches. The [timed AI coding mock](/practice/ai-coding) gives you a 60 minute clock, nudges and a scoring sheet. Use your own editor and assistant.
+
+<Steps items={[
+  { title: "Read", time: "8 min", text: "No prompts that change code. Run the tests and write down what already works." },
+  { title: "Plan", time: "7 min", text: "Three to five steps, each with a way to check it." },
+  { title: "Build", time: "30 min", text: "One step per cycle: say it, prompt it, read it, run it." },
+  { title: "Verify", time: "10 min", text: "Edge cases, large input, anything you skimmed." },
+  { title: "Explain", time: "5 min", text: "What it does, what it costs, what you would change next." }
+]} />
+
+</Section>
+
+<Section id="weak" title="Fix the weakest habit" eyebrow="02 · Target">
+
+Do not repeat full runs hoping to improve evenly. After each run, pick the one habit that hurt most and drill only that.
+
+<DecisionPath
+  title="What went wrong in your last run?"
+  start="q"
+  nodes={{
+    q: { ask: "Where did the time or the score go?", options: [{ label: "I did not understand the code", to: "read" }, { label: "I fought the assistant", to: "steer" }, { label: "A bug surfaced late", to: "verify" }, { label: "I went quiet", to: "talk" }] },
+    read: { answer: "Drill orientation", why: "Take any small open repository. In ten minutes, find the entry point, the main data type and one test, and explain them aloud." },
+    steer: { answer: "Drill small prompts", why: "Before each prompt, write the expected diff in one sentence: which file, which function, what rule." },
+    verify: { answer: "Drill edge cases", why: "For a finished function, list five inputs that could break it before running any of them." },
+    talk: { answer: "Drill narration", why: "Record a run. Replay it and mark every gap longer than a minute." }
+  }}
+/>
+
+</Section>
+
+<Section id="setup" title="Before the day" eyebrow="03 · Setup">
+
+<TradeoffTable
+  headers={["Check", "Your own machine", "Provided browser editor"]}
+  rows={[
+    ["Tools", "Assistant signed in, quota left, correct repo trusted", "Ask for a practice link and use it"],
+    ["Running code", "A test command that works from a clean folder", "Find the run button and where output appears"],
+    ["Screen share", "Hide notifications, keys and private files", "Close other tabs"],
+    ["Fallback", "Know how to work if the assistant stops", "Same, and expect a simpler assistant"]
+  ]}
+/>
+
+Do at least one run with the assistant limited: chat only, small model, no access to your files. If that goes well, the real setup will not surprise you.
+
+<FlipCards title="Night before" cards={[
+  { front: "What do you ask the recruiter?", back: "Format, language, allowed tools, starter code or blank folder, and whether a practice environment exists." },
+  { front: "What do you say if your tool breaks?", back: "Say it, switch to the fallback and keep going. Do not debug your setup in silence." },
+  { front: "New tool or familiar one?", back: "Familiar. Interview day is the wrong time to learn shortcuts." }
+]} />
+
+</Section>

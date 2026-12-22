@@ -1,0 +1,122 @@
+---
+id: "ai-coding/problem-breakdowns/task-scheduler"
+subtitle: "Order dependent tasks, then pack them onto a few workers so the last one finishes early."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/task-scheduler"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its later solutions and timings could not be compared."
+    - "Its starter code is not reproduced; our function, files, tie rules and example tasks are our own."
+sections:
+  - id: "ask"
+    title: "Two questions in one"
+    eyebrow: "01 · Scope"
+  - id: "who"
+    title: "Who goes first"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "Two workers are free and three tasks are ready. Which task should wait?"
+      options:
+        - "The one with the shortest chain of work behind it"
+        - "The one with the shortest duration"
+        - "The one listed last"
+        - "The one with the most dependencies"
+      correctIndex: 0
+      explanation: "A long chain cannot be done in parallel, so delaying its head delays the whole chain."
+  - id: "loop"
+    title: "The event loop and the prompt"
+    eyebrow: "03 · Direct"
+  - id: "prove"
+    title: "Review and verify"
+    eyebrow: "04 · Verify"
+    checkpoint:
+      prompt: "Your schedule has makespan 8. The tasks total 16 units on 2 workers. What can you claim?"
+      options:
+        - "Nothing without trying every schedule"
+        - "A smarter rule could reach 7"
+        - "It is optimal, because no schedule can beat 16 / 2"
+        - "The rule is optimal for all inputs"
+      correctIndex: 2
+      explanation: "Total work over workers is a lower bound. Meeting it proves this schedule optimal, not the rule."
+levelExpectations:
+  mid:
+    - "Does a topological sort and reports cycles."
+  senior:
+    - "Simulates time with a ready queue and justifies the priority rule."
+    - "Calls it a heuristic."
+  staff:
+    - "Uses lower bounds to judge results and raises retries, unknown durations and real execution."
+---
+
+<Section id="ask" title="Two questions in one" eyebrow="01 · Scope">
+
+Each task has a name, a duration and the tasks it waits for. Given some workers, return a valid order, a timeline and the **makespan**, the time the last task ends. A cycle means no answer.
+
+An order says what may come before what. A schedule also says when and on which worker.
+
+<Callout tone="note" title="Ask first">
+Can a running task be paused? (No.) Are durations exact? (Yes.) Must the makespan be the best possible? (Ask. With several workers that problem is NP-hard, so expect a good heuristic.)
+</Callout>
+
+</Section>
+
+<Section id="who" title="Who goes first" eyebrow="02 · Idea">
+
+In our example, `docs` and `lint` each take 4. The chain `parse → build → test` takes 2 + 3 + 3. Run the long single jobs first and the chain starts late.
+
+<BarCompare
+  title="Same five tasks, two workers"
+  unit="units"
+  items={[
+    { label: "Alphabetical ready list", value: 12, tone: "bad", note: "docs and lint fill both workers until t=4" },
+    { label: "Longest remaining chain first", value: 8, tone: "done", note: "parse starts at t=0" }
+  ]}
+/>
+
+Give each task a priority: its own duration plus the longest chain of tasks waiting on it. Compute these in reverse topological order.
+
+</Section>
+
+<Section id="loop" title="The event loop and the prompt" eyebrow="03 · Direct">
+
+Do not tick through time. Jump from one completion to the next.
+
+<Steps
+  items={[
+    { title: "Fill idle workers", text: "Give each the ready task with the highest priority." },
+    { title: "Jump", text: "Move the clock to the earliest end among running tasks." },
+    { title: "Release", text: "Finish every task ending then, and add newly unblocked ones to ready." },
+    { title: "Repeat", text: "Stop when nothing is ready or running." }
+  ]}
+/>
+
+```text
+graph.py has build_graph and topo_order (None on a cycle).
+In solution.py write schedule_tasks(tasks, workers):
+event-driven, a max-priority ready heap (priority = duration
+plus longest downstream chain, then name), lowest free worker
+first. Drain all completions at one time before assigning.
+```
+
+</Section>
+
+<Section id="prove" title="Review and verify" eyebrow="04 · Verify">
+
+<FlipCards
+  cards={[
+    { front: "It walks the topological order and gives each task to the earliest free worker.", back: "A bug unless the start is also at least the latest end among its dependencies. Even then, a worker can sit idle behind a blocked task." },
+    { front: "It assigns as soon as one task finishes.", back: "If two end at the same time, the higher-priority successor of the second one is missed." },
+    { front: "A cycle returns a short order.", back: "Kahn's algorithm stops early on a cycle. Compare the order's length with the task count." },
+    { front: "It calls the result optimal.", back: "Longest chain first is a heuristic. Any rule that never idles a worker while work is ready stays within 2 − 1/m of optimal for m workers." }
+  ]}
+/>
+
+Write an invariant checker: every task appears once, no worker overlaps itself, nothing starts before its dependencies end, and the makespan is at least both the longest chain and total work divided by workers. It catches bugs on random graphs where you have no expected answer.
+
+**Next stage:** to run real tasks, keep the ready heap but replace the clock with completion callbacks, and decide what a failure does to its dependents.
+
+</Section>

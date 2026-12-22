@@ -4,7 +4,6 @@ import {
   compareRingRemapping,
   fnv1a32,
 } from '../math/consistentHash';
-import { simulateTicketmaster } from '../math/contention';
 import { computeQueueTelemetry, quorumCheck } from '../math/queueing';
 
 describe('queueing math', () => {
@@ -161,78 +160,5 @@ describe('consistent hashing ring', () => {
     expect(salted.maxLoadPct).toBeLessThan(unsalted.maxLoadPct);
     expect(salted.stdDevPct).toBeLessThan(unsalted.stdDevPct);
     expect(salted.hotKeyTargets).toHaveLength(8);
-  });
-});
-
-describe('ticketmaster contention simulation', () => {
-  it('shows bad DB locks collapsing under flash-sale load vs great Redis+VirtualQueue thriving', () => {
-    const badResult = simulateTicketmaster({
-      totalQps: 18000,
-      deepDiveFocus: 'seat-lock',
-      tiers: {
-        'seat-lock': 'bad',
-        'view-scaling': 'bad',
-        'waiting-queue': 'bad',
-        search: 'bad',
-      },
-      flashSaleSpike: true,
-      cacheCrashed: false,
-    });
-
-    const greatResult = simulateTicketmaster({
-      totalQps: 18000,
-      deepDiveFocus: 'seat-lock',
-      tiers: {
-        'seat-lock': 'great',
-        'view-scaling': 'great',
-        'waiting-queue': 'great',
-        search: 'great',
-      },
-      flashSaleSpike: true,
-      cacheCrashed: false,
-    });
-
-    expect(badResult.overall.status).toBe('saturated');
-    expect(badResult.overall.errorRatePct).toBeGreaterThan(30);
-    expect(badResult.overall.p99Ms).toBeGreaterThan(1000);
-    expect(badResult.overall.dbLockContentionPct).toBeGreaterThan(70);
-
-    expect(greatResult.overall.p99Ms).toBeLessThan(badResult.overall.p99Ms * 0.15);
-    expect(greatResult.overall.errorRatePct).toBeLessThan(5);
-    expect(greatResult.overall.oversellRiskPct).toBe(0);
-    expect(greatResult.overall.dbLockContentionPct).toBeLessThan(
-      badResult.overall.dbLockContentionPct
-    );
-  });
-
-  it('degrades noticeably when Redis/edge cache crashes under high traffic', () => {
-    const healthy = simulateTicketmaster({
-      totalQps: 25000,
-      deepDiveFocus: 'view-scaling',
-      tiers: {
-        'seat-lock': 'great',
-        'view-scaling': 'great',
-        'waiting-queue': 'great',
-        search: 'great',
-      },
-      cacheCrashed: false,
-    });
-
-    const crashed = simulateTicketmaster({
-      totalQps: 25000,
-      deepDiveFocus: 'view-scaling',
-      tiers: {
-        'seat-lock': 'great',
-        'view-scaling': 'great',
-        'waiting-queue': 'great',
-        search: 'great',
-      },
-      cacheCrashed: true,
-    });
-
-    expect(crashed.overall.effectiveOriginQps).toBeGreaterThan(
-      healthy.overall.effectiveOriginQps
-    );
-    expect(crashed.overall.p99Ms).toBeGreaterThan(healthy.overall.p99Ms);
   });
 });

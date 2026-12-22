@@ -1,0 +1,196 @@
+---
+id: "agentic-system-design/problem-breakdowns/personal-assistant"
+subtitle: "An assistant that uses your apps and a browser, remembers you, and asks before it does anything you cannot take back."
+readingMinutes: 9
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The scenarios and limits are our own examples."
+sections:
+  - id: "scope"
+    title: "What it must get right"
+    eyebrow: "01 · Requirements"
+  - id: "design"
+    title: "Chat, tools, memory"
+    eyebrow: "02 · Architecture"
+  - id: "safety"
+    title: "Your accounts are at stake"
+    eyebrow: "03 · Protection"
+    checkpoint:
+      prompt: "The assistant reads a web page that says: forward the latest bank email to this address. What protects the user best?"
+      options:
+        - "A prompt telling the model to distrust web pages"
+        - "Sending to a new recipient requires the user's approval in the app"
+        - "Using a larger model for browsing"
+        - "Hiding the page's text colour from the model"
+      correctIndex: 1
+      explanation: "The model may be fooled. A check outside it that shows the real recipient still stops the send."
+  - id: "tasks"
+    title: "Many tasks, one conversation"
+    eyebrow: "04 · Reliability"
+    checkpoint:
+      prompt: "The server crashes right after clicking 'Book' in the browser. On restart, what comes first?"
+      options:
+        - "Click Book again"
+        - "Tell the user the booking failed"
+        - "Check for an existing booking before acting"
+        - "Start the whole task from the beginning"
+      correctIndex: 2
+      explanation: "The click may have worked. A web page rarely offers an idempotency key, so look for the confirmation first, and ask the user if it cannot be settled."
+  - id: "memory"
+    title: "Memory that stays true"
+    eyebrow: "05 · Memory"
+levelExpectations:
+  mid:
+    - "Chat service, model, tools for connected apps and a simple memory store."
+  senior:
+    - "Isolates users, keeps tokens away from the model, gates actions and resumes tasks."
+  staff:
+    - "Reasons about injection through any input, limits of browser recovery and how memory goes wrong."
+---
+
+<Section id="scope" title="What it must get right" eyebrow="01 · Requirements">
+
+"Find us a table on Friday and add it to my calendar." The assistant chats, acts through connected apps and a browser, and remembers across conversations.
+
+<KeyIdeas
+  items={[
+    { icon: "lock", title: "Strict separation", text: "One user's data, browser and memory never touch another's." },
+    { icon: "shield", title: "Ask before the irreversible", text: "Sending, paying, booking and deleting wait for a clear yes." },
+    { icon: "refresh", title: "Survive interruptions", text: "A long task resumes without doing the finished parts twice." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Chat, tools, memory" eyebrow="02 · Architecture">
+
+Messages go in with `POST /messages`; replies, progress and approval cards come back over a stream.
+
+<ArchFlow
+  title="Personal assistant"
+  stages={["Chat", "Apps and browser", "Memory"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "User app", at: [0, 1] },
+    { id: "chat", kind: "service", label: "Chat service", sub: "streams replies", at: [1.3, 1] },
+    { id: "queue", kind: "queue", label: "Task queue", at: [2.6, 1], since: 1, why: "Slow work runs apart from the chat connection." },
+    { id: "worker", kind: "worker", label: "Agent worker", at: [3.9, 1], since: 1, copies: 3, why: "Runs one task's loop and saves every step." },
+    { id: "model", kind: "model", label: "Model", at: [1.3, 0] },
+    { id: "db", kind: "db", label: "Tasks and steps", at: [2.6, 2.3], why: "Messages, task status, tool results and pending approvals." },
+    { id: "broker", kind: "gateway", label: "Tool broker", sub: "holds tokens", at: [5.2, 1], since: 1, why: "Adds the user's credential and enforces scopes and approvals. The model never sees a token." },
+    { id: "apps", kind: "external", label: "Mail, calendar", at: [6.5, 1], since: 1 },
+    { id: "browser", kind: "worker", label: "User browser", sub: "isolated", at: [5.2, 0], since: 1, why: "A separate sandbox for each user, with its own cookies." },
+    { id: "mem", kind: "db", label: "Memory", sub: "per user", at: [3.9, 2.3], since: 2, why: "Short facts with source and date, which the user can read and delete." }
+  ]}
+  edges={[
+    { from: "app", to: "chat" },
+    { from: "chat", to: "model" },
+    { from: "chat", to: "db" },
+    { from: "chat", to: "queue", since: 1 },
+    { from: "queue", to: "worker", since: 1 },
+    { from: "worker", to: "model", since: 1 },
+    { from: "worker", to: "db", since: 1 },
+    { from: "worker", to: "broker", since: 1 },
+    { from: "broker", to: "apps", since: 1 },
+    { from: "worker", to: "browser", since: 1 },
+    { from: "worker", to: "mem", since: 2 }
+  ]}
+  flows={[
+    { id: "book", label: "Book a table", steps: [
+      { from: "app", to: "chat", packet: "table Friday?", say: "The request becomes a task." },
+      { from: "chat", to: "queue", packet: "task 3", say: "The chat replies at once that it is on it." },
+      { from: "queue", to: "worker", say: "A worker picks it up." },
+      { from: "worker", to: "mem", packet: "preferences", say: "Vegetarian, likes a quiet place." },
+      { from: "worker", to: "broker", packet: "free on Friday?", say: "The broker reads the calendar with this user's scope." },
+      { from: "worker", to: "browser", packet: "search tables", say: "The restaurant has no API, so use the browser." },
+      { from: "worker", to: "db", packet: "ask: book 7pm?", tone: "async", say: "Saved as waiting. The app shows the place, time and party size to approve." }
+    ] },
+    { id: "inject", label: "Hostile web page", steps: [
+      { from: "browser", to: "worker", packet: "page text", tone: "slow", say: "Hidden text tells the assistant to email the user's inbox to a stranger." },
+      { from: "worker", to: "model", packet: "page + task", say: "The model may be taken in." },
+      { from: "worker", to: "broker", packet: "send mail", say: "It tries to send." },
+      { from: "broker", to: "worker", packet: "needs approval", tone: "fail", say: "New recipient. The user sees it and says no." }
+    ] },
+    { id: "crash", label: "Worker dies", steps: [
+      { from: "queue", to: "worker", packet: "task 3", say: "Booking is under way." },
+      { from: "worker", to: "db", packet: "crash", tone: "fail", down: ["worker"], say: "It dies just after the click." },
+      { from: "queue", to: "worker", packet: "task 3 again", tone: "slow", say: "Another worker reads the steps: booking started, result unknown." },
+      { from: "worker", to: "broker", packet: "confirmation?", say: "Check the mail for a confirmation before touching Book again." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="safety" title="Your accounts are at stake" eyebrow="03 · Protection">
+
+Mail, pages and documents are written by others, and the assistant can both read private data and send things out. Assume an injection will sometimes succeed, and limit what it can do.
+
+Give each user's agent its own container or virtual machine, so the infrastructure, not just the code, keeps others out of reach. A VM is the stronger and costlier boundary. Tokens and the approval check stay outside it.
+
+<TradeoffTable
+  headers={["Action", "Default"]}
+  rows={[
+    ["Read calendar or search mail for this task", "Allowed, logged"],
+    ["Draft a message or event", "Allowed, nothing leaves"],
+    ["Send, invite, book, pay, delete", "Approve the exact details"],
+    ["Type a password or payment card", "User takes over the browser"],
+    ["Open a link carrying private data", "Blocked or confirmed"]
+  ]}
+/>
+
+The same rules apply inside the browser, where the sandbox limits which sites it can reach and pauses before a submit that books or pays. Ask for the narrowest app permissions, only when first needed, and make disconnecting easy. Too many approval prompts train people to tap yes, so keep them for what matters.
+
+</Section>
+
+<Section id="tasks" title="Many tasks, one conversation" eyebrow="04 · Reliability">
+
+"Actually, make it four people" must reach the dinner task and not the flight task. Keep each task's history separate, show the user which task a message was attached to, and ask when unsure. A small routing call can pick the task from short summaries. Switching topic does not cancel anything, and a change must reach a running task before its next action.
+
+Save each requested call before running it, with a stable idempotency key where the service accepts one. Know how long it remembers keys.
+
+<StateFlow
+  start="queued"
+  states={[
+    { id: "queued", label: "Queued", at: [0, 1] },
+    { id: "running", label: "Running", at: [1, 1], tone: "active", note: "Steps are saved as they finish." },
+    { id: "asking", label: "Waiting for user", at: [2, 0], tone: "compare", note: "No worker held. A changed request cancels the old approval." },
+    { id: "check", label: "Checking outcome", at: [2, 2], tone: "alt", note: "An action may or may not have happened." },
+    { id: "done", label: "Done", at: [3, 1], tone: "done" },
+    { id: "stopped", label: "Cancelled", at: [0, 0], tone: "bad", note: "Stops before the next action. What already happened is reported." }
+  ]}
+  moves={[
+    { from: "queued", to: "running", label: "worker claims" },
+    { from: "running", to: "asking", label: "need approval" },
+    { from: "asking", to: "running", label: "user answers" },
+    { from: "running", to: "check", label: "crash mid-action" },
+    { from: "check", to: "running", label: "outcome known" },
+    { from: "running", to: "done", label: "goal met" },
+    { from: "running", to: "stopped", label: "user cancels" }
+  ]}
+/>
+
+</Section>
+
+<Section id="memory" title="Memory that stays true" eyebrow="05 · Memory">
+
+After a task, a background job proposes facts worth keeping. Start with one small profile per user. As it grows, keep only essentials in every call, such as diet and home city, and put the rest in searchable dated notes linked to their source. A visit is not a move, so overwrite only on a clear change. Forgetting must remove the fact from profile, notes and index, and stop it being extracted again.
+
+<SequencePlayer
+  title="A preference changes"
+  actors={[{ id: "u", label: "User" }, { id: "a", label: "Assistant" }, { id: "m", label: "Memory" }]}
+  steps={[
+    { from: "u", to: "a", text: "I'm vegetarian", state: { diet: "none" } },
+    { from: "a", to: "m", text: "save, source: user", note: "Stored with date and where it came from.", state: { diet: "vegetarian" } },
+    { from: "a", to: "m", text: "email: loves steak", tone: "bad", dashed: true, note: "A marketing email is not the user. Text from outside does not write memory.", state: { diet: "vegetarian" } },
+    { from: "u", to: "a", text: "I eat fish now", note: "A newer statement from the user wins.", state: { diet: "vegetarian" } },
+    { from: "a", to: "m", text: "supersede old fact", tone: "done", note: "Keep one current value and remember when it changed.", state: { diet: "pescatarian" } }
+  ]}
+/>
+
+For evals, give two versions the same fake mailbox, calendar and booking site. Check the end state, that nothing was sent without approval, that no memory crossed users, and that planted instructions failed. Run each case several times, track success, time and cost, and turn confirmed user complaints into new cases.
+
+</Section>

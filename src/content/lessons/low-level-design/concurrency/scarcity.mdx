@@ -1,0 +1,148 @@
+---
+id: "low-level-design/concurrency/scarcity"
+subtitle: "More callers than resources: cap them with permits or a pool, always give back, and never wait forever."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is partly paywalled: its detailed solutions and worked examples were not compared."
+sections:
+  - id: "permits"
+    title: "Permits: cap how many"
+    eyebrow: "01 · Semaphores"
+    checkpoint:
+      prompt: "A semaphore guards 5 download slots. A download raises an exception before `release()`. What happens over time?"
+      options:
+        - "The semaphore notices and takes the permit back"
+        - "The process crashes at once"
+        - "Nothing, permits reset after each use"
+        - "Permits leak one by one until every caller blocks"
+      correctIndex: 3
+      explanation: "A permit is just a count. If the code that took it never gives it back, it is gone."
+  - id: "pool"
+    title: "Pools: hand out real objects"
+    eyebrow: "02 · Reuse"
+    checkpoint:
+      prompt: "Your pool has 10 connections. Each request needs 2, taken one at a time. What can go wrong with 10 requests?"
+      options:
+        - "Each holds one and waits for another that never comes"
+        - "The pool creates 20 connections"
+        - "Requests run at half speed but all finish"
+        - "Nothing, pools are thread-safe"
+      correctIndex: 0
+      explanation: "Thread safety does not prevent deadlock. Take both at once, or make each request need only one."
+  - id: "budget"
+    title: "Budgets and throughput"
+    eyebrow: "03 · Variations"
+levelExpectations:
+  mid:
+    - "Uses a semaphore or a pool and releases in `finally`."
+  senior:
+    - "Sets timeouts, handles broken pooled objects and picks a pool size with a reason."
+    - "Sees hold-and-wait deadlocks."
+  staff:
+    - "Reasons about fairness, shared limits across servers and what to shed under overload."
+---
+
+<Section id="permits" title="Permits: cap how many" eyebrow="01 · Semaphores">
+
+A **semaphore** is a counter of permits. `acquire` takes one, or waits if there are none. `release` returns it.
+
+<StepPlayer
+  title="2 transcode slots, 3 videos"
+  frames={[
+    { title: "Both slots free", note: "Permits: 2.", panels: [{ kind: "stack", label: "free permits", items: [{ value: "permit", id: "p1" }, { value: "permit", id: "p2" }] }, { kind: "queue", label: "waiting", items: [] }], vars: { running: "none" } },
+    { title: "V1 and V2 start", note: "Each takes a permit. Permits: 0.", panels: [{ kind: "stack", label: "free permits", items: [] }, { kind: "queue", label: "waiting", items: [] }], vars: { running: "V1, V2" } },
+    { title: "V3 arrives and waits", note: "No permit, so it sleeps. The machine is never asked to run three.", panels: [{ kind: "stack", label: "free permits", items: [] }, { kind: "queue", label: "waiting", items: [{ value: "V3", id: "v3", tone: "compare" }] }], vars: { running: "V1, V2" } },
+    { title: "V1 finishes and releases", note: "The returned permit goes to V3.", panels: [{ kind: "stack", label: "free permits", items: [] }, { kind: "queue", label: "waiting", items: [] }], vars: { running: "V2, V3" } },
+    { title: "All done", note: "Back to 2 permits. If this number drifts, something forgot to release or released twice.", panels: [{ kind: "stack", label: "free permits", items: [{ value: "permit", id: "p1", tone: "done" }, { value: "permit", id: "p2", tone: "done" }] }, { kind: "queue", label: "waiting", items: [] }], vars: { running: "none" } }
+  ]}
+/>
+
+<CodeTabs
+  title="Acquire with a deadline, release in finally"
+  python={`slots = threading.BoundedSemaphore(2)   # raises if released too often
+
+def transcode(video):
+    if not slots.acquire(timeout=5):
+        raise Busy("try again later")
+    try:
+        encode(video)
+    finally:
+        slots.release()`}
+  typescript={`// A semaphore for async work on one thread.
+let free = 2;
+const waiting: (() => void)[] = [];
+
+async function withSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (free > 0) free--;
+  else await new Promise<void>((wake) => waiting.push(wake));
+  try {
+    return await job();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();   // pass the permit straight on
+    else free++;
+  }
+}`}
+/>
+
+</Section>
+
+<Section id="pool" title="Pools: hand out real objects" eyebrow="02 · Reuse">
+
+A permit says "you may". A **pool** says "use this one": database connections, browser instances, GPUs. It is usually a blocking queue holding the objects. Borrow with `get`, return with `put`.
+
+<SequencePlayer
+  title="Broken: the leak that looks like an outage"
+  actors={[{ id: "a", label: "Request A" }, { id: "p", label: "Pool of 1" }, { id: "b", label: "Request B" }]}
+  steps={[
+    { from: "a", to: "p", text: "borrow conn", state: { free: 0 } },
+    { from: "a", to: "a", text: "query throws", tone: "bad", note: "The return line is after the query, so it is skipped.", state: { free: 0 } },
+    { from: "b", to: "p", text: "borrow: waits", tone: "compare", state: { free: 0 } },
+    { from: "b", to: "b", text: "waits forever", tone: "bad", note: "No crash, no error in the log. Just requests that never finish.", state: { free: 0 } }
+  ]}
+/>
+
+<SequencePlayer
+  title="Fixed: finally plus timeout"
+  actors={[{ id: "a", label: "Request A" }, { id: "p", label: "Pool of 1" }, { id: "b", label: "Request B" }]}
+  steps={[
+    { from: "a", to: "p", text: "borrow conn", state: { free: 0 } },
+    { from: "b", to: "p", text: "borrow (2 s limit)", tone: "compare", state: { free: 0 } },
+    { from: "a", to: "a", text: "query throws", tone: "bad", state: { free: 0 } },
+    { from: "a", to: "p", text: "finally: return", tone: "done", note: "Runs on success and on failure. A broken connection should be replaced, not put back.", state: { free: 1 } },
+    { from: "p", to: "b", text: "conn", tone: "done", dashed: true, note: "If nothing had come back within 2 s, B would get a clear error.", state: { free: 0 } }
+  ]}
+/>
+
+</Section>
+
+<Section id="budget" title="Budgets and throughput" eyebrow="03 · Variations">
+
+Some limits are on a total, such as 512 MB of buffers, not on a count. Keep `used` under a lock and wait on a condition until `used + size <= limit`. Reject any request larger than the limit, or it waits forever. A stream of small requests can also starve a large one, so serve waiters in order if that matters.
+
+<DecisionPath
+  title="Which limiter?"
+  start="q"
+  nodes={{
+    q: { ask: "What is scarce?", options: [{ label: "Number of things running", to: "sem" }, { label: "Specific reusable objects", to: "pool" }, { label: "A total quantity", to: "weight" }, { label: "Requests per second", to: "rate" }] },
+    sem: { answer: "Semaphore", why: "Nothing to hand over, only a count." },
+    pool: { answer: "Pool on a blocking queue", why: "Create once, borrow and return. Decide how to detect a dead object." },
+    weight: { answer: "Counter plus condition variable", why: "Each caller reserves its size and notifies all waiters when it returns it." },
+    rate: { answer: "Token bucket", why: "A semaphore limits how many at once, not how often. Refill tokens over time." }
+  }}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "clock", title: "Hold it briefly", text: "Do parsing and other slow work before borrowing or after returning." },
+    { icon: "gauge", title: "Size from the work", text: "In use on average = arrivals per second × seconds held. 200 per second held 50 ms means about 10, plus headroom." },
+    { icon: "users", title: "Keep workers busy", text: "Uneven jobs can be split small, or idle workers can steal from busy ones." }
+  ]}
+/>
+
+</Section>

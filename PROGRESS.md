@@ -6,7 +6,7 @@ the next open item below. The table is generated from the files on disk, so it i
 ## Lessons
 
 <!-- table -->
-**224 of 280 lessons meet the standard.**
+**280 of 280 lessons meet the standard.**
 
 | Section | Done | Left |
 | --- | --- | --- |
@@ -35,20 +35,20 @@ the next open item below. The table is generated from the files on disk, so it i
 | ai-coding/overview | 4/4 | done |
 | ai-coding/fundamentals | 5/5 | done |
 | ai-coding/sessions | 1/1 | done |
-| ai-coding/patterns | 0/7 | write: backtracking, data-structure-design, dynamic-programming, graph-search, greedy-algorithms, string-matching, topological-sort |
-| ai-coding/problem-breakdowns | 1/13 | write: card-game, connect-four, friend-recommender, inventory-packer, kitchen-orders, maximize-unique-chars, maze-solver, nonogram-solver, route-planner, spell-checker, task-scheduler, word-container |
+| ai-coding/patterns | 7/7 | done |
+| ai-coding/problem-breakdowns | 13/13 | done |
 | low-level-design/in-a-hurry | 5/5 | done |
-| low-level-design/concurrency | 0/4 | write: intro, correctness, coordination, scarcity |
-| low-level-design/problem-breakdowns | 1/9 | write: bookmyshow, connect-four, elevator, file-system, inventory-management, logging-service, parking-lot, rate-limiter |
+| low-level-design/concurrency | 4/4 | done |
+| low-level-design/problem-breakdowns | 9/9 | done |
 | ml-system-design/in-a-hurry | 2/2 | done |
 | ml-system-design/core-concepts | 4/4 | done |
-| ml-system-design/problem-breakdowns | 0/3 | write: bot-detection, harmful-content, video-recommendations |
+| ml-system-design/problem-breakdowns | 3/3 | done |
 | agentic-system-design/in-a-hurry | 2/2 | done |
-| agentic-system-design/core-concepts | 2/5 | write: context-engineering, rag, evals |
-| agentic-system-design/problem-breakdowns | 0/4 | write: support-agent, code-review-bot, incident-investigation-agent, personal-assistant |
-| behavioral/course | 0/10 | write: why-the-behavioral-matters, decode-how-behavioral-interviews-work, select-choosing-responses-strategically, deliver-telling-a-good-story, preparing-for-the-big-three-questions, answering-ai-questions, adapting-to-big-tech-behaviorals, special-interview-types, common-pitfalls, practicing |
-| behavioral/workspace | 0/1 | write: story-builder |
-| salary-negotiation/guide | 0/4 | write: introduction, knowing-who-youre-talking-to, compensation-breakdown, how-to-negotiate |
+| agentic-system-design/core-concepts | 5/5 | done |
+| agentic-system-design/problem-breakdowns | 4/4 | done |
+| behavioral/course | 10/10 | done |
+| behavioral/workspace | 1/1 | done |
+| salary-negotiation/guide | 4/4 | done |
 <!-- /table -->
 
 ## Everything else
@@ -56,12 +56,12 @@ the next open item below. The table is generated from the files on disk, so it i
 - [x] Shared visuals: step-by-step player, 3D architecture diagrams, 3D concept scenes, widgets (`/dev/visuals`)
 - [x] Automatic checks for lessons and coding specs (`pnpm check:lesson`)
 - [x] Agentic System Design track added to the curriculum (it was missing)
-- [ ] Remove the old two-pointer trace system (`sandbox/traces`, `ArrayPointerViz`, `traceLines.test.ts`)
-- [ ] Practice: quizzes, timed mocks, code review drill
-- [ ] Behavioral Story Builder screen and API
-- [ ] Study path
-- [ ] Quick references for the new lessons
-- [ ] Final review: originality check against source pages, both themes, build
+- [x] Old two-pointer trace system and the unused Ticketmaster stage removed
+- [x] Practice: timed mocks, code review drills, quiz over every lesson
+- [x] Behavioral story bank: screen, API, and inside the lesson
+- [x] Study paths for system design and DSA (`/paths/system-design`, `/paths/dsa`)
+- [x] Quick references for the new lessons
+- [ ] Final review: originality check against source pages, both themes, phone width, build
 
 ## Decisions
 

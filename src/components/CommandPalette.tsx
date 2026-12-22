@@ -13,7 +13,8 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
-import { allGuides, allModules, getModuleById } from '@/content/curriculum';
+import { allGuides, allModules, getModuleById, practiceSurfaces } from '@/content/curriculum';
+import { STUDY_PATHS } from '@/content/paths';
 import { QUICK_REFERENCES } from '@/content/quick-references';
 import { useStudyData, useUi } from './AppProvider';
 
@@ -37,6 +38,12 @@ function fuzzyScore(haystack: string, query: string): number {
   }
   return qi === q.length ? 20 : 0;
 }
+
+const PAGES = [
+  ...practiceSurfaces.map((s) => ({ title: s.title, href: `/practice/${s.slug}` })),
+  { title: 'Your stories', href: '/practice/stories' },
+  ...STUDY_PATHS.map((p) => ({ title: p.title, href: `/paths/${p.slug}` })),
+];
 
 const GROUP_HEADING_CLASS =
   'mb-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-ink-muted';
@@ -79,19 +86,11 @@ export function CommandPalette() {
       .slice(0, trimmed ? 12 : 8)
       .map((item) => item.mod);
 
-    const plannedSyllabus = allModules
-      .filter((mod) => mod.status !== 'live')
-      .map((mod) => ({
-        mod,
-        score: fuzzyScore(
-          `${mod.title} ${mod.track} ${mod.section} ${mod.slug} ${mod.companyTags.join(' ')}`,
-          trimmed
-        ),
-      }))
+    const pages = PAGES.map((page) => ({ page, score: fuzzyScore(`${page.title} practice path`, trimmed) }))
       .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, trimmed ? 12 : 4)
-      .map((item) => item.mod);
+      .sort((x, y) => y.score - x.score)
+      .slice(0, trimmed ? 6 : 3)
+      .map((item) => item.page);
 
     const matchedGuides = allGuides
       .map((guide) => ({
@@ -138,7 +137,7 @@ export function CommandPalette() {
 
     return {
       authoredLessons,
-      plannedSyllabus,
+      pages,
       matchedGuides,
       matchedRefs,
       matchedNotes,
@@ -154,7 +153,7 @@ export function CommandPalette() {
 
   const hasResults =
     results.authoredLessons.length > 0 ||
-    results.plannedSyllabus.length > 0 ||
+    results.pages.length > 0 ||
     results.matchedGuides.length > 0 ||
     results.matchedRefs.length > 0 ||
     results.matchedNotes.length > 0;
@@ -175,7 +174,7 @@ export function CommandPalette() {
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search authored lessons, planned syllabus, guides, or pinned notes..."
+              placeholder="Search lessons, practice, guides and notes"
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
             />
             <button
@@ -196,7 +195,7 @@ export function CommandPalette() {
             )}
 
             {results.authoredLessons.length > 0 && (
-              <Command.Group heading="Authored Lessons" className={GROUP_HEADING_CLASS}>
+              <Command.Group heading="Lessons" className={GROUP_HEADING_CLASS}>
                 {results.authoredLessons.map((mod) => (
                   <Command.Item
                     key={mod.id}
@@ -214,9 +213,6 @@ export function CommandPalette() {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
-                        Authored
-                      </span>
                       <span className="font-mono text-xs text-ink-muted">
                         {mod.readingMinutes ?? mod.estimatedMinutes}m
                       </span>
@@ -226,27 +222,17 @@ export function CommandPalette() {
               </Command.Group>
             )}
 
-            {results.plannedSyllabus.length > 0 && (
-              <Command.Group heading="Planned Syllabus" className={GROUP_HEADING_CLASS}>
-                {results.plannedSyllabus.map((mod) => (
+            {results.pages.length > 0 && (
+              <Command.Group heading="Practice and paths" className={GROUP_HEADING_CLASS}>
+                {results.pages.map((page) => (
                   <Command.Item
-                    key={mod.id}
-                    value={`planned-${mod.id}`}
-                    onSelect={() => navigate(`/learn/${mod.id}`)}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-ink-secondary aria-selected:bg-subtle aria-selected:text-ink"
+                    key={page.href}
+                    value={`page-${page.href}`}
+                    onSelect={() => navigate(page.href)}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-ink aria-selected:bg-subtle"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Layers className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-                      <div className="min-w-0 truncate">
-                        <span className="font-medium">{mod.title}</span>
-                        <span className="ml-2 text-xs text-ink-muted">
-                          {mod.track} / {mod.section}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-subtle px-2 py-0.5 text-xs text-ink-muted">
-                      Planned
-                    </span>
+                    <Layers className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+                    <span className="truncate font-medium">{page.title}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

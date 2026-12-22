@@ -1,0 +1,170 @@
+---
+id: "ai-coding/patterns/topological-sort"
+subtitle: "Recognise an ordering problem behind plugin loading, and catch a false cycle caused by a duplicated line."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The plugin example, prompt, bug and tests are our own."
+sections:
+  - id: "arrows"
+    title: "Before and after"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "The config says web: [api]. web requires api. Which way should the edge point for load order?"
+      options:
+        - "From api to web"
+        - "From web to api"
+        - "Both ways"
+        - "No edge is needed"
+      correctIndex: 0
+      explanation: "Point edges from what must happen first. Then a node is ready when all its incoming edges are done."
+  - id: "contract"
+    title: "Fix the contract first"
+    eyebrow: "02 · Specify"
+  - id: "phantom"
+    title: "The cycle that is not there"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "Kahn's algorithm finishes having output 7 of 10 nodes. What does that mean?"
+      options:
+        - "The input had 3 duplicates"
+        - "3 nodes have no dependencies"
+        - "Some nodes are on a cycle or depend on one"
+        - "The sort needs another pass"
+      correctIndex: 2
+      explanation: "Nodes on a cycle never reach zero waiting, and neither does anything downstream. This holds only if the counts are right."
+levelExpectations:
+  mid:
+    - "Draws the direction correctly and produces a valid order."
+    - "Reports a cycle instead of returning part of a list."
+  senior:
+    - "Checks dirty input: duplicates, unlisted dependencies, self-dependency."
+    - "Tests that order is valid, not that it equals one exact list."
+  staff:
+    - "Turns the order into parallel waves and says what happens when one step fails."
+---
+
+<Section id="arrows" title="Before and after" eyebrow="01 · Recognise">
+
+"Plugins declare what they require. Load them so each one finds its requirements already there."
+
+Words like requires, blocks, after and prerequisite describe arrows. Ordering items so every arrow points forward is a [topological sort](/learn/code/graphs/topological-sort), and it only exists when the arrows form no loop.
+
+<KeyIdeas items={[
+  { icon: "branch", title: "Direction", text: "Draw each arrow from the thing that goes first." },
+  { icon: "refresh", title: "Loops", text: "A loop means no order exists. That is an error to report, with names." },
+  { icon: "layers", title: "Ties", text: "Many orders can be valid. Ask if output must be stable between runs." }
+]} />
+
+<AlgoTrace spec="code/graphs/course-schedule-ii" title="Take whatever has nothing left to wait for" />
+
+</Section>
+
+<Section id="contract" title="Fix the contract first" eyebrow="02 · Specify">
+
+The algorithm is well known. The mistakes come from input the prompt never described.
+
+```text
+install_order(needs): needs maps a plugin to the plugins it requires.
+Return all plugins, each after its requirements.
+A dependency may be missing as a key, or be listed twice.
+Raise ValueError on a cycle. Never return a partial list. Use Kahn's.
+```
+
+<TradeoffTable
+  headers={["Method", "Good at", "Watch for"]}
+  rows={[
+    ["Kahn's (count what each waits on)", "Cycle check is one length comparison; gives waves", "Counts must match the edges"],
+    ["Depth-first search", "Printing the loop itself", "Needs a third 'in progress' colour; deep recursion"]
+  ]}
+/>
+
+</Section>
+
+<Section id="phantom" title="The cycle that is not there" eyebrow="03 · Verify">
+
+<CodeTabs title="install_order from the assistant" python={`from collections import defaultdict, deque
+
+def install_order(needs):
+    """needs: plugin -> list of plugins it requires."""
+    users = defaultdict(set)
+    waiting = {}
+    for plugin, deps in needs.items():
+        waiting.setdefault(plugin, 0)
+        for dep in deps:
+            waiting.setdefault(dep, 0)
+            users[dep].add(plugin)
+            waiting[plugin] += 1
+
+    ready = deque(p for p in waiting if waiting[p] == 0)
+    order = []
+    while ready:
+        done = ready.popleft()
+        order.append(done)
+        for plugin in users[done]:
+            waiting[plugin] -= 1
+            if waiting[plugin] == 0:
+                ready.append(plugin)
+
+    if len(order) < len(waiting):
+        raise ValueError("dependency cycle")
+    return order
+`} typescript={`/** needs: plugin -> list of plugins it requires. */
+function installOrder(needs: Record<string, string[]>): string[] {
+  const users = new Map<string, Set<string>>();
+  const waiting = new Map<string, number>();
+  for (const [plugin, deps] of Object.entries(needs)) {
+    if (!waiting.has(plugin)) waiting.set(plugin, 0);
+    for (const dep of deps) {
+      if (!waiting.has(dep)) waiting.set(dep, 0);
+      if (!users.has(dep)) users.set(dep, new Set());
+      users.get(dep)!.add(plugin);
+      waiting.set(plugin, waiting.get(plugin)! + 1);
+    }
+  }
+
+  const order = [...waiting.keys()].filter((p) => waiting.get(p) === 0);
+  for (let i = 0; i < order.length; i++) {
+    for (const plugin of users.get(order[i]) ?? []) {
+      waiting.set(plugin, waiting.get(plugin)! - 1);
+      if (waiting.get(plugin) === 0) order.push(plugin);
+    }
+  }
+
+  if (order.length < waiting.size) throw new Error('dependency cycle');
+  return order;
+}
+`} />
+
+<TryFirst question="api lists db twice. No loop exists, yet it raises 'dependency cycle'. Find the mismatch.">
+
+`users` is a set, so db knows about api once. `waiting` counts every entry, so api waits for two. Loading db brings it down to 1 and it never reaches 0.
+
+Loop over `set(deps)` (TypeScript: `new Set(deps)`), so both structures count the same edges.
+
+</TryFirst>
+
+<StepPlayer title="needs = { api: [db, db] }" frames={[
+  { title: "api waits for 2, db for 0", note: "The duplicate was counted, but only one arrow was stored.", panels: [{ kind: "graph", nodes: [{ id: "db", badge: "0", x: 0.2, y: 0.5, tone: "compare" }, { id: "api", badge: "2", x: 0.8, y: 0.5, tone: "bad" }], edges: [{ from: "db", to: "api", directed: true }] }] },
+  { title: "db loads, api drops to 1", note: "There is no second arrow to remove the other count.", panels: [{ kind: "graph", nodes: [{ id: "db", badge: "0", x: 0.2, y: 0.5, tone: "done" }, { id: "api", badge: "1", x: 0.8, y: 0.5, tone: "bad" }], edges: [{ from: "db", to: "api", directed: true, tone: "done" }] }] },
+  { title: "Queue empty, 1 of 2 loaded", note: "The length check calls this a cycle. The bug is in the counting.", panels: [{ kind: "graph", nodes: [{ id: "db", x: 0.2, y: 0.5, tone: "done" }, { id: "api", badge: "1", x: 0.8, y: 0.5, tone: "bad" }], edges: [{ from: "db", to: "api", directed: true }] }] }
+]} />
+
+Keep three tests: a duplicate, a real loop and a normal chain.
+
+```text
+{"api": ["db","db"]}              expected ["db","api"]
+{"a": ["b"], "b": ["a"]}          expected an error
+{"web": ["api"], "api": ["db"]}   expected ["db","api","web"]
+```
+
+<FollowUps items={[
+  { question: "Load independent plugins at the same time.", signal: "Process the ready set as a wave, and count waves as the longest chain." },
+  { question: "Say which plugins form the loop.", signal: "Run a depth-first search on what is left and report the path when it meets an in-progress node." }
+]} />
+
+</Section>

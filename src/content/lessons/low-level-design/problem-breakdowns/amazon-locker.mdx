@@ -1,0 +1,136 @@
+---
+id: "low-level-design/problem-breakdowns/amazon-locker"
+subtitle: "Parcels go into doors and come out with a code. The hard part is knowing when a door is really free."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "low-level-design/problem-breakdowns/amazon-locker"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "scope"
+    title: "What we are building"
+    eyebrow: "01 · Requirements"
+  - id: "classes"
+    title: "Three nouns, one owner"
+    eyebrow: "02 · Classes"
+    checkpoint:
+      prompt: "A teammate adds an `isFree` flag to each door, next to the token. What is the main risk?"
+      options:
+        - "Lookups by code become slower"
+        - "The flag and the token can disagree after a bug or an early return"
+        - "Doors can no longer have sizes"
+        - "Codes stop being unique"
+      correctIndex: 1
+      explanation: "Two fields that describe one fact have to be updated together forever. Deriving free from \"no token\" removes that chance."
+  - id: "flow"
+    title: "Deposit, pickup, sweep"
+    eyebrow: "03 · Behaviour"
+    checkpoint:
+      prompt: "A code expired yesterday and nobody has collected the parcel. Can a courier use that door?"
+      options:
+        - "No, the parcel is still physically inside"
+        - "Yes, expiry releases the door"
+        - "Yes, if the new parcel is smaller"
+        - "Only after the customer enters the old code once"
+      correctIndex: 0
+      explanation: "Expiry changes what the code may do. It does not move a box. The door is free only after staff empty it."
+  - id: "extend"
+    title: "What if they add more"
+    eyebrow: "04 · Extensions"
+levelExpectations:
+  mid:
+    - "Gets to a working deposit and pickup with three small classes."
+    - "Rejects unknown, used and expired codes with different answers."
+  senior:
+    - "Keeps one source of truth for door occupancy and explains why."
+    - "Injects time and code generation so the rules can be tested."
+  staff:
+    - "Handles the gap between software state and the physical door: failed opens, parcels never placed, couriers racing."
+---
+
+<Section id="scope" title="What we are building" eyebrow="01 · Requirements">
+
+A courier drops a parcel into a wall of doors. The customer later types a code and the right door opens. Agree the rules out loud before drawing any class.
+
+<TradeoffTable
+  headers={["Question", "Our choice"]}
+  rows={[
+    ["Sizes?", "S, M, L. A parcel may use a bigger door if needed"],
+    ["How long is a code valid?", "3 days after the drop, then it is refused"],
+    ["Who empties expired doors?", "Staff, with a sweep that opens them"],
+    ["No door fits?", "Refuse the deposit, change nothing"],
+    ["Left out", "Sending the code, payment, many locker sites"]
+  ]}
+/>
+
+</Section>
+
+<Section id="classes" title="Three nouns, one owner" eyebrow="02 · Classes">
+
+<ClassMap
+  classes={[
+    { id: "locker", name: "Locker", job: "The only entry point. Picks doors, issues codes, enforces rules.", fields: ["doors", "byCode: code → door"], methods: ["deposit(size, day)", "pickup(code, day)", "removeExpired(day)"] },
+    { id: "door", name: "Compartment", job: "One door. Knows its size and what it holds.", fields: ["number", "size", "token or nothing"], methods: ["fits(size)"] },
+    { id: "token", name: "AccessToken", job: "The right to open one door, for a while.", fields: ["code", "lastDay"], methods: ["isExpired(day)"] }
+  ]}
+  links={[
+    { from: "locker", to: "door", kind: "owns", note: "1 to many" },
+    { from: "door", to: "token", kind: "owns", note: "0 or 1" }
+  ]}
+/>
+
+No `Package`, `Courier` or `Customer` class. Nothing in the rules asks them to do anything.
+
+**Where does "occupied" live?** In one place: a door is occupied exactly when it holds a token. There is no status flag to keep in step. The `byCode` map is only an index, so pickup does not scan every door, and `_free` is the single method that clears both.
+
+</Section>
+
+<Section id="flow" title="Deposit, pickup, sweep" eyebrow="03 · Behaviour">
+
+Press play, then check two things: which door a small parcel takes, and what happens to a door once its code goes stale.
+
+<Steps
+  items={[
+    { title: "Deposit: filter", text: "Keep doors that are empty and big enough." },
+    { title: "Deposit: choose", text: "Take the smallest of those. Putting a letter in an L door can turn away the next large box." },
+    { title: "Deposit: commit", text: "Make a code, attach the token to the door, add it to the map." },
+    { title: "Pickup", text: "Look up the code. Unknown, expired and valid are three different answers." },
+    { title: "Sweep", text: "Free expired doors and report their numbers so staff know what to empty." }
+  ]}
+/>
+
+<Callout tone="warn" title="Two things the sample code fakes">
+Codes here count up in a fixed pattern so tests can predict them. Real codes come from a secure random source, are checked against live ones, and wrong guesses are rate limited. The day is a parameter, so no test ever waits.
+</Callout>
+
+</Section>
+
+<Section id="extend" title="What if they add more" eyebrow="04 · Extensions">
+
+<FollowUps
+  items={[
+    {
+      question: "A door is jammed. How do you take it out of service?",
+      signal: "Give the door a state for service problems, separate from occupancy, and skip it in the deposit filter. A parcel already inside must still be recoverable by staff.",
+      redFlag: "Deletes the door from the list, which shifts every door number."
+    },
+    {
+      question: "The courier gets a code, then never puts the parcel in.",
+      signal: "Split deposit in two: reserve a door, then confirm when it closes with a parcel inside. Issue the code only on confirm, and release reservations that time out."
+    },
+    {
+      question: "Two couriers use the screen and the phone app at once.",
+      signal: "Filtering and claiming a door must be one atomic step: a lock in memory, or a conditional update in a database.",
+      redFlag: "Locks only the line that writes the token."
+    },
+    {
+      question: "Fit rules now depend on height and width, not three letters.",
+      signal: "Move the choice behind an allocation strategy with `fits` as its input. The rest of `Locker` stays as it is."
+    }
+  ]}
+/>
+
+</Section>

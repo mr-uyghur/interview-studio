@@ -1,0 +1,153 @@
+---
+id: "low-level-design/concurrency/correctness"
+subtitle: "Keep shared data right: find the gap between looking and acting, then close it with a lock, an atomic or a single owner."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is partly paywalled: its detailed discussion of each solution and bug pattern was not compared."
+sections:
+  - id: "gap"
+    title: "The gap between look and act"
+    eyebrow: "01 · The bug"
+    checkpoint:
+      prompt: "`if key not in cache: cache[key] = load(key)` runs on many threads with a thread-safe dictionary. Is it safe?"
+      options:
+        - "Yes, every dictionary operation is thread-safe"
+        - "No, two threads can both pass the check and both load"
+        - "Yes, if `load` is fast"
+        - "No, because dictionaries cannot be shared"
+      correctIndex: 1
+      explanation: "Each call is safe on its own, but the pair is not. The check and the write need one lock, or a single atomic get-or-create."
+  - id: "locks"
+    title: "How big should the lock be?"
+    eyebrow: "02 · Locks"
+    checkpoint:
+      prompt: "`transfer(a, b)` locks `a` then `b`. One thread moves X to Y while another moves Y to X. What is the usual fix?"
+      options:
+        - "Use two read locks"
+        - "Retry each transfer immediately on failure"
+        - "Make the balances atomic"
+        - "Always lock in one global order, such as by account id"
+      correctIndex: 3
+      explanation: "If everyone takes locks in the same order, no cycle of waiting can form."
+  - id: "avoid"
+    title: "Or avoid the lock"
+    eyebrow: "03 · Alternatives"
+levelExpectations:
+  mid:
+    - "Makes check and update one locked step."
+    - "Releases locks on every path."
+  senior:
+    - "Chooses lock scope from the invariant: what must change together."
+    - "Prevents deadlock with ordering, and knows what a read-write lock costs."
+  staff:
+    - "Removes sharing where possible, and says what happens with more than one server."
+---
+
+<Section id="gap" title="The gap between look and act" eyebrow="01 · The bug">
+
+Two shapes cover most bugs. **Check-then-act**: you test a condition and then rely on it. **Read-modify-write**: you compute a new value from an old one. Both fail if another thread gets in between.
+
+<SequencePlayer
+  title="Broken: seat 7A sold twice"
+  actors={[{ id: "a", label: "Ana's thread" }, { id: "s", label: "Seat map" }, { id: "b", label: "Ben's thread" }]}
+  steps={[
+    { from: "a", to: "s", text: "7A free?  yes", state: { owner: "none" } },
+    { from: "b", to: "s", text: "7A free?  yes", tone: "compare", note: "Ana has not written yet, so the answer is still yes.", state: { owner: "none" } },
+    { from: "a", to: "s", text: "owner = Ana", state: { owner: "Ana" } },
+    { from: "a", to: "a", text: "shows: confirmed", state: { owner: "Ana" } },
+    { from: "b", to: "s", text: "owner = Ben", tone: "bad", note: "Ben acts on an answer that is out of date.", state: { owner: "Ben" } },
+    { from: "b", to: "b", text: "shows: confirmed", tone: "bad", note: "Two confirmations, one seat.", state: { owner: "Ben" } }
+  ]}
+/>
+
+<SequencePlayer
+  title="Fixed: check and write are one step"
+  actors={[{ id: "a", label: "Ana's thread" }, { id: "s", label: "Seat map" }, { id: "b", label: "Ben's thread" }]}
+  steps={[
+    { from: "a", to: "s", text: "lock, then 7A free?", state: { holder: "Ana", owner: "none" } },
+    { from: "b", to: "s", text: "lock: waits", tone: "compare", state: { holder: "Ana", owner: "none" } },
+    { from: "a", to: "s", text: "owner = Ana, unlock", tone: "done", state: { holder: "none", owner: "Ana" } },
+    { from: "b", to: "s", text: "lock, then 7A free?", note: "Ben checks after Ana's write.", state: { holder: "Ben", owner: "Ana" } },
+    { from: "s", to: "b", text: "no: pick another", tone: "done", dashed: true, state: { holder: "none", owner: "Ana" } }
+  ]}
+/>
+
+<CodeTabs
+  title="The check lives inside the lock"
+  python={`def book(self, seat, user):
+    with self.lock:
+        if seat in self.owners:
+            return False
+        self.owners[seat] = user
+        return True`}
+  typescript={`// An await between check and write reopens the gap.
+// Claim the seat first, synchronously, then do the slow work.
+async book(seat: string, user: string): Promise<boolean> {
+  if (this.owners.has(seat)) return false;
+  this.owners.set(seat, user);
+  try {
+    await this.payments.charge(user);
+  } catch (error) {
+    this.owners.delete(seat);
+    return false;
+  }
+  return true;
+}`}
+/>
+
+</Section>
+
+<Section id="locks" title="How big should the lock be?" eyebrow="02 · Locks">
+
+<Approaches
+  title="Locking a venue's seats"
+  items={[
+    { name: "One lock for the venue", verdict: "works", how: "Every booking takes the same lock. Start here.", good: ["Hard to get wrong", "Invariants across seats stay true"], bad: ["Unrelated bookings queue behind each other", "Holding it during a payment call stalls everyone"], pick: "The locked work is tiny and in memory." },
+    { name: "One lock per seat", verdict: "scales", how: "Bookings for different seats run in parallel.", good: ["Little contention"], bad: ["Booking several seats needs several locks, taken in a fixed order", "More state to manage"], pick: "Contention is real and operations mostly touch one seat." },
+    { name: "Read-write lock", verdict: "works", how: "Many readers together, or one writer alone.", good: ["Helps when reads vastly outnumber writes and take a while"], bad: ["More overhead than a plain lock", "Writers can starve in some implementations", "Python's standard library has none"], pick: "Measured read contention." }
+  ]}
+/>
+
+Finer locks bring **deadlock**: each thread holds what the other needs.
+
+<SequencePlayer
+  title="Deadlock: two group bookings"
+  actors={[{ id: "a", label: "Ana: 7A, 7B" }, { id: "s", label: "Seat locks" }, { id: "b", label: "Ben: 7B, 7A" }]}
+  steps={[
+    { from: "a", to: "s", text: "lock 7A", state: { "7A": "Ana", "7B": "free" } },
+    { from: "b", to: "s", text: "lock 7B", state: { "7A": "Ana", "7B": "Ben" } },
+    { from: "a", to: "s", text: "wait for 7B", tone: "bad", state: { "7A": "Ana", "7B": "Ben" } },
+    { from: "b", to: "s", text: "wait for 7A", tone: "bad", note: "Neither can ever continue. If both had sorted the seats first, Ben would have waited at 7A while holding nothing.", state: { "7A": "Ana", "7B": "Ben" } }
+  ]}
+/>
+
+</Section>
+
+<Section id="avoid" title="Or avoid the lock" eyebrow="03 · Alternatives">
+
+An **atomic** updates one value indivisibly, often with compare-and-set: "write 5 only if it is still 4, else retry". It does not cover two fields that must agree.
+
+**Confinement** gives each piece of data to one thread. Others send it requests through a queue, so nothing is shared.
+
+<DecisionPath
+  title="Protect this state"
+  start="one"
+  nodes={{
+    one: { ask: "Is it a single independent value?", options: [{ label: "Yes", to: "atomic" }, { label: "No", to: "own" }] },
+    own: { ask: "Can one thread own all of it?", options: [{ label: "Yes", to: "confine" }, { label: "No", to: "lock" }] },
+    atomic: { answer: "Atomic", why: "A counter or a flag. In Python, which lacks a general atomic type, use a small lock." },
+    confine: { answer: "Confine it", why: "Route all requests for one venue to one worker. No races inside it, but it is a throughput limit." },
+    lock: { answer: "Lock around the invariant", why: "Start with one lock. Split it only when contention shows." }
+  }}
+/>
+
+<Callout tone="warn" title="Several servers">
+A lock lives in one process. With two servers, the database must decide, for example with a unique constraint on the seat.
+</Callout>
+
+</Section>

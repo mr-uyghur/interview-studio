@@ -1,0 +1,160 @@
+---
+id: "ai-coding/patterns/data-structure-design"
+subtitle: "Turn a feature request into a list of operations, pick the structures yourself, and test the order the assistant forgets."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The cache example, prompt, bug and test are our own."
+sections:
+  - id: "operations"
+    title: "Read the operations"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "A leaderboard needs 'set a player score' and 'list the top 10', both very often. What do you ask about first?"
+      options:
+        - "Which language to use"
+        - "How often each runs and how many players there are"
+        - "Whether to use a linked list"
+        - "The colour of the table"
+      correctIndex: 1
+      explanation: "The structure follows from the operation mix. With 200 players, sorting on read is fine. With millions, you need something kept in order."
+  - id: "prompt"
+    title: "Hand over a design, not a wish"
+    eyebrow: "02 · Specify"
+  - id: "stale"
+    title: "The entry that should have stayed"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "You overwrite an existing key in a Python dict. Where is it in iteration order?"
+      options:
+        - "At the end, as the newest"
+        - "At the front, as the oldest"
+        - "Where it was before"
+        - "Order is random"
+      correctIndex: 2
+      explanation: "Assigning to an existing key changes the value only. A JavaScript Map behaves the same way, so delete first if order means recency."
+levelExpectations:
+  mid:
+    - "Lists the operations with a target cost and picks a map plus one ordered structure."
+    - "Tests eviction, not only get after put."
+  senior:
+    - "Explains why each structure is there and what would break without it."
+    - "Writes the invariant in the prompt and checks every write path against it."
+  staff:
+    - "Raises concurrency, memory limits and expiry, and says which to leave out of scope."
+---
+
+<Section id="operations" title="Read the operations" eyebrow="01 · Recognise">
+
+The request: "Keep each user's recent search results so repeats are instant, but we only have room for a few thousand."
+
+That is a design problem in disguise. Rewrite it as operations with a cost each, then choose.
+
+<TradeoffTable
+  headers={["The request says", "Operation", "Cost you want", "Piece that gives it"]}
+  rows={[
+    ["repeats are instant", "look up by query", "O(1)", "hash map"],
+    ["only room for a few thousand", "drop the least recently used", "O(1)", "order by last use"],
+    ["(implied) a repeat counts as use", "move an entry to newest", "O(1)", "remove and re-insert"]
+  ]}
+/>
+
+<DecisionPath start="key" nodes={{
+  key: { ask: "Do you find items by exact key?", options: [{ label: "Yes, and order matters too", to: "order" }, { label: "No, I need the smallest or largest", to: "extreme" }, { label: "No, I ask who is connected to whom", to: "union" }] },
+  order: { ask: "Order by what?", options: [{ label: "Time of last use or arrival", to: "lru" }, { label: "A score that changes", to: "score" }] },
+  extreme: { answer: "One or two heaps", why: "A heap gives the extreme in O(1) and inserts in O(log n). Two heaps meeting in the middle give a running median." },
+  lru: { answer: "Hash map plus linked order", why: "The built-in dict or Map already keeps insertion order, which is often enough in an interview." },
+  score: { answer: "Hash map plus sorted set or heap", why: "The map finds the item. The ordered side answers top-k. Stale heap entries need handling." },
+  union: { answer: "Union-find", why: "Merges groups and answers 'same group?' in near constant time. It does not split groups." }
+}} />
+
+The running median is the classic two-part composition. See how one rule, balance the sides, holds it together ([full lesson](/learn/code/heap/find-median-from-data-stream)).
+
+<AlgoTrace spec="code/heap/find-median-from-data-stream" title="Two heaps, one invariant" />
+
+</Section>
+
+<Section id="prompt" title="Hand over a design, not a wish" eyebrow="02 · Specify">
+
+Assistants implement a named design well. Choosing it is your job, so say the pieces and the rule that must always hold.
+
+```text
+Implement RecentCache(capacity) with get(key) and put(key, value), both O(1).
+Use the insertion order of dict (or Map): first entry = least recently used.
+Invariant: every get AND every put makes that key the newest.
+When size exceeds capacity, remove the oldest. get returns None on a miss.
+```
+
+</Section>
+
+<Section id="stale" title="The entry that should have stayed" eyebrow="03 · Verify">
+
+<CodeTabs title="RecentCache from the assistant" python={`class RecentCache:
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.items = {}  # a dict remembers insertion order: oldest first
+
+    def get(self, key):
+        if key not in self.items:
+            return None
+        value = self.items.pop(key)
+        self.items[key] = value
+        return value
+
+    def put(self, key, value):
+        self.items[key] = value
+        if len(self.items) > self.capacity:
+            del self.items[next(iter(self.items))]
+`} typescript={`class RecentCache<V> {
+  private items = new Map<string, V>(); // a Map remembers insertion order: oldest first
+
+  constructor(private capacity: number) {}
+
+  get(key: string): V | undefined {
+    if (!this.items.has(key)) return undefined;
+    const value = this.items.get(key)!;
+    this.items.delete(key);
+    this.items.set(key, value);
+    return value;
+  }
+
+  put(key: string, value: V): void {
+    this.items.set(key, value);
+    if (this.items.size > this.capacity) this.items.delete(this.items.keys().next().value!);
+  }
+}
+`} />
+
+<TryFirst question="get moves a key to the newest end. Read put closely: when is the rule broken?">
+
+When `put` writes a key that is already there. The value changes but the position does not, so a freshly updated entry can be the next one evicted.
+
+Remove the key before inserting: `self.items.pop(key, None)` or `this.items.delete(key)`.
+
+</TryFirst>
+
+<StepPlayer title="Capacity 2, oldest on the left" frames={[
+  { title: "put a, put b", note: "Both fit.", panels: [{ kind: "queue", label: "buggy cache", items: [{ value: "a=1", id: "a" }, { value: "b=2", id: "b" }] }, { kind: "queue", label: "correct cache", items: [{ value: "a=1", id: "a" }, { value: "b=2", id: "b" }] }] },
+  { title: "put a again, with a new value", note: "a was just used, so b is now the oldest. Only the correct cache records that.", panels: [{ kind: "queue", label: "buggy cache", items: [{ value: "a=10", id: "a", tone: "bad" }, { value: "b=2", id: "b" }] }, { kind: "queue", label: "correct cache", items: [{ value: "b=2", id: "b" }, { value: "a=10", id: "a", tone: "done" }] }] },
+  { title: "put c, one must go", note: "The buggy cache evicts the entry you updated a moment ago.", panels: [{ kind: "queue", label: "buggy cache", items: [{ value: "b=2", id: "b" }, { value: "c=3", id: "c" }] }, { kind: "queue", label: "correct cache", items: [{ value: "a=10", id: "a", tone: "done" }, { value: "c=3", id: "c" }] }] }
+]} />
+
+The test: overwrite, then overflow, then ask for both old keys.
+
+```text
+capacity 2: put a=1, put b=2, put a=10, put c=3
+expected: get a -> 10, get b -> miss
+```
+
+Test a cache by what it forgets. A test that only reads back what it wrote passes with both versions.
+
+<FollowUps items={[
+  { question: "Now entries also expire after 10 minutes.", signal: "Store an expiry time and check it on read, then say how unread entries get cleaned up." },
+  { question: "Two threads call it at once.", signal: "get also writes the order, so it needs the lock as much as put does." }
+]} />
+
+</Section>

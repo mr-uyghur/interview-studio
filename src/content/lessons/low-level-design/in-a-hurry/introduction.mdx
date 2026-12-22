@@ -1,0 +1,132 @@
+---
+id: "low-level-design/in-a-hurry/introduction"
+subtitle: "What a low-level design round asks of you, how it differs from system design, and what gets scored."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "How formats differ between companies and regions varies a lot; ask your recruiter."
+sections:
+  - id: "job"
+    title: "Zoom in, not out"
+    eyebrow: "01 · The round"
+    checkpoint:
+      prompt: "The prompt is \"design a gym locker system\". Which question belongs to a low-level design round?"
+      options:
+        - "Which region should the locker database live in?"
+        - "Which object decides whether a locker can be assigned?"
+        - "How many gyms will use it at peak?"
+        - "Should events go through a message queue?"
+      correctIndex: 1
+      explanation: "Low-level design is about who holds which state and who enforces which rule, inside one program."
+  - id: "score"
+    title: "What gets scored"
+    eyebrow: "02 · The rubric"
+    checkpoint:
+      prompt: "Two designs work. Which one is more likely to score well on extensibility?"
+      options:
+        - "The one with an interface for every class, in case it is needed"
+        - "The one with all logic in one class, so there is one place to edit"
+        - "The one where adding a new pricing rule means adding code, not editing five methods"
+        - "The one with the most design patterns named out loud"
+      correctIndex: 2
+      explanation: "Good extensibility means a likely change lands in one place. Interfaces nobody asked for only add reading."
+  - id: "formats"
+    title: "Check the format early"
+    eyebrow: "03 · Variants"
+levelExpectations:
+  mid:
+    - "A small set of sensible classes that cover the stated requirements."
+    - "Working logic for the main operation and the obvious invalid inputs."
+  senior:
+    - "Clear ownership: each rule is enforced in exactly one class."
+    - "Names trade-offs, and adapts the design to a follow-up without a rewrite."
+  staff:
+    - "Cuts scope with confidence and avoids structure that no requirement pays for."
+    - "Raises concurrency, failure and testing where they actually matter."
+---
+
+<Section id="job" title="Zoom in, not out" eyebrow="01 · The round">
+
+You get a one-line prompt for a small, self-contained system: a vending machine, a lift controller, a locker room. You produce classes, the methods on them, how they relate, and the code for the interesting part. Some companies call it object-oriented design. It is the same round.
+
+<TradeoffTable
+  headers={["", "System design", "Low-level design"]}
+  rows={[
+    ["You draw", "Services, stores, queues", "Classes and method calls"],
+    ["Main worry", "Load, failure, consistency", "Ownership, rules, change"],
+    ["Code", "Rarely any", "Signatures and real logic"],
+    ["Scope", "Many machines", "Usually one process"]
+  ]}
+/>
+
+Here is the sort of thing you should end up with for a gym that rents lockers. Tap a class to see what it touches.
+
+<ClassMap
+  title="Locker rental, first cut"
+  classes={[
+    { id: "desk", name: "LockerDesk", job: "Entry point. Rents and returns lockers.", fields: ["lockers", "rentals"], methods: ["rent(member, size)", "release(code)"] },
+    { id: "locker", name: "Locker", job: "Knows its size and whether it is free.", fields: ["id", "size", "occupied"], methods: ["occupy()", "free()"] },
+    { id: "rental", name: "Rental", job: "One member holding one locker for a time.", fields: ["code", "startedAt"], methods: ["fee(now)"] },
+    { id: "size", name: "Size", kind: "enum", job: "SMALL, MEDIUM or LARGE." }
+  ]}
+  links={[
+    { from: "desk", to: "locker", kind: "owns" },
+    { from: "desk", to: "rental", kind: "owns" },
+    { from: "rental", to: "locker", kind: "uses" },
+    { from: "locker", to: "size", kind: "uses" }
+  ]}
+/>
+
+</Section>
+
+<Section id="score" title="What gets scored" eyebrow="02 · The rubric">
+
+Interviewers word this differently, but it comes down to five things.
+
+<FlipCards
+  title="What is the interviewer looking for?"
+  cards={[
+    { front: "Problem analysis", back: "You turn a vague line into a short list of rules, and say what you will not build." },
+    { front: "Class design", back: "Each class has one clear job, and state lives with the code that changes it." },
+    { front: "Code quality", back: "Readable names, invalid input rejected, no copy-pasted branches." },
+    { front: "Extensibility", back: "A likely follow-up lands in one or two places." },
+    { front: "Communication", back: "The interviewer can predict your next step and can steer you." }
+  ]}
+/>
+
+The same prompt can go two ways:
+
+<Approaches
+  title="Design a locker system"
+  items={[
+    { name: "Start typing classes", verdict: "breaks", how: "You write `Locker`, then `Member`, then `Gym`, then `Payment`, guessing at rules as you go.", bad: ["Builds things nobody asked for", "A missed rule forces a rewrite at minute 25"] },
+    { name: "Agree on rules, then design", verdict: "scales", how: "You ask four questions, write five requirements, name three classes, then fill in state and methods from the requirements.", good: ["Every field has a reason", "Easy for the interviewer to correct you early"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="formats" title="Check the format early" eyebrow="03 · Variants">
+
+Ask these before the day, or in the first minute.
+
+<DecisionPath
+  title="What should I produce?"
+  start="code"
+  nodes={{
+    code: { ask: "Will the code be run?", options: [{ label: "Yes, in an editor", to: "run" }, { label: "No", to: "pseudo" }, { label: "Not sure", to: "ask" }] },
+    run: { answer: "Real, compiling code", why: "Pick your strongest language. Design less, finish more, and keep a tiny driver that exercises the main path." },
+    pseudo: { answer: "Signatures plus key logic", why: "Write classes and method signatures in real syntax or close to it. Spell out only the methods that carry the rules." },
+    ask: { answer: "Ask before you start", why: "One sentence: \"Do you want runnable code, or classes with the core logic sketched?\"" }
+  }}
+/>
+
+<Callout tone="note" title="Concurrency is a common follow-up">
+"Two members grab the last locker at once." The concurrency lessons cover that. Do not add locks before anyone asks or a requirement needs them.
+</Callout>
+
+</Section>

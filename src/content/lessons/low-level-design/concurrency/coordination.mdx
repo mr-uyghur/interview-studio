@@ -1,0 +1,161 @@
+---
+id: "low-level-design/concurrency/coordination"
+subtitle: "Hand work between threads without spinning, losing wake-ups or letting the backlog eat all your memory."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is partly paywalled: its detailed solutions and worked examples were not compared."
+sections:
+  - id: "wait"
+    title: "Waiting without spinning"
+    eyebrow: "01 · Signals"
+    checkpoint:
+      prompt: "Why call `wait()` inside `while not items:` and not inside `if not items:`?"
+      options:
+        - "A `while` loop is faster"
+        - "A woken thread may find the condition false again, so it must recheck"
+        - "`wait()` raises an error outside a loop"
+        - "It stops the producer from calling `notify`"
+      correctIndex: 1
+      explanation: "Another consumer may take the item first, and some systems wake threads for no reason."
+  - id: "queue"
+    title: "A bounded queue does the work"
+    eyebrow: "02 · Backpressure"
+    checkpoint:
+      prompt: "Jobs arrive faster than workers finish them, for hours. What does a bigger queue do?"
+      options:
+        - "Fixes it, if it is big enough"
+        - "Speeds up the workers"
+        - "Only delays the point where it fills, and makes each job wait longer"
+        - "Removes the need for a policy when full"
+      correctIndex: 2
+      explanation: "A queue absorbs bursts. A lasting shortfall needs more capacity or less input."
+  - id: "messages"
+    title: "Or send messages"
+    eyebrow: "03 · Actors and shutdown"
+levelExpectations:
+  mid:
+    - "Uses a blocking queue between producers and consumers."
+    - "Knows why busy-waiting is bad."
+  senior:
+    - "Bounds the queue and chooses what happens when it is full."
+    - "Handles worker errors and clean shutdown."
+  staff:
+    - "Sizes workers and queue from arrival and service rates, and says when a durable queue is needed."
+---
+
+<Section id="wait" title="Waiting without spinning" eyebrow="01 · Signals">
+
+A worker with nothing to do has bad options: loop and check (burns a core), or sleep a bit and check (adds delay). A **condition variable** lets it sleep until a producer says something changed. `wait()` releases the lock while asleep and takes it back on waking.
+
+<SequencePlayer
+  title="Broken: `if` instead of `while`"
+  actors={[{ id: "c1", label: "Consumer 1" }, { id: "q", label: "Queue" }, { id: "p", label: "Producer" }, { id: "c2", label: "Consumer 2" }]}
+  steps={[
+    { from: "c1", to: "q", text: "empty → wait()", state: { items: 0 } },
+    { from: "p", to: "q", text: "put job, notify()", note: "Consumer 1 is woken but must get the lock back before it runs.", state: { items: 1 } },
+    { from: "c2", to: "q", text: "gets lock first, takes job", tone: "compare", state: { items: 0 } },
+    { from: "c1", to: "q", text: "pop() from empty", tone: "bad", note: "It checked once with `if` and trusted the wake-up. With `while`, it would see 0 items and wait again.", state: { items: 0 } }
+  ]}
+/>
+
+<CodeTabs
+  title="A blocking queue by hand"
+  python={`class BoundedQueue:
+    def __init__(self, cap):
+        self.items, self.cap = collections.deque(), cap
+        lock = threading.Lock()
+        self.not_full = threading.Condition(lock)
+        self.not_empty = threading.Condition(lock)
+
+    def put(self, item):
+        with self.not_full:
+            while len(self.items) == self.cap:
+                self.not_full.wait()
+            self.items.append(item)
+            self.not_empty.notify()
+
+    def get(self):
+        with self.not_empty:
+            while not self.items:
+                self.not_empty.wait()
+            item = self.items.popleft()
+            self.not_full.notify()
+            return item`}
+  typescript={`// No threads to block: a full or empty queue means "await".
+class BoundedQueue<T> {
+  private items: T[] = [];
+  private waiting: (() => void)[] = [];
+  constructor(private cap: number) {}
+
+  private changed() { this.waiting.splice(0).forEach((wake) => wake()); }
+  private sleep() { return new Promise<void>((r) => this.waiting.push(r)); }
+
+  async put(item: T) {
+    while (this.items.length === this.cap) await this.sleep();
+    this.items.push(item);
+    this.changed();
+  }
+
+  async get(): Promise<T> {
+    while (this.items.length === 0) await this.sleep();
+    const item = this.items.shift() as T;
+    this.changed();
+    return item;
+  }
+}`}
+/>
+
+In an interview, say you would use `queue.Queue(maxsize)` in Python, and write this only if asked.
+
+</Section>
+
+<Section id="queue" title="A bounded queue does the work" eyebrow="02 · Backpressure">
+
+<StepPlayer
+  title="Capacity 3, one worker, a burst of uploads"
+  frames={[
+    { title: "Idle", note: "The queue is empty, so the worker sleeps.", panels: [{ kind: "queue", label: "queue (max 3)", items: [] }, { kind: "text", label: "worker", value: "asleep" }] },
+    { title: "Job A arrives", note: "The put wakes the worker, which takes A at once.", panels: [{ kind: "queue", label: "queue (max 3)", items: [] }, { kind: "text", label: "worker", value: "resizing A" }] },
+    { title: "B, C and D arrive while A runs", note: "They wait in order. The queue is now full.", panels: [{ kind: "queue", label: "queue (max 3)", items: [{ value: "B", id: "B" }, { value: "C", id: "C" }, { value: "D", id: "D" }] }, { kind: "text", label: "worker", value: "resizing A" }] },
+    { title: "E arrives: no room", note: "This is backpressure. The producer blocks, or gets an error it can return to the user.", panels: [{ kind: "queue", label: "queue (max 3)", items: [{ value: "B", id: "B" }, { value: "C", id: "C" }, { value: "D", id: "D" }] }, { kind: "text", label: "worker", value: "resizing A" }, { kind: "text", label: "producer", value: "E is waiting", tone: "bad" }] },
+    { title: "A finishes, B starts, E gets in", note: "Taking B frees a slot and wakes the producer.", panels: [{ kind: "queue", label: "queue (max 3)", items: [{ value: "C", id: "C" }, { value: "D", id: "D" }, { value: "E", id: "E", tone: "done" }] }, { kind: "text", label: "worker", value: "resizing B" }, { kind: "text", label: "producer", value: "free" }] },
+    { title: "The burst ends and the queue drains", note: "With no new input, the worker works through C, D and E, then sleeps.", panels: [{ kind: "queue", label: "queue (max 3)", items: [] }, { kind: "text", label: "worker", value: "asleep" }] }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["When full", "Caller sees", "Fits"]}
+  rows={[
+    ["Block", "A slow call", "Internal pipelines that can wait"],
+    ["Block with timeout", "Slow, then an error", "Request handlers"],
+    ["Reject at once", "An immediate error to retry", "Public APIs under load"],
+    ["Drop oldest or newest", "Nothing", "Metrics and other losable data"]
+  ]}
+/>
+
+</Section>
+
+<Section id="messages" title="Or send messages" eyebrow="03 · Actors and shutdown">
+
+In the **actor model**, each actor owns its state and reads one message at a time from its own mailbox. There is no shared data to lock. The costs: replies are asynchronous, mailboxes can also grow without limit, and actors can deadlock by waiting on each other.
+
+To stop workers cleanly, queue one **sentinel** (a special "stop" item) per worker, behind the real work.
+
+<SequencePlayer
+  title="Draining, then stopping"
+  actors={[{ id: "m", label: "Main" }, { id: "q", label: "Queue" }, { id: "w", label: "Worker" }]}
+  steps={[
+    { from: "m", to: "q", text: "put STOP", note: "Main stops accepting new jobs first." },
+    { from: "w", to: "q", text: "get → job D" },
+    { from: "w", to: "q", text: "get → STOP" },
+    { from: "w", to: "w", text: "exit loop", tone: "done" },
+    { from: "w", to: "m", text: "join returns", tone: "done", dashed: true, note: "Every queued job ran. An in-memory queue still loses its jobs if the process crashes." }
+  ]}
+/>
+
+</Section>

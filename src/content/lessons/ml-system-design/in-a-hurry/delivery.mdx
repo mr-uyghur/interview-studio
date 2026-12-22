@@ -1,0 +1,174 @@
+---
+id: "ml-system-design/in-a-hurry/delivery"
+subtitle: "A six-step running order for a 45-minute ML design answer, practised on a delivery-time estimate."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The minute budget is our own suggestion. Follow your interviewer's pace."
+sections:
+  - id: "clock"
+    title: "Where the 45 minutes go"
+    eyebrow: "01 · Running order"
+  - id: "frame"
+    title: "From a wish to a prediction"
+    eyebrow: "02 · Framing"
+    checkpoint:
+      prompt: "A news app wants people to return every day. Which training target is the most sensible first choice?"
+      options:
+        - "Predict whether the user returns next month, from one article view"
+        - "Predict a click, with no other signal"
+        - "Predict whether the user reads for a while without bouncing, and check retention online"
+        - "Predict the article's word count"
+      correctIndex: 2
+      explanation: "The target must be measurable soon after the prediction and move with the goal. Retention is too slow and noisy to train on directly; clicks alone reward bait."
+  - id: "build"
+    title: "Data, then model"
+    eyebrow: "03 · The middle"
+    checkpoint:
+      prompt: "Why build a simple baseline before a deep model?"
+      options:
+        - "It tells you whether the complex model earns its cost, and exposes pipeline bugs"
+        - "Deep models cannot be trained on tables"
+        - "Interviewers forbid deep models"
+        - "Baselines never need labels"
+      correctIndex: 0
+      explanation: "Without a reference point you cannot say what the extra latency and compute bought."
+  - id: "ship"
+    title: "Serve it, measure it, stress it"
+    eyebrow: "04 · The end"
+levelExpectations:
+  mid:
+    - "Follows a visible structure and reaches serving and evaluation before time runs out."
+    - "Picks a reasonable target, features and metric."
+  senior:
+    - "Moves quickly through routine parts and spends the time on the hard one."
+    - "Names trade-offs with numbers: latency, cost, label delay."
+  staff:
+    - "Reshapes the problem when the obvious framing is wrong."
+    - "Treats the launch as the start: monitoring, retraining and safe rollback."
+---
+
+<Section id="clock" title="Where the 45 minutes go" eyebrow="01 · Running order">
+
+Say this plan out loud at the start. It shows control, and lets the interviewer redirect you early.
+
+<Steps
+  items={[
+    { title: "Frame the problem", time: "6 min", text: "Users, scale, constraints, business goal, then the exact prediction." },
+    { title: "Sketch the system", time: "3 min", text: "Boxes from request to response. Keep it rough." },
+    { title: "Data and features", time: "9 min", text: "Where examples and labels come from, and what the model may look at." },
+    { title: "Model", time: "9 min", text: "Baseline, then the real choice, its inputs and its loss." },
+    { title: "Evaluate and serve", time: "8 min", text: "Offline metric, online test, latency and scale." },
+    { title: "Deep dives", time: "10 min", text: "Cold start, drift, abuse, feedback loops: whatever matters most here." }
+  ]}
+/>
+
+<BarCompare
+  title="Minutes per step"
+  unit="min"
+  items={[
+    { label: "Framing", value: 6 },
+    { label: "Sketch", value: 3 },
+    { label: "Data", value: 9, tone: "active" },
+    { label: "Model", value: 9, tone: "active" },
+    { label: "Evaluate + serve", value: 8 },
+    { label: "Deep dives", value: 10, tone: "alt" }
+  ]}
+/>
+
+</Section>
+
+<Section id="frame" title="From a wish to a prediction" eyebrow="02 · Framing">
+
+The prompt: "Improve the arrival estimate in a food delivery app." Ask what hurts. Suppose late orders cause refunds, and pessimistic estimates make people abandon the cart. That is two costs pulling opposite ways.
+
+<TryFirst question="Turn that into a model output and a loss before reading on.">
+
+Predict minutes from order to doorstep. A late order hurts more than an early one, so do not fit the average. Predict a high quantile, say the 80th percentile, with a quantile (pinball) loss: about 8 in 10 orders then arrive within the estimate.
+
+</TryFirst>
+
+<Approaches
+  title="Three framings of the same wish"
+  items={[
+    { name: "Will this order be late?", verdict: "breaks", how: "A yes or no classifier over the current estimate.", bad: ["Cannot produce a time to show", "Depends on the old estimate"] },
+    { name: "Predict the average time", verdict: "works", how: "Regression with squared error.", good: ["Simple, good baseline"], bad: ["Many orders run past the average", "Treats early and late as equal"] },
+    { name: "Predict a quantile", verdict: "scales", how: "Regression with pinball loss. The quantile is a product dial: raise it for fewer broken promises, lower it for shorter estimates.", good: ["Matches the asymmetric cost", "Tunable online"], pick: "The cost of being wrong differs by direction." }
+  ]}
+/>
+
+</Section>
+
+<Section id="build" title="Data, then model" eyebrow="03 · The middle">
+
+**Examples:** one row per past order. **Label:** actual delivery minute minus order minute. **Trap:** cancelled orders never get a label, and they are often the slow ones.
+
+<TradeoffTable
+  headers={["Feature group", "Example", "Known when?"]}
+  rows={[
+    ["Restaurant", "Median prep time in the last 30 minutes", "At order, updated live"],
+    ["Courier supply", "Free couriers within 2 km", "At order, live"],
+    ["Order", "Item count, basket value", "At order"],
+    ["Route and context", "Map travel time, rain, hour", "At order"]
+  ]}
+/>
+
+Only use what exists when the estimate is shown. The courier's actual pickup time is a fine predictor and cannot be used.
+
+For models, say the ladder: the restaurant's historical median, then gradient-boosted trees (strong on tables), then a neural net only if ID embeddings or sequences show a clear gain.
+
+</Section>
+
+<Section id="ship" title="Serve it, measure it, stress it" eyebrow="04 · The end">
+
+<ArchFlow
+  title="Arrival estimate service"
+  stages={["Request path", "Closing the loop"]}
+  nodes={[
+    { id: "app", kind: "mobile", label: "Customer app", at: [0, 1] },
+    { id: "api", kind: "service", label: "Estimate service", at: [1.5, 1], why: "Gathers features, calls the model, applies sane limits." },
+    { id: "feat", kind: "cache", label: "Feature store", sub: "live counters", at: [1.5, 0], why: "Serves recent prep times and courier supply in milliseconds." },
+    { id: "model", kind: "model", label: "Quantile model", at: [3, 1], why: "Small enough to answer in a few milliseconds on CPU." },
+    { id: "log", kind: "stream", label: "Order events", at: [3, 2.2], since: 1, why: "Logs the features used and, later, the real delivery time." },
+    { id: "train", kind: "worker", label: "Daily training", at: [4.5, 1.6], since: 1, why: "Retrains, then compares against the live model on the newest day." }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "feat" },
+    { from: "api", to: "model" },
+    { from: "api", to: "log", since: 1 },
+    { from: "log", to: "train", since: 1 },
+    { from: "train", to: "model", label: "promote", since: 1 }
+  ]}
+  flows={[
+    { id: "ask", label: "Show an estimate", steps: [
+      { from: "app", to: "api", packet: "cart", say: "The customer opens checkout." },
+      { from: "api", to: "feat", packet: "restaurant 81", say: "Fetch live features." },
+      { from: "api", to: "model", packet: "features", say: "Score once." },
+      { from: "api", to: "app", packet: "38 min", say: "Show the 80th percentile." },
+      { from: "api", to: "log", packet: "features + 38", tone: "async", say: "Log exactly what the model saw, so training matches serving." }
+    ] },
+    { id: "down", label: "Feature store down", steps: [
+      { from: "app", to: "api", packet: "cart", say: "Checkout still needs a number." },
+      { from: "api", to: "feat", packet: "timeout", tone: "fail", down: ["feat"], say: "Do not block the order on a slow dependency." },
+      { from: "api", to: "model", packet: "defaults", tone: "slow", say: "Use typical values and a flag saying they are missing." },
+      { from: "api", to: "app", packet: "45 min", say: "A rougher answer, safely padded." }
+    ] }
+  ]}
+/>
+
+Offline, report pinball loss and the share of orders that arrived within the estimate (target: near 80%), split by city and peak hour. Online, A/B test refunds and cart abandonment. Interference is real here: both groups share couriers, so switch whole regions or time slots instead of single users.
+
+<FollowUps
+  items={[
+    { question: "A new restaurant has no history.", signal: "Falls back to cuisine and area averages, and widens the estimate.", redFlag: "Ignores it" },
+    { question: "A storm doubles delivery times.", signal: "Live features react first; monitoring compares predicted and actual by hour.", redFlag: "Waits for the weekly retrain" },
+    { question: "Couriers slow down when the estimate is generous.", signal: "Recognises the model changes the labels it later learns from.", redFlag: "Treats labels as fixed truth" }
+  ]}
+/>
+
+</Section>

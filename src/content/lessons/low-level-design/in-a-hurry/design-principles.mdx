@@ -1,0 +1,147 @@
+---
+id: "low-level-design/in-a-hurry/design-principles"
+subtitle: "KISS, DRY, YAGNI, separation, Demeter and SOLID, each as a smell you can spot and a fix you can say."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "restraint"
+    title: "Four habits of restraint"
+    eyebrow: "01 · General"
+    checkpoint:
+      prompt: "Parking fees and library fines are both \"days times rate\" today. Should they share one function?"
+      options:
+        - "Yes, identical code must always be merged"
+        - "Yes, but only behind an interface"
+        - "No, they change for different reasons and only look alike"
+        - "No, sharing code is never worth it"
+      correctIndex: 2
+      explanation: "DRY is about one piece of knowledge having one home. Two rules that happen to match are two pieces of knowledge."
+  - id: "solid"
+    title: "SOLID on one feature"
+    eyebrow: "02 · Object-oriented"
+    checkpoint:
+      prompt: "`OrderService` builds a `new SmtpMailer()` inside its constructor. What does dependency inversion change?"
+      options:
+        - "The service receives something that can send messages, defined by what it needs"
+        - "The mailer calls the service instead"
+        - "The service inherits from the mailer"
+        - "The mailer becomes a global singleton"
+      correctIndex: 0
+      explanation: "Passing in a `Notifier` lets you use email, SMS or a fake in tests without editing the service."
+  - id: "tension"
+    title: "When principles disagree"
+    eyebrow: "03 · Judgement"
+levelExpectations:
+  mid:
+    - "Names a principle when it explains a choice, in plain words too."
+    - "Avoids god classes and copy-pasted rules."
+  senior:
+    - "Adds abstractions only where a real variation exists or was asked for."
+    - "Explains the cost of each principle as well as the gain."
+  staff:
+    - "Trades principles against each other for this problem and this team."
+---
+
+<Section id="restraint" title="Four habits of restraint" eyebrow="01 · General">
+
+Principles are answers to smells. Learn the smell and the name follows.
+
+<FlipCards
+  cards={[
+    { front: "A factory, a registry and two interfaces for one discount rule", back: "KISS: pick the simplest design that meets the requirements." },
+    { front: "The tax rate is typed into three classes", back: "DRY: give each fact one home, so a change cannot be half done." },
+    { front: "\"We might support other currencies someday\"", back: "YAGNI: you aren't gonna need it. Mention it, do not build it." },
+    { front: "A `Game` class that also prints the board and saves files", back: "Separation of concerns: rules, display and storage change for different reasons." },
+    { front: "`order.customer.wallet.card.charge(total)`", back: "Law of Demeter: talk to your direct collaborators. Ask `order.pay()` instead." }
+  ]}
+/>
+
+<CodeTabs
+  title="Demeter: ask, do not dig"
+  python={`# Digs through three objects it does not own
+order.customer.wallet.card.charge(order.total)
+
+# Asks the neighbour, which knows how it pays
+order.customer.pay(order.total)`}
+  typescript={`// Digs through three objects it does not own
+order.customer.wallet.card.charge(order.total);
+
+// Asks the neighbour, which knows how it pays
+order.customer.pay(order.total);`}
+/>
+
+</Section>
+
+<Section id="solid" title="SOLID on one feature" eyebrow="02 · Object-oriented">
+
+A shop confirms orders and notifies the buyer. Here is the shape that satisfies all five letters.
+
+<ClassMap
+  title="Order confirmation"
+  classes={[
+    { id: "svc", name: "OrderService", job: "S: only the order workflow. No formatting, no network.", methods: ["confirm(order)"] },
+    { id: "n", name: "Notifier", kind: "interface", job: "I: one small method. D: defined by what the service needs.", methods: ["send(to, text)"] },
+    { id: "mail", name: "EmailNotifier", job: "O: a new channel is a new class like this one.", methods: ["send(to, text)"] },
+    { id: "sms", name: "SmsNotifier", job: "L: keeps the same promise, so it can stand in.", methods: ["send(to, text)"] }
+  ]}
+  links={[
+    { from: "svc", to: "n", kind: "uses" },
+    { from: "mail", to: "n", kind: "implements" },
+    { from: "sms", to: "n", kind: "implements" }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["Letter", "Smell", "Move"]}
+  rows={[
+    ["Single responsibility", "A class changes for unrelated reasons", "Split by reason to change"],
+    ["Open/closed", "Each new case edits an old if-chain", "Add a new implementation"],
+    ["Liskov substitution", "A subtype throws or weakens a promise", "Do not subtype; compose"],
+    ["Interface segregation", "Implementers stub methods they cannot do", "Smaller interfaces"],
+    ["Dependency inversion", "Core logic constructs its own email client", "Pass the dependency in"]
+  ]}
+/>
+
+<CodeTabs
+  title="Inversion is just passing it in"
+  python={`class OrderService:
+    def __init__(self, notifier):
+        self.notifier = notifier
+
+    def confirm(self, order):
+        order.confirm()
+        self.notifier.send(order.buyer, "Order confirmed")`}
+  typescript={`class OrderService {
+  constructor(private readonly notifier: Notifier) {}
+
+  confirm(order: Order): void {
+    order.confirm();
+    this.notifier.send(order.buyer, "Order confirmed");
+  }
+}`}
+/>
+
+</Section>
+
+<Section id="tension" title="When principles disagree" eyebrow="03 · Judgement">
+
+Open/closed wants a seam. YAGNI says not yet. DRY wants one function, which may tie together two rules that will drift apart.
+
+<DecisionPath
+  title="Add the abstraction?"
+  start="two"
+  nodes={{
+    two: { ask: "Are there two real variants in the requirements now?", options: [{ label: "Yes", to: "yes" }, { label: "No", to: "asked" }] },
+    asked: { ask: "Did the interviewer hint that one is coming?", options: [{ label: "Yes", to: "seam" }, { label: "No", to: "no" }] },
+    yes: { answer: "Add the interface", why: "It is paid for today." },
+    seam: { answer: "Keep the logic in one method", why: "Say where the interface would go. Extracting it later is cheap when one method holds the rule." },
+    no: { answer: "Write it plainly", why: "Concrete code is faster to read, to trace and to change." }
+  }}
+/>
+
+</Section>

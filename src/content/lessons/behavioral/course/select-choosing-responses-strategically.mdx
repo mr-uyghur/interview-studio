@@ -1,0 +1,105 @@
+---
+id: "behavioral/course/select-choosing-responses-strategically"
+subtitle: "Write your stories down before the interview, then choose by size, fit, freshness and variety."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way, so the selection advice beyond the preview is our own."
+sections:
+  - id: "catalog"
+    title: "Build a catalog, not a script"
+    eyebrow: "01 · Gather"
+    checkpoint:
+      prompt: "Your catalog has five stories and none involves disagreement. What should you do?"
+      options:
+        - "Plan to say you never disagree with people"
+        - "Borrow a conflict a teammate had"
+        - "Search smaller moments: review comments, scope arguments, priority clashes"
+        - "Hope the question does not come up"
+      correctIndex: 2
+      explanation: "Almost everyone has real disagreements; they are just not remembered as dramatic. Never tell someone else's story as yours."
+  - id: "pick"
+    title: "Pick under pressure"
+    eyebrow: "02 · Choose"
+    checkpoint:
+      prompt: "A senior candidate can answer with a tidy one-day fix or a messy three-month migration they led. Both fit. Which first?"
+      options:
+        - "The migration, because size is the main evidence of level"
+        - "The fix, because it is shorter to tell"
+        - "Whichever happened most recently"
+        - "Both, one after the other"
+      correctIndex: 0
+      explanation: "Lead with the largest story that truthfully fits. You can offer the other if they want a second example."
+  - id: "gaps"
+    title: "When nothing fits"
+    eyebrow: "03 · Gaps"
+levelExpectations:
+  mid:
+    - "Has several real stories of tasks and features they carried to the end"
+  senior:
+    - "Leads with multi-person, multi-month work and knows a backup for each signal"
+  staff:
+    - "Offers a choice of stories and steers toward the one with the widest effect"
+---
+
+<Section id="catalog" title="Build a catalog, not a script" eyebrow="01 · Gather">
+
+Memory is poor under stress. Collect your material while calm: a list of 8 to 12 stories, a few lines each, tagged with the signals they show.
+
+<Steps items={[
+  { title: "Dig through the evidence", text: "Old pull requests, design notes, incident write-ups, review feedback, your calendar. Each one can jog a story.", time: "30 min" },
+  { title: "Ask what was hard", text: "For each candidate: what could have gone wrong, what did you decide, who did you have to persuade?", time: "30 min" },
+  { title: "Tag and check coverage", text: "Mark the signals each story shows. Any signal with no story is a gap to fill.", time: "15 min" }
+]} />
+
+Keep them in the [story builder](/learn/behavioral/workspace/story-builder) so you can edit after each practice run.
+
+</Section>
+
+<Section id="pick" title="Pick under pressure" eyebrow="02 · Choose">
+
+A useful order of tie-breaks: size first, then fit, then whether you have already used it, then how recent it is.
+
+<DecisionPath
+  title="Which story do I tell?"
+  start="fit"
+  nodes={{
+    fit: { ask: "Do you have a true story that shows the signal asked about?", options: [{ label: "Several", to: "size" }, { label: "One", to: "one" }, { label: "None", to: "none" }] },
+    size: { ask: "Is one clearly bigger in scope?", options: [{ label: "Yes", to: "big" }, { label: "No, they are close", to: "menu" }] },
+    big: { answer: "Lead with the bigger one", why: "Scope is the hardest signal to show in any other way. Check it still answers the question that was asked." },
+    menu: { answer: "Offer a short menu", why: "Name two options in one line each and let the interviewer choose. Do this once or twice, not every question." },
+    one: { answer: "Tell it", why: "If you used it already, say so and focus on a different part: new actions, new lesson." },
+    none: { answer: "Say so, then give the nearest thing", why: "Name what you do have, or explain how you would handle it and why. An invented story falls apart under follow-ups." }
+  }}
+/>
+
+<SequencePlayer
+  title="The menu, used once"
+  actors={[{ id: "i", label: "Interviewer" }, { id: "c", label: "Sam (candidate)" }]}
+  steps={[
+    { from: "i", to: "c", text: "A time you influenced without authority?" },
+    { from: "c", to: "i", text: "I have two. Which is more useful?", note: "\"One: getting three teams to adopt a shared logging format. Two: talking my own team out of a rewrite.\"", tone: "compare" },
+    { from: "i", to: "c", text: "The logging one.", note: "Sam now tells a story they know the interviewer wants.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="gaps" title="When nothing fits" eyebrow="03 · Gaps">
+
+School, open source and volunteer work are fair sources early in a career. The more experience you have, the more your stories should come from paid work.
+
+<Approaches
+  title="Never had to mentor anyone?"
+  items={[
+    { name: "Invent it", verdict: "breaks", how: "\"I mentored a junior for six months.\" The next question asks what they struggled with, and there is no answer.", bad: ["Follow-ups expose it", "Reference checks can contradict it"] },
+    { name: "Shrug", verdict: "breaks", how: "\"No, I haven't done that.\" Then silence.", bad: ["Gives the interviewer nothing to score"] },
+    { name: "Honest and nearby", verdict: "scales", how: "Invented example, Kit speaking: \"I haven't mentored formally. I did onboard a new hire: I paired with them for two weeks, wrote the setup notes they were missing, and moved review comments into a short call once they started piling up.\"", good: ["True, specific and checkable", "Shows the behaviour being asked about"] }
+  ]}
+/>
+
+</Section>

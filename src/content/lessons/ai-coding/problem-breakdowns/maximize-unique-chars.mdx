@@ -1,0 +1,124 @@
+---
+id: "ai-coding/problem-breakdowns/maximize-unique-chars"
+subtitle: "Choose words that share no letters and cover the most, using bit masks and a ceiling that cuts hopeless branches."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/maximize-unique-chars"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way. The exact wording of the task, the tests and the scaling notes are our own."
+sections:
+  - id: "task"
+    title: "Pick the words"
+    eyebrow: "01 · Pin down"
+  - id: "bits"
+    title: "Take or leave, in bits"
+    eyebrow: "02 · Algorithm"
+    checkpoint:
+      prompt: "Which expression says that a word can be added to the letters already used?"
+      options:
+        - "used | mask == 0"
+        - "used & mask == 0"
+        - "used > mask"
+        - "used ^ mask == used"
+      correctIndex: 1
+      explanation: "AND keeps the bits present in both. Zero means no shared letter. In Python and TypeScript, mind operator precedence and add brackets where needed."
+  - id: "review"
+    title: "Catch the shortcuts"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "The best so far is 14. Current letters plus everything the remaining words contain give 14. Why is it safe to stop?"
+      options:
+        - "The remaining words always clash"
+        - "No choice among them can cover more than that union"
+        - "The words are sorted, so later ones are useless"
+        - "14 is the alphabet limit"
+      correctIndex: 1
+      explanation: "The union is an optimistic ceiling. If even that does not beat the best, nothing below this node can."
+  - id: "bigger"
+    title: "More words"
+    eyebrow: "04 · Next stage"
+levelExpectations:
+  mid:
+    - "Writes include or skip backtracking and rejects words with repeated letters."
+    - "States the exponential running time."
+  senior:
+    - "Moves to bit masks and adds a ceiling bound, explaining why it is safe."
+    - "Rejects a greedy suggestion with a counterexample."
+  staff:
+    - "Uses the small alphabet to bound the state space and picks between search and DP."
+---
+
+<Section id="task" title="Pick the words" eyebrow="01 · Pin down">
+
+From a list of words, choose some so that **no letter appears twice** across everything chosen. Return the largest number of letters you can cover.
+
+`maxUniqueChars(["planet", "plumb", "antic", "or"])` is 12: `plumb + antic + or`.
+
+Settle before prompting:
+
+- May a chosen word repeat a letter **inside itself**? No, so such words are useless.
+- Which characters can appear? We assume lowercase `a` to `z`.
+- Return the count, or the words too?
+- How many words? Up to about 20 is comfortable for plain search.
+
+</Section>
+
+<Section id="bits" title="Take or leave, in bits" eyebrow="02 · Algorithm">
+
+Taking the longest word first fails here: `planet` blocks both `plumb` and `antic`, and leaves only `or`, for 8 letters.
+
+So try both choices for every word. Store each word's letters as 26 bits: a clash is one `&`, adding is one `|`. Before going deeper, ask what the remaining words could add at most. That is the union of all their letters.
+
+<CodeTabs
+  title="The prompt"
+  python={`Implement max_unique_chars in solution.py using to_mask
+and bit_count from masks.py. Drop words whose mask is 0.
+Sort by bit count descending. DFS take/skip. Prune with
+a suffix union: stop if bit_count(used | rest[i]) <= best.`}
+  typescript={`Implement maxUniqueChars in solution.ts using toMask and
+popCount from masks.ts. Drop words whose mask is 0.
+Sort by bit count descending. DFS take/skip. Prune with
+a suffix union: stop if popCount(used | rest[i]) <= best.`}
+/>
+
+</Section>
+
+<Section id="review" title="Catch the shortcuts" eyebrow="03 · Verify">
+
+<Approaches
+  title="Three things an assistant may hand you"
+  items={[
+    { name: "Greedy by length", verdict: "breaks", how: "Sort and take whatever still fits.", bad: ["Wrong on the four word example above"], pick: "Ask for a counterexample, or give it this one." },
+    { name: "Backtracking on strings", verdict: "works", how: "Join the chosen words and check for duplicates.", good: ["Easy to read"], bad: ["Rebuilds sets at every node", "Often forgets a word like `noon`"] },
+    { name: "Masks with a ceiling", verdict: "scales", how: "Integer operations only, and branches that cannot win are cut.", good: ["Same answer, much less work"] }
+  ]}
+/>
+
+Verify against a brute force over all subsets on random lists of 12 words. Include an empty list and a list where every word repeats a letter.
+
+</Section>
+
+<Section id="bigger" title="More words" eyebrow="04 · Next stage">
+
+The worst case doubles with every word, but there are only 26 letters. That gives a second route.
+
+<Steps
+  items={[
+    { title: "Remove redundancy", text: "Anagrams have the same mask. Keep one of each." },
+    { title: "Track reachable masks", text: "Start with the empty set. For each word, add `old | mask` for every old set it does not clash with." },
+    { title: "Read the answer", text: "Take the set with the most bits. There are at most 2^26, about 67 million, so this has a ceiling however long the list is, at a memory cost." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Return the words, not just the count.", signal: "Keep the chosen indexes on a stack and copy them when the best improves. With reachable masks, store the previous mask and word for each new one.", redFlag: "Reruns the search once per word to reconstruct." },
+    { question: "The alphabet is now all of Unicode. What survives?", signal: "The search and the bound do, using sets or big integers. The reachable-mask table loses its small ceiling." }
+  ]}
+/>
+
+</Section>

@@ -574,7 +574,8 @@ function GridView({ p }: { p: GridPanel }) {
   const cols = Math.max(0, ...p.cells.map((r) => r.length));
   if (rows === 0 || cols === 0) return <Empty label={p.label} />;
   const widest = Math.max(...p.cells.flat().map((v) => show(v).length));
-  const cell = Math.max(cols > 12 || rows > 9 ? 27 : 36, Math.min(84, textW('x'.repeat(widest), 12) + 10));
+  const heading = Math.max(0, ...(p.colLabels ?? []).map((s) => textW(s, 11) + 8));
+  const cell = Math.max(cols > 12 || rows > 9 ? 27 : 36, Math.min(84, Math.max(heading, textW('x'.repeat(widest), 12) + 10)));
   const ch = Math.min(cell, 40);
   const left = p.rowLabels ? Math.max(...p.rowLabels.map((s) => textW(s, 11))) + 10 : 2;
   const top = p.colLabels ? 20 : 2;

@@ -1,0 +1,158 @@
+---
+id: "agentic-system-design/core-concepts/agents-and-harnesses"
+subtitle: "An agent is a model in a loop with tools. The harness is the code that runs the loop and says no."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "loop"
+    title: "The loop"
+    eyebrow: "01 · Mechanics"
+    checkpoint:
+      prompt: "A tool call fails because the file path is wrong. What should the harness usually do?"
+      options:
+        - "End the run and show the user a stack trace"
+        - "Retry the same call until it works"
+        - "Hand the error back to the model as the tool result"
+        - "Make up an empty result so the loop continues"
+      correctIndex: 2
+      explanation: "The model can correct its own request if it sees what went wrong. Step limits stop it from trying for ever."
+  - id: "guard"
+    title: "Three walls around the model"
+    eyebrow: "02 · Safety"
+    checkpoint:
+      prompt: "An agent reads customer emails, can read the customer database and can send email. What is the main risk?"
+      options:
+        - "An email tells it to send customer data somewhere"
+        - "Database reads are too slow for a loop"
+        - "The model forgets the system prompt after one turn"
+        - "Emails are too long for the context window"
+      correctIndex: 0
+      explanation: "Untrusted input, private data and a way to send things out, all in one agent, let a stranger steer a leak. Remove or gate one of the three."
+  - id: "survive"
+    title: "Stop, resume, scale"
+    eyebrow: "03 · Production"
+levelExpectations:
+  mid:
+    - "Describes the loop, tool schemas, error results and a step limit."
+  senior:
+    - "Scopes permissions per user, sandboxes code, gates irreversible actions and resumes after a crash."
+  staff:
+    - "Argues from blast radius and recovery guarantees, and justifies any use of subagents with numbers."
+---
+
+<Section id="loop" title="The loop" eyebrow="01 · Mechanics">
+
+Use a loop when the next step depends on what the last one returned. If you already know the steps, write them in code and call the model along the way.
+
+You describe each **tool** to the model: a name, what it is for and the shape of its arguments. The model cannot run anything. It can only ask, and your harness decides.
+
+<SequencePlayer
+  title="Why does the nightly report show zero?"
+  actors={[{ id: "h", label: "Harness" }, { id: "m", label: "Model" }, { id: "t", label: "Tools" }]}
+  steps={[
+    { from: "h", to: "m", text: "goal + tool list", note: "First request: instructions, the question and the tools on offer.", state: { turn: 1, messages: 2 } },
+    { from: "m", to: "h", text: "ask: run_query(sales)", tone: "active", note: "A tool request, not an answer. The model stops here.", state: { turn: 1, messages: 3 } },
+    { from: "h", to: "t", text: "check, then run", note: "Arguments are validated and permission is checked before anything runs.", state: { turn: 1, messages: 3 } },
+    { from: "t", to: "h", text: "error: no such column", tone: "bad", note: "Errors are information. They go into the history like any result.", state: { turn: 1, messages: 4 } },
+    { from: "h", to: "m", text: "history + error", note: "The whole history is sent again, because the model remembers nothing.", state: { turn: 2, messages: 4 } },
+    { from: "m", to: "h", text: "ask: list_columns", tone: "active", note: "It changes course based on what it learned.", state: { turn: 2, messages: 5 } },
+    { from: "h", to: "t", text: "run", state: { turn: 2, messages: 5 } },
+    { from: "t", to: "h", text: "amount renamed: total", tone: "done", state: { turn: 2, messages: 6 } },
+    { from: "h", to: "m", text: "history + columns", state: { turn: 3, messages: 6 } },
+    { from: "m", to: "h", text: "answer: column renamed", tone: "done", note: "No tool request means the run is over.", state: { turn: 3, messages: 7 } }
+  ]}
+/>
+
+A tool definition should say when to use it and when not to. Prefer a few clear tools over many overlapping ones. **MCP** (Model Context Protocol) is a standard way to plug in tools someone else serves. It saves integration work and grants no trust: their descriptions and results are untrusted input.
+
+A loop must also end: a final answer, a step limit, a time or money budget, a user cancel, or the same call repeating with the same result. Near a budget, ask the model to wrap up, then stop hard and report what was found as incomplete.
+
+</Section>
+
+<Section id="guard" title="Three walls around the model" eyebrow="02 · Safety">
+
+Assume the model can be talked into anything that its tools allow. Scope depends on where the answer goes too: a search of your inbox may be fine in a private chat and wrong in a team channel. **Prompt injection** is text in a web page, ticket or file that reads as an instruction. Better prompts lower the odds and do not remove them.
+
+<ArchFlow
+  title="A guarded harness"
+  stages={["Bare loop", "Guarded"]}
+  nodes={[
+    { id: "model", kind: "model", label: "Model", at: [1.3, 0] },
+    { id: "harness", kind: "service", label: "Harness", at: [1.3, 1.2], why: "Owns the loop. Knows which user this run belongs to, so the model never has to say." },
+    { id: "perm", kind: "gateway", label: "Permissions", sub: "per user, per tool", at: [2.8, 1.2], since: 1, why: "Least privilege: each run gets only the tools and scopes this task needs." },
+    { id: "person", kind: "client", label: "Approver", sub: "sees exact action", at: [4.2, 0], since: 1, why: "Signs off irreversible actions. Approval covers those arguments only." },
+    { id: "box", kind: "worker", label: "Sandbox", sub: "no open network", at: [2.8, 2.4], since: 1, why: "Code the model writes runs here, with no secrets and limits on files, network and time." },
+    { id: "world", kind: "external", label: "Real systems", at: [4.2, 1.2] }
+  ]}
+  edges={[
+    { from: "harness", to: "model" },
+    { from: "harness", to: "world", until: 0 },
+    { from: "harness", to: "perm", since: 1 },
+    { from: "perm", to: "person", since: 1 },
+    { from: "perm", to: "world", since: 1 },
+    { from: "harness", to: "box", since: 1 }
+  ]}
+  flows={[
+    { id: "read", label: "A safe read", steps: [
+      { from: "model", to: "harness", packet: "read_report", say: "The model asks to read." },
+      { from: "harness", to: "perm", packet: "user 42: read?", say: "The identity comes from the session, not from the model's arguments." },
+      { from: "perm", to: "world", packet: "scoped token", tone: "ok", say: "The call uses a credential the model never sees." }
+    ] },
+    { id: "irrev", label: "Delete needs a person", steps: [
+      { from: "model", to: "harness", packet: "delete_branch", say: "An action that is hard to undo." },
+      { from: "harness", to: "perm", say: "The rule for this tool says a person must approve." },
+      { from: "perm", to: "person", packet: "delete x?", tone: "slow", say: "The person sees the real target, not the model's summary of it." },
+      { from: "person", to: "perm", packet: "yes", tone: "ok", say: "The approval is bound to these arguments and expires." },
+      { from: "perm", to: "world", packet: "delete once", say: "Runs once. Any change to the arguments needs a new approval." }
+    ] },
+    { id: "evil", label: "Injected code", steps: [
+      { from: "model", to: "harness", packet: "run script", say: "A file the agent read told it to upload the environment." },
+      { from: "harness", to: "box", packet: "execute", say: "The script runs in the sandbox." },
+      { from: "box", to: "harness", packet: "network blocked", tone: "fail", say: "There is nothing secret to read and nowhere to send it." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="survive" title="Stop, resume, scale" eyebrow="03 · Production">
+
+Save each model reply and tool result as it happens. A new worker reads them and continues. The awkward gap is an action that started but whose result was never saved. Something also has to notice the dead worker, such as an expired lease or an unacknowledged queue message.
+
+<StateFlow
+  start="running"
+  states={[
+    { id: "running", label: "Running", at: [0, 1], tone: "active", note: "Each finished step is saved before the next one starts." },
+    { id: "waiting", label: "Waiting for person", at: [2, 0], tone: "compare", note: "No server is held while a person decides." },
+    { id: "acting", label: "Action sent", at: [2, 1], tone: "alt", note: "The intent and an idempotency key were saved first." },
+    { id: "unknown", label: "Outcome unknown", at: [2, 2], tone: "bad", note: "Crash or timeout. Ask the target what happened, by key, before retrying." },
+    { id: "done", label: "Done", at: [4, 1], tone: "done", note: "Success checked against the world, not against the model's claim." }
+  ]}
+  moves={[
+    { from: "running", to: "waiting", label: "needs approval" },
+    { from: "waiting", to: "acting", label: "approved" },
+    { from: "running", to: "acting", label: "allowed action" },
+    { from: "acting", to: "unknown", label: "no reply" },
+    { from: "unknown", to: "running", label: "checked status" },
+    { from: "acting", to: "running", label: "result saved" },
+    { from: "running", to: "done", label: "goal met" }
+  ]}
+/>
+
+<Approaches
+  title="When one loop is not enough"
+  items={[
+    { name: "One agent, one call at a time", verdict: "works", how: "The default. Easy to follow and to debug.", bad: ["Slow when lookups do not depend on each other"], pick: "Start here." },
+    { name: "Parallel tool calls", verdict: "scales", how: "Run independent reads together and return all results at once.", good: ["Cuts waiting without new machinery"], bad: ["Writes in parallel can conflict"] },
+    { name: "Subagents", verdict: "works", how: "A parent hands a side task to a fresh context and gets back a short report.", good: ["Keeps bulky searching out of the main history"], bad: ["More tokens in total", "The handoff can drop what mattered"], pick: "When the side task reads far more than it needs to return." }
+  ]}
+/>
+
+The saved history is not the next prompt: compact or reference bulky results, and keep the opening stable so it can be cached. Verify "done" with a test where one exists, and say when it could not run. Keep a trace of model and tool calls, and compare versions on a fixed task set by success, permission breaches, time and cost per verified result.
+
+</Section>

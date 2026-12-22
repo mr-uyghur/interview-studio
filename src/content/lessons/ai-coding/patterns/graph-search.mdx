@@ -1,0 +1,161 @@
+---
+id: "ai-coding/patterns/graph-search"
+subtitle: "Find the graph inside a route-finding request and make sure the visited set remembers everything that matters."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The warehouse example, prompt, bug and test are our own."
+sections:
+  - id: "graph"
+    title: "Where is the graph?"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "Moves cost 1 on floor and 5 on a ramp. You need the cheapest route. What do you ask for?"
+      options:
+        - "Breadth-first search"
+        - "Depth-first search"
+        - "Dijkstra's algorithm"
+        - "Topological sort"
+      correctIndex: 2
+      explanation: "Breadth-first search minimises the number of moves. With unequal costs you must expand the cheapest state first."
+  - id: "brief"
+    title: "Name the node, not just the algorithm"
+    eyebrow: "02 · Specify"
+  - id: "door"
+    title: "The robot that gave up"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "A courier may use one toll road per trip. What should the visited set store?"
+      options:
+        - "The city only"
+        - "The whole path so far"
+        - "The city, and whether the toll is used"
+        - "Only the toll roads"
+      correctIndex: 2
+      explanation: "Two arrivals at the same city have different futures if one can still use the toll. Storing the whole path would blow up."
+levelExpectations:
+  mid:
+    - "Says what the nodes and edges are and picks breadth-first search for fewest moves."
+    - "Handles walls, bounds and no route."
+  senior:
+    - "Puts extra rules into the state and states the cost as cells times state variants."
+    - "Writes a test where the obvious first arrival is the wrong one to keep."
+  staff:
+    - "Asks about map size, repeated queries and changing maps before choosing to precompute."
+---
+
+<Section id="graph" title="Where is the graph?" eyebrow="01 · Recognise">
+
+"Our warehouse robot needs the shortest way from the dock to a shelf. It can force open one locked door if it has to."
+
+A floor plan is a graph: each square is a node, each step to a neighbour is an edge. "Shortest" with equal steps means breadth-first search.
+
+<DecisionPath start="q" nodes={{
+  q: { ask: "What is being asked?", options: [{ label: "Can I get there, or what is connected", to: "any" }, { label: "Fewest moves or cheapest route", to: "cost" }] },
+  cost: { ask: "Do all moves cost the same?", options: [{ label: "Yes", to: "bfs" }, { label: "No, but never negative", to: "dij" }] },
+  any: { answer: "BFS or DFS", why: "Either visits everything reachable once." },
+  bfs: { answer: "Breadth-first search", why: "Expands in rings, so the first time it reaches the goal is by the fewest moves." },
+  dij: { answer: "Dijkstra's algorithm", why: "Expands the cheapest state first using a priority queue. A good distance guess turns it into A*." }
+}} />
+
+Basics live in the [graph overview](/learn/code/breadth-first-search/graphs-overview). This trace shows the ring-by-ring spread that makes the first arrival the shortest.
+
+<AlgoTrace spec="code/breadth-first-search/rotting-oranges" title="Breadth-first search spreads one ring at a time" />
+
+</Section>
+
+<Section id="brief" title="Name the node, not just the algorithm" eyebrow="02 · Specify">
+
+The word that matters most in your prompt is "state". If a rule depends on history, the history belongs in the node.
+
+```text
+Grid of '.', '#' wall, 'D' locked door. Start top left, goal bottom right.
+Move in 4 directions. At most ONE door may be forced per route.
+Use BFS. A state is (row, col, door_used); visited must store all three.
+Return the number of steps, or -1 if there is no route.
+```
+
+<TradeoffTable
+  headers={["Extra rule", "A node is now"]}
+  rows={[
+    ["Force at most one door", "square + door used?"],
+    ["Keys open matching doors", "square + keys held"],
+    ["Recharge every 20 steps", "square + charge left"]
+  ]}
+/>
+
+</Section>
+
+<Section id="door" title="The robot that gave up" eyebrow="03 · Verify">
+
+<CodeTabs title="fewest_steps from the assistant" python={`from collections import deque
+def fewest_steps(grid):
+    """'.' floor, '#' wall, 'D' locked door. One door may be forced."""
+    rows, cols = len(grid), len(grid[0])
+    queue = deque([(0, 0, False, 0)])  # row, col, forced, steps
+    seen = {(0, 0)}
+    while queue:
+        r, c, forced, steps = queue.popleft()
+        if (r, c) == (rows - 1, cols - 1):
+            return steps
+        for nr, nc in ((r + 1, c), (r, c + 1), (r - 1, c), (r, c - 1)):
+            if not (0 <= nr < rows and 0 <= nc < cols) or grid[nr][nc] == "#":
+                continue
+            door = grid[nr][nc] == "D"
+            if (door and forced) or (nr, nc) in seen:
+                continue
+            seen.add((nr, nc))
+            queue.append((nr, nc, forced or door, steps + 1))
+    return -1
+`} typescript={`/** '.' floor, '#' wall, 'D' locked door. One door may be forced. */
+function fewestSteps(grid: string[]): number {
+  const rows = grid.length, cols = grid[0].length;
+  const queue = [{ r: 0, c: 0, forced: false, steps: 0 }];
+  const seen = new Set(['0,0']);
+  for (let head = 0; head < queue.length; head++) {
+    const { r, c, forced, steps } = queue[head];
+    if (r === rows - 1 && c === cols - 1) return steps;
+    for (const [nr, nc] of [[r + 1, c], [r, c + 1], [r - 1, c], [r, c - 1]]) {
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || grid[nr][nc] === '#') continue;
+      const door = grid[nr][nc] === 'D';
+      const key = \`\${nr},\${nc}\`;
+      if ((door && forced) || seen.has(key)) continue;
+      seen.add(key);
+      queue.push({ r: nr, c: nc, forced: forced || door, steps: steps + 1 });
+    }
+  }
+  return -1;
+}
+`} />
+
+<TryFirst question="On the two-row map below it returns -1, yet a 4-step route exists. What did it throw away?">
+
+The queue carries `forced`, but `seen` only stores the square. Whichever arrival comes first claims it. If that one already spent the door, the later arrival, which could still force one, is dropped.
+
+Make the visited key `(row, col, forced)`. The search now has at most twice as many states.
+
+</TryFirst>
+
+<StepPlayer title="Rows of the map: ..#. and D.D." frames={[
+  { title: "The map", note: "Start top left, goal bottom right. Each D is a locked door.", panels: [{ kind: "grid", cells: [[".", ".", "#", "."], ["D", ".", "D", "."]], tones: { "0,0": "active", "1,3": "compare" } }] },
+  { title: "Down first: the robot forces a door", note: "The search tries down before right, so this arrival at row 2, column 1 is queued first.", panels: [{ kind: "grid", cells: [[".", ".", "#", "."], ["D", ".", "D", "."]], tones: { "0,0": "done", "1,0": "alt", "0,1": "done" } }] },
+  { title: "That square is claimed with the door spent", note: "Row 2, column 2 is marked seen by the route through the door. The clean route through row 1 is rejected.", panels: [{ kind: "grid", cells: [[".", ".", "#", "."], ["D", ".", "D", "."]], tones: { "0,0": "done", "1,0": "alt", "0,1": "done", "1,1": "bad" } }] },
+  { title: "Stuck at the second door", note: "The only way on is another door, and this state cannot force it. The answer comes out as -1.", panels: [{ kind: "grid", cells: [[".", ".", "#", "."], ["D", ".", "D", "."]], tones: { "1,1": "alt", "1,2": "bad" } }] }
+]} />
+
+The test is that map:
+
+```text
+fewest_steps(["..#.", "D.D."])   expected 4
+```
+
+<FollowUps items={[
+  { question: "Now it may force k doors.", signal: "State is (row, col, doors used), so up to (k + 1) times the squares." },
+  { question: "Return the route, not the length.", signal: "Store each state's parent and walk back from the goal state." }
+]} />
+
+</Section>

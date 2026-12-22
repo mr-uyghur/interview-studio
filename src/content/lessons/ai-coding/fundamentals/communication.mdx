@@ -1,0 +1,103 @@
+---
+id: "ai-coding/fundamentals/communication"
+subtitle: "The interviewer cannot grade thinking they cannot hear, so say the decision before you act on it."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "beat"
+    title: "The rhythm"
+    eyebrow: "01 · Narrate"
+    checkpoint:
+      prompt: "Which line helps the interviewer most?"
+      options:
+        - "Now I am typing a prompt"
+        - "I will add the retry rule next, because a lost payment is the worst failure here"
+        - "Let us see what it says"
+        - "It wrote some code"
+      correctIndex: 1
+      explanation: "It gives the step and the reason before anything happens, so the interviewer can follow or redirect."
+  - id: "lines"
+    title: "Lines that work"
+    eyebrow: "02 · Phrases"
+  - id: "stuck"
+    title: "Silence and setbacks"
+    eyebrow: "03 · Recover"
+    checkpoint:
+      prompt: "You have gone in circles for several minutes on one bug. What is the best move?"
+      options:
+        - "Keep prompting until something works"
+        - "Change topic and hope it is not noticed"
+        - "Apologise at length"
+        - "Summarise what you know, say your next test, and ask if a hint is welcome"
+      correctIndex: 3
+      explanation: "A short summary shows your reasoning and invites help. That is normal teamwork."
+levelExpectations:
+  mid:
+    - "Says what each step is for."
+  senior:
+    - "Reviews output aloud and explains disagreements with it."
+  staff:
+    - "Keeps a shared picture of scope, risk and time without talking over the work."
+---
+
+<Section id="beat" title="The rhythm" eyebrow="01 · Narrate">
+
+You are holding two conversations. The assistant's is on screen. The interviewer's is the one being graded.
+
+<SequencePlayer
+  title="Say, ask, review, decide"
+  actors={[{ id: "them", label: "Interviewer" }, { id: "you", label: "You" }, { id: "ai", label: "Assistant" }]}
+  steps={[
+    { from: "you", to: "them", text: "Next, retries with a limit", tone: "active", note: "Say: the step and why it comes now." },
+    { from: "you", to: "ai", text: "Retry send() 3 times, with backoff" },
+    { from: "you", to: "them", text: "While it works: the risk is double sends", note: "Waiting time is for the reasoning they want to hear." },
+    { from: "ai", to: "you", text: "Diff", dashed: true },
+    { from: "you", to: "them", text: "Give me a minute to read this", note: "Announced silence is fine." },
+    { from: "you", to: "them", text: "It retries bad requests too. I disagree", tone: "bad", note: "Say what you saw and why it is wrong." },
+    { from: "you", to: "ai", text: "Retry timeouts only", tone: "active" },
+    { from: "you", to: "them", text: "Passes. Next is the double-send guard", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="lines" title="Lines that work" eyebrow="02 · Phrases">
+
+Narrate turning points: decisions, surprises and corrections. Keystrokes can stay quiet.
+
+<TradeoffTable
+  headers={["Moment", "Thin", "Useful"]}
+  rows={[
+    ["Before a prompt", "\"I'll ask it.\"", "\"I want only the parser changed, so I'll say that.\""],
+    ["Reading output", "\"Looks fine.\"", "\"It handles empty input. It does not handle a trailing comma.\""],
+    ["Changing approach", "\"The AI says use a heap.\"", "\"We pop the earliest job repeatedly, so a heap fits. I'll switch.\""],
+    ["Cutting scope", "(skips it)", "\"I'm leaving persistence out. Tell me if you want it.\""],
+    ["Finishing", "\"Done.\"", "\"Works for the cases shown. Untested: very large files.\""]
+  ]}
+/>
+
+</Section>
+
+<Section id="stuck" title="Silence and setbacks" eyebrow="03 · Recover">
+
+A dead end is not the failure. Staying in it without saying so is what hurts.
+
+<Steps items={[
+  { title: "Name the state", text: "\"The third test still returns a duplicate.\"" },
+  { title: "Say what you ruled out", text: "\"The input is right and the sort is right, so the merge is suspect.\"" },
+  { title: "Say the next probe", text: "\"I'll print the two ranges just before they merge.\"" },
+  { title: "Set a limit", time: "3 min", text: "\"If that shows nothing, I'll ask you for a nudge and write the merge by hand.\"" }
+]} />
+
+<FlipCards cards={[
+  { front: "Want quiet to think?", back: "\"Let me think for a moment.\" Then come back with the conclusion." },
+  { front: "Interviewer suggests something", back: "Restate it, say what it changes, then act. If you disagree, say why and offer to test it." },
+  { front: "How to practise", back: "Record a run of the [mock](/practice/ai-coding), replay it, and mark unexplained gaps." }
+]} />
+
+</Section>

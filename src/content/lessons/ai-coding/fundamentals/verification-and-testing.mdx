@@ -1,0 +1,128 @@
+---
+id: "ai-coding/fundamentals/verification-and-testing"
+subtitle: "Decide the expected answers before the code exists, run after every step, and log what you found."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "first"
+    title: "Expected answers first"
+    eyebrow: "01 · Define"
+    checkpoint:
+      prompt: "The assistant writes both the function and its tests from one prompt, and all pass. What is still unproven?"
+      options:
+        - "That the expected values match the real requirement"
+        - "That the tests run"
+        - "That the language is installed"
+      correctIndex: 0
+      explanation: "Code and tests from the same guess can agree with each other and still be wrong. Check the expected values yourself."
+  - id: "log"
+    title: "A verification log"
+    eyebrow: "02 · Run"
+  - id: "debug"
+    title: "When it fails"
+    eyebrow: "03 · Diagnose"
+    checkpoint:
+      prompt: "A test fails after a new change. What is the best first move?"
+      options:
+        - "Paste the error and ask for a fix"
+        - "Change the expected value to match"
+        - "State what you think causes it, then check that"
+        - "Rerun until it passes"
+      correctIndex: 2
+      explanation: "A hypothesis narrows the search and keeps the reasoning yours. You can still ask the assistant to test it with you."
+levelExpectations:
+  mid:
+    - "Runs the given tests and adds empty and single-item cases."
+  senior:
+    - "Writes expected results before code and tests limits and invalid input."
+  staff:
+    - "Aims checks at the riskiest assumption and states what remains unverified."
+---
+
+<Section id="first" title="Expected answers first" eyebrow="01 · Define">
+
+Say you must write `page(items, number, size)`, with pages counted from 1. Agree on the answers with the interviewer before anything is generated:
+
+```python
+items = ["a", "b", "c", "d", "e"]
+assert page(items, 1, 2) == ["a", "b"]   # normal
+assert page(items, 3, 2) == ["e"]        # partial last page
+assert page(items, 4, 2) == []           # past the end
+assert page([], 1, 2) == []              # empty
+# page numbers below 1 raise ValueError
+```
+
+<Steps items={[
+  { title: "Normal", text: "One case that shows the point of the function." },
+  { title: "Edges", text: "Empty, one item, first and last, exactly at a limit, duplicates." },
+  { title: "Invalid", text: "Negative, zero, missing or malformed input, and what should happen." },
+  { title: "Scale", text: "If speed is a requirement, one large input with a time you can accept." }
+]} />
+
+</Section>
+
+<Section id="log" title="A verification log" eyebrow="02 · Run">
+
+The first draft used `start = number * size`. Keeping a short log like this, even as comments, shows exactly what you checked:
+
+| Check | Result | Action |
+| --- | --- | --- |
+| Read diff | `start = number * size`, pages look 0-based | Suspect, run it |
+| `page(items, 1, 2)` | got `['c', 'd']`, wanted `['a', 'b']` | Fix: `(number - 1) * size` |
+| Pages 1, 3, 4 and empty list | all pass | Keep |
+| `page(items, -1, 2)` | got `['b', 'c']`, no error | Add `ValueError` for `number < 1` |
+| Full suite again | passes | Commit |
+| `size = 0` | not specified | Ask the interviewer |
+
+The fourth row matters most. The first fix passed every listed case, yet a negative page silently returned real data, because Python slices accept negative indexes. A rule written only in a comment is not tested.
+
+<KeyIdeas items={[
+  { icon: "eye", title: "Read, then run", text: "Reading catches wrong intent. Running catches wrong behaviour. You need both." },
+  { icon: "lock", title: "Do not let checks weaken", text: "A deleted test, a new `any` or an empty `except` is a failure even when everything is green." },
+  { icon: "gauge", title: "Types are cheap tests", text: "Run the type checker after each change if the project has one." }
+]} />
+
+</Section>
+
+<Section id="debug" title="When it fails" eyebrow="03 · Diagnose">
+
+<StateFlow
+  title="From red to green"
+  start="fail"
+  states={[
+    { id: "fail", label: "Test fails", at: [0, 0], tone: "bad" },
+    { id: "guess", label: "Hypothesis", at: [1, 0], tone: "compare", note: "One sentence: I think X because Y." },
+    { id: "probe", label: "Probe it", at: [2, 0], note: "Print, debugger or a smaller input." },
+    { id: "fix", label: "Small fix", at: [2, 1], tone: "active" },
+    { id: "all", label: "Run all tests", at: [1, 1], tone: "done", note: "A fix can break an earlier step." }
+  ]}
+  moves={[
+    { from: "fail", to: "guess", label: "read the output" },
+    { from: "guess", to: "probe", label: "what would prove it?" },
+    { from: "probe", to: "fix", label: "confirmed" },
+    { from: "probe", to: "guess", label: "wrong, try again" },
+    { from: "fix", to: "all", label: "rerun" },
+    { from: "all", to: "fail", label: "something else broke" }
+  ]}
+/>
+
+```text
+Weak:  It's broken, fix it.
+
+Good:  `page(items, 1, 2)` returns items 3 and 4. I think `start`
+       treats pages as 0-based. Confirm or refute, then change
+       only that line.
+```
+
+<FlipCards cards={[
+  { front: "Why run the suite before an optimisation?", back: "To know it was green first. Then any new failure comes from your change." },
+  { front: "Where do AI-written tests go wrong?", back: "Wrong expected values, missing edges, or assertions that cannot fail." },
+  { front: "What do you say about untested cases?", back: "Name them. \"I have not tried very large inputs\" is better than implying you did." }
+]} />
+
+</Section>

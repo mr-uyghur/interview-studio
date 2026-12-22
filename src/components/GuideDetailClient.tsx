@@ -294,17 +294,17 @@ export function GuideDetailClient({ guide: rawGuide }: { guide: GuidePlaybook })
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h2 className="font-serif text-2xl font-medium text-ink">
-              Ready to study now ({authoredCurated.length})
+              Lessons for this loop ({authoredCurated.length})
             </h2>
             <p className="mt-1 text-sm text-ink-secondary">
-              Authored interactive lessons directly mapped to this {guide.company} {guide.level} loop.
+              Lessons that match the {guide.company} {guide.level} loop.
             </p>
           </div>
         </div>
 
         {authoredCurated.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-6 text-sm text-ink-secondary">
-            No authored lessons are mapped to this playbook yet. Browse all authored lessons in{' '}
+            No lessons are mapped to this playbook yet. Browse them all in{' '}
             <Link href="/learn" className="font-medium text-accent hover:underline">
               Curriculum
             </Link>

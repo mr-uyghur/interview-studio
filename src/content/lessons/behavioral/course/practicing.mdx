@@ -1,0 +1,102 @@
+---
+id: "behavioral/course/practicing"
+subtitle: "Practise aloud, in stages, from solo recordings to mocks with people who will interrupt you."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; the plan and timings are our own."
+sections:
+  - id: "ladder"
+    title: "Climb in four steps"
+    eyebrow: "01 · Progression"
+    checkpoint:
+      prompt: "Your written stories look great. What is the next most useful step?"
+      options:
+        - "Polish the wording further"
+        - "Say one aloud, record it and listen back"
+        - "Memorise the text word for word"
+        - "Book five professional mocks at once"
+      correctIndex: 1
+      explanation: "Speaking exposes length, gaps and filler that reading hides. Memorised text breaks at the first follow-up."
+  - id: "feedback"
+    title: "Get feedback you can use"
+    eyebrow: "02 · Peers"
+    checkpoint:
+      prompt: "Which instruction helps a friend interviewing you the most?"
+      options:
+        - "\"Tell me if it was good\""
+        - "\"Please do not interrupt\""
+        - "\"Read my script and follow along\""
+        - "\"Ask two follow-ups per story and tell me what you think my part was\""
+      correctIndex: 3
+      explanation: "A concrete job gives concrete feedback, and tests whether your own contribution comes across."
+  - id: "plan"
+    title: "A week that fits around work"
+    eyebrow: "03 · Plan"
+levelExpectations:
+  mid:
+    - "Has spoken each core story aloud and handled basic follow-ups"
+  senior:
+    - "Has been mocked by someone who probes trade-offs and interrupts"
+  staff:
+    - "Has practised with a person at or above the target level and adjusted the choice of stories"
+---
+
+<Section id="ladder" title="Climb in four steps" eyebrow="01 · Progression">
+
+<Steps items={[
+  { title: "Solo, recorded", text: "Answer out loud and replay. Note the length, when your first action starts and how often you say \"we\"." },
+  { title: "With an AI tool", text: "Have it ask questions and follow-ups. Treat its praise with doubt and leave out confidential details." },
+  { title: "With a peer", text: "A person who interrupts and looks bored shows what a recording cannot." },
+  { title: "With an experienced interviewer", text: "Paid or through your network. Worth most when your stories are already in shape and the level is high." }
+]} />
+
+Run a timed round with scoring in the [behavioral mock](/practice/behavioral).
+
+</Section>
+
+<Section id="feedback" title="Get feedback you can use" eyebrow="02 · Peers">
+
+Give your partner the level, the company and a list of signals, then ask for this.
+
+<SequencePlayer
+  actors={[{ id: "p", label: "Peer" }, { id: "c", label: "Noor" }]}
+  steps={[
+    { from: "p", to: "c", text: "A time you changed your mind?", note: "A question Noor did not choose." },
+    { from: "c", to: "p", text: "About our database choice...", note: "Noor answers without notes, and the peer times it." },
+    { from: "p", to: "c", text: "Why did you hold the first view?", note: "Probe one." , tone: "compare" },
+    { from: "p", to: "c", text: "What did you do, not the team?", note: "Probe two.", tone: "compare" },
+    { from: "p", to: "c", text: "I heard: you ran the test", note: "The peer repeats Noor's part back. Anything missing was not said clearly.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="plan" title="A week that fits around work" eyebrow="03 · Plan">
+
+<BarCompare
+  title="One sample week, minutes per session"
+  unit="min"
+  items={[
+    { label: "Mon: write two stories", value: 30 },
+    { label: "Tue: record them", value: 20 },
+    { label: "Wed: three big questions", value: 30 },
+    { label: "Fri: peer mock", value: 45, tone: "compare" },
+    { label: "Sun: fix weak stories", value: 25, tone: "done" }
+  ]}
+/>
+
+<FlipCards
+  title="Replay checklist"
+  cards={[
+    { front: "When did your first action start?", back: "Within about half a minute is a good aim." },
+    { front: "Could a stranger name your part?", back: "If not, swap \"we\" for \"I\" where it is true." },
+    { front: "Did you end, or trail off?", back: "Finish on the result and lesson, then stop." }
+  ]}
+/>
+
+</Section>

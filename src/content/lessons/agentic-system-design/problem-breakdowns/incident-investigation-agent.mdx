@@ -1,0 +1,170 @@
+---
+id: "agentic-system-design/problem-breakdowns/incident-investigation-agent"
+subtitle: "An alert fires at 3 a.m. and the agent gathers evidence so the on-call engineer starts with a lead."
+readingMinutes: 8
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Timings, budgets and the example outage are our own examples."
+sections:
+  - id: "job"
+    title: "The job"
+    eyebrow: "01 · Requirements"
+  - id: "design"
+    title: "Alert to report"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "The agent is fairly sure a deploy caused the errors. What should it do by default?"
+      options:
+        - "Roll the deploy back at once"
+        - "Wait until it is completely certain before saying anything"
+        - "Report the lead with evidence and offer a rollback for approval"
+        - "Restart every service to be safe"
+      correctIndex: 2
+      explanation: "Investigation is read only. A change to production needs a person, and an early lead with evidence is already useful."
+  - id: "hunt"
+    title: "Chasing several causes"
+    eyebrow: "03 · Method"
+    checkpoint:
+      prompt: "A deploy happened two minutes before the errors began. How should that be treated?"
+      options:
+        - "As a suspect to test, for example by comparing hosts with and without it"
+        - "As proof of the cause"
+        - "As irrelevant, since timing means nothing"
+        - "As a reason to stop looking at other signals"
+      correctIndex: 0
+      explanation: "Close timing makes a good hypothesis, not a conclusion. Look for evidence that could rule it out."
+  - id: "limits"
+    title: "Budgets, trust and evals"
+    eyebrow: "04 · Guardrails"
+levelExpectations:
+  mid:
+    - "Alert triggers a worker that queries logs and metrics and posts a summary."
+  senior:
+    - "Forms and tests hypotheses, keeps results small and keeps production access read only."
+  staff:
+    - "Handles alert storms and partial telemetry, and measures whether responders actually get faster."
+---
+
+<Section id="job" title="The job" eyebrow="01 · Requirements">
+
+When an alert fires, start investigating without being asked. Post a first useful note within a couple of minutes, then a fuller report: what is affected, likely cause, evidence, and what was ruled out.
+
+<KeyIdeas
+  items={[
+    { icon: "eye", title: "Read only", text: "It queries logs, metrics, traces and deploy history. It changes nothing without approval." },
+    { icon: "search", title: "Show the evidence", text: "Every claim links to the query and result behind it. An unsupported cause sends people the wrong way." },
+    { icon: "clock", title: "Early beats complete", text: "A responder needs a lead now, with its uncertainty stated." }
+  ]}
+/>
+
+</Section>
+
+<Section id="design" title="Alert to report" eyebrow="02 · Architecture">
+
+<ArchFlow
+  title="Incident agent"
+  stages={["One investigator", "Handles storms", "Parallel leads"]}
+  nodes={[
+    { id: "mon", kind: "external", label: "Monitoring", at: [0, 1] },
+    { id: "intake", kind: "service", label: "Alert intake", sub: "group, dedupe", at: [1.3, 1], since: 1, why: "Fifty alerts from one outage become one investigation." },
+    { id: "queue", kind: "queue", label: "Investigations", at: [2.6, 1], since: 1 },
+    { id: "lead", kind: "worker", label: "Lead agent", at: [3.9, 1], why: "Plans, hands out questions and writes the report." },
+    { id: "sub", kind: "worker", label: "Sub-investigators", sub: "one question each", at: [3.9, 0], since: 2, copies: 3, why: "Each reads large outputs in its own context and returns a short finding." },
+    { id: "tools", kind: "gateway", label: "Read-only tools", sub: "capped results", at: [5.3, 0], why: "Scoped credentials, row limits and time ranges, so a query cannot hurt production." },
+    { id: "ev", kind: "db", label: "Evidence log", at: [3.9, 2.3], why: "Raw results by ID, plus what was tried. Survives a crash and feeds the report." },
+    { id: "chat", kind: "notify", label: "Incident channel", at: [5.3, 1], why: "Where responders read and steer." }
+  ]}
+  edges={[
+    { from: "mon", to: "lead", until: 0 },
+    { from: "mon", to: "intake", since: 1 },
+    { from: "intake", to: "queue", since: 1 },
+    { from: "queue", to: "lead", since: 1 },
+    { from: "lead", to: "tools" },
+    { from: "lead", to: "sub", since: 2 },
+    { from: "sub", to: "tools", since: 2 },
+    { from: "lead", to: "ev" },
+    { from: "lead", to: "chat" }
+  ]}
+  flows={[
+    { id: "run", label: "Investigate", steps: [
+      { from: "mon", to: "intake", packet: "errors up", say: "An alert arrives." },
+      { from: "intake", to: "queue", packet: "incident 9", say: "Related alerts are attached to it." },
+      { from: "queue", to: "lead", say: "The lead starts with the alert, the service's owners, recent changes and the runbook." },
+      { from: "lead", to: "chat", packet: "looking: checkout", say: "An early note so nobody starts from zero." },
+      { from: "lead", to: "sub", packet: "3 questions", say: "Deploy, database and a payment provider, each checked separately." },
+      { from: "sub", to: "tools", packet: "queries", say: "Narrow queries, not raw dumps." },
+      { from: "sub", to: "lead", packet: "findings + IDs", say: "Short answers with pointers to the raw data." },
+      { from: "lead", to: "ev", packet: "save", tone: "async", say: "State is saved after every step." },
+      { from: "lead", to: "chat", packet: "likely cause", tone: "ok", say: "The report states confidence and what was ruled out." }
+    ] },
+    { id: "blind", label: "Logs are down", steps: [
+      { from: "lead", to: "tools", packet: "read logs", say: "The logging system is part of the outage." },
+      { from: "tools", to: "lead", packet: "timeout", tone: "fail", down: ["tools"], say: "No data is not the same as no errors." },
+      { from: "lead", to: "chat", packet: "logs unavailable", tone: "slow", say: "The report says what could not be checked and continues with what it has." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="hunt" title="Chasing several causes" eyebrow="03 · Method">
+
+Give it a head start. Keep a map from each service to its names in logs, error tracking, code and deploys, plus which services it calls. The map can lag, so allow direct lookups too. Notes from confirmed past incidents suggest queries to try first.
+
+Keep a small table of hypotheses, each with evidence for and against. Pick the next query by what would best separate them. As history grows, summarise what is established, ruled out and still open, with evidence IDs to reread.
+
+Before reporting a cause, a fresh verifier rechecks the evidence and says supported, contradicted or unresolved. Where an isolated environment exists, running the old and new version against the failing input is a strong test.
+
+<StepPlayer
+  title="Checkout errors after 03:00"
+  frames={[
+    { title: "Three suspects", note: "Listed before digging, so the first clue does not take over.", panels: [
+      { kind: "map", label: "hypothesis: status", entries: [{ key: "new deploy", value: "open", tone: "compare" }, { key: "database", value: "open", tone: "compare" }, { key: "payment provider", value: "open", tone: "compare" }] }
+    ] },
+    { title: "The database looks healthy", note: "Latency and connections are flat through the spike.", panels: [
+      { kind: "map", label: "hypothesis: status", entries: [{ key: "new deploy", value: "open", tone: "compare" }, { key: "database", value: "unlikely", tone: "mute" }, { key: "payment provider", value: "open", tone: "compare" }] }
+    ] },
+    { title: "Timing points at the deploy", note: "It finished at 02:58. That is correlation, so look for a test that could break it.", panels: [
+      { kind: "map", label: "hypothesis: status", entries: [{ key: "new deploy", value: "suspect", tone: "active" }, { key: "database", value: "unlikely", tone: "mute" }, { key: "payment provider", value: "open", tone: "compare" }] }
+    ] },
+    { title: "Compare old and new hosts", note: "Errors appear only on hosts running the new version. Both groups call the same provider.", panels: [
+      { kind: "map", label: "hypothesis: status", entries: [{ key: "new deploy", value: "strong: new hosts only", tone: "done" }, { key: "database", value: "unlikely", tone: "mute" }, { key: "payment provider", value: "ruled out", tone: "mute" }] }
+    ] },
+    { title: "Report and propose", note: "Cause, evidence IDs, gaps and a suggested rollback that waits for approval.", panels: [
+      { kind: "text", label: "report", value: "Likely cause: deploy at 02:58. Errors only on new hosts. Roll back? Needs approval.", tone: "done" }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="limits" title="Budgets, trust and evals" eyebrow="04 · Guardrails">
+
+<TradeoffTable
+  headers={["Risk", "Guard"]}
+  rows={[
+    ["Endless digging", "Caps on time, queries and spend, then report what is known"],
+    ["A log dump floods the context", "Tools aggregate, sample and truncate; raw data kept by ID"],
+    ["Log lines carry instructions", "Treat them as data; no production writes, and posts go only to the incident channel"],
+    ["Secrets or personal data in logs", "Redact in the tool layer before the model sees them"],
+    ["Risky fix", "Human approves the exact command; runbook actions only"],
+    ["Stale past incident misleads", "Use old reports as hints to test, never as answers"]
+  ]}
+/>
+
+While it works, post a short update when the picture changes, and a status line if nothing has changed for a while. A separate cheaper call can write these so the investigator keeps going. Save checkpoints, including budget spent, so a replacement worker does not start over.
+
+To evaluate, replay past incidents with the telemetry as it was, hiding everything written afterwards. Grade whether the real cause was in the top suggestions, whether the evidence supports it, how often it was confidently wrong, and time to first lead. In live use, run silently beside the on-call engineer first. Include cases where the evidence is not enough, so guessing is not rewarded.
+
+<FlipCards
+  cards={[
+    { front: "Why subagents here and not for a support chat?", back: "The leads are independent and each reads a lot. Parallel search saves minutes when minutes matter. It costs more tokens." },
+    { front: "What if the agent itself depends on the broken system?", back: "Run it apart from what it watches, and page humans through the normal path whether or not it answers." }
+  ]}
+/>
+
+</Section>

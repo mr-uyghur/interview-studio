@@ -1,0 +1,139 @@
+---
+id: "low-level-design/in-a-hurry/oop-concepts"
+subtitle: "Encapsulation, abstraction, polymorphism and inheritance, as tools for one question: who has to change when this changes?"
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "guard"
+    title: "Keep state behind a door"
+    eyebrow: "01 · Encapsulation and abstraction"
+    checkpoint:
+      prompt: "`Wallet` has a private `balance` and a public `set_balance(value)`. Is it well encapsulated?"
+      options:
+        - "Yes, the field is private"
+        - "No, any caller can still put it into an invalid state"
+        - "Yes, as long as there is also a getter"
+        - "Only in statically typed languages"
+      correctIndex: 1
+      explanation: "A setter with no rule is a public field with extra steps. Offer `deposit` and `withdraw`, which can refuse."
+  - id: "many"
+    title: "One call, many behaviours"
+    eyebrow: "02 · Polymorphism"
+    checkpoint:
+      prompt: "The same `switch device.type` appears in four methods. What does polymorphism change?"
+      options:
+        - "Each type's behaviour moves into its own class, so a new type is one new class"
+        - "The program runs faster because there are no branches"
+        - "Types can no longer have different behaviour"
+        - "The switch moves into a base class and is shared"
+      correctIndex: 0
+      explanation: "The variation lives with the type. Callers make one call and do not ask what they are holding."
+  - id: "inherit"
+    title: "Inheritance, carefully"
+    eyebrow: "03 · Inheritance"
+levelExpectations:
+  mid:
+    - "Uses private state with methods that protect it."
+    - "Uses an interface where two or more variants really exist."
+  senior:
+    - "Prefers composition when behaviours vary independently, and says why."
+    - "Spots a subclass that breaks its parent's promises."
+  staff:
+    - "Chooses the seams from likely change, not from habit."
+---
+
+<Section id="guard" title="Keep state behind a door" eyebrow="01 · Encapsulation and abstraction">
+
+**Encapsulation** means only the object may change its own state, through methods that keep the rules. **Abstraction** means callers see what it does, not how.
+
+<Approaches
+  title="A prepaid wallet"
+  items={[
+    { name: "Public field", verdict: "breaks", how: "Callers run `wallet.balance -= price` themselves.", bad: ["Every caller must remember the overdraft check", "One forgetful caller makes the balance negative"] },
+    { name: "Getter and setter", verdict: "breaks", how: "The field is private, but `set_balance` accepts anything.", bad: ["The rule still lives in the callers"] },
+    { name: "Methods that mean something", verdict: "scales", how: "`withdraw(amount)` checks the funds, then updates. No setter exists.", good: ["The rule is written once", "You can later add a ledger without touching callers"] }
+  ]}
+/>
+
+<CodeTabs
+  title="The door"
+  python={`class Wallet:
+    def __init__(self):
+        self._cents = 0          # leading underscore: private by convention
+
+    def withdraw(self, cents):
+        if cents <= 0 or cents > self._cents:
+            raise ValueError("bad amount")
+        self._cents -= cents`}
+  typescript={`class Wallet {
+  private cents = 0;           // checked by the compiler, not at run time
+
+  withdraw(cents: number): void {
+    if (cents <= 0 || cents > this.cents) throw new Error("bad amount");
+    this.cents -= cents;
+  }
+}`}
+/>
+
+</Section>
+
+<Section id="many" title="One call, many behaviours" eyebrow="02 · Polymorphism">
+
+A smart home app must switch devices off at night. A lamp cuts power, a speaker fades out, a blind closes. The hub should not care which is which.
+
+<ClassMap
+  title="The hub depends on a promise, not on devices"
+  classes={[
+    { id: "hub", name: "Hub", job: "Runs the night routine.", fields: ["devices: Sleepable[]"], methods: ["goodNight()"] },
+    { id: "iface", name: "Sleepable", kind: "interface", job: "Anything that can be put to rest.", methods: ["sleep()"] },
+    { id: "lamp", name: "Lamp", job: "Cuts power.", methods: ["sleep()"] },
+    { id: "spk", name: "Speaker", job: "Fades volume, then stops.", methods: ["sleep()"] },
+    { id: "blind", name: "Blind", job: "Rolls down.", methods: ["sleep()"] }
+  ]}
+  links={[
+    { from: "hub", to: "iface", kind: "uses" },
+    { from: "lamp", to: "iface", kind: "implements" },
+    { from: "spk", to: "iface", kind: "implements" },
+    { from: "blind", to: "iface", kind: "implements" }
+  ]}
+/>
+
+<SequencePlayer
+  title="goodNight()"
+  actors={[{ id: "h", label: "Hub" }, { id: "l", label: "Lamp" }, { id: "s", label: "Speaker" }, { id: "b", label: "Blind" }]}
+  steps={[
+    { from: "h", to: "l", text: "sleep()", note: "The same line of code in the loop..." },
+    { from: "h", to: "s", text: "sleep()", note: "...runs different code depending on the object it holds." },
+    { from: "h", to: "b", text: "sleep()", note: "Adding a heater means writing `Heater.sleep`. The hub is not edited." }
+  ]}
+/>
+
+</Section>
+
+<Section id="inherit" title="Inheritance, carefully" eyebrow="03 · Inheritance">
+
+A subclass gets its parent's code and also its promises. It works when the child truly is a kind of the parent and keeps every promise. It breaks when you inherit only to reuse code, or when features combine: `WifiDimmableLamp`, `BluetoothDimmableLamp`, `WifiColourLamp` and so on.
+
+<DecisionPath
+  title="Inherit or compose?"
+  start="isa"
+  nodes={{
+    isa: { ask: "Can the child be used everywhere the parent is, with no surprises?", options: [{ label: "No", to: "compose" }, { label: "Yes", to: "axes" }] },
+    axes: { ask: "Do two or more things vary independently?", options: [{ label: "Yes", to: "compose" }, { label: "No", to: "share" }] },
+    share: { ask: "Is there real, stable code to share?", options: [{ label: "Yes", to: "inherit" }, { label: "No, only method names", to: "iface" }] },
+    compose: { answer: "Compose", why: "Give the object parts: a lamp has a `Radio` and a `Light`. You mix them without a new class per combination." },
+    inherit: { answer: "Inherit, one level deep", why: "Good for a shared skeleton, such as retry and logging in a base class with one method left to fill." },
+    iface: { answer: "Use an interface", why: "You need the common shape, not shared code." }
+  }}
+/>
+
+<Callout tone="warn" title="The classic trap">
+`ReadOnlyList extends List` inherits `add`, then throws. Code that works with any list now crashes. The child broke a promise.
+</Callout>
+
+</Section>

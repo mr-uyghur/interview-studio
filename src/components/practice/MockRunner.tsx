@@ -284,7 +284,7 @@ export function MockRunner({ mock, problems, questions = [] }: { mock: MockKind;
           onChange={(e) => setRun({ ...run, notes: run.notes.map((n, i) => (i === run.phase ? e.target.value : n)) })}
           rows={9}
           aria-label={`Notes for ${phase.title}`}
-          placeholder="Talk out loud. Write what you would put on the whiteboard."
+          placeholder={question ? 'Say it out loud first. Then write down what you actually said.' : 'Talk out loud. Write what you would put on the whiteboard.'}
           className="mt-4 w-full resize-y rounded-lg border border-hairline bg-canvas p-3 font-mono text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
         />
         <div className="mt-3 flex flex-wrap gap-2">

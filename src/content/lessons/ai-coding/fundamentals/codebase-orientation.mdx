@@ -1,0 +1,116 @@
+---
+id: "ai-coding/fundamentals/codebase-orientation"
+subtitle: "Spend the first minutes finding the entry point, the data and the tests before you ask for any change."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "order"
+    title: "A reading order"
+    eyebrow: "01 · Map"
+    checkpoint:
+      prompt: "You have eight minutes and twelve files. Where do you start?"
+      options:
+        - "The first file alphabetically, reading all of each"
+        - "The longest file"
+        - "The file tree, then the tests and the entry point"
+        - "A prompt asking the assistant to refactor for readability"
+      correctIndex: 2
+      explanation: "Names give you the shape, tests state the intended behaviour and the entry point shows how the parts connect."
+  - id: "model"
+    title: "Draw the model"
+    eyebrow: "02 · Structure"
+  - id: "assist"
+    title: "Use the assistant as a guide"
+    eyebrow: "03 · Ask well"
+    checkpoint:
+      prompt: "The assistant says `available()` returns seats that can be sold. Why open the function anyway?"
+      options:
+        - "To check for style problems"
+        - "It may describe what the name promises, not what the code does"
+        - "Assistants cannot read functions"
+      correctIndex: 1
+      explanation: "A summary can be guessed from names. If the code forgets held seats, only reading or running it shows that."
+levelExpectations:
+  mid:
+    - "Explains the main classes and runs the tests before editing."
+  senior:
+    - "Follows the project's existing layers and helpers."
+    - "Spots limits or hidden state that will matter later."
+  staff:
+    - "Predicts where the next requirement will hurt and says so early."
+---
+
+<Section id="order" title="A reading order" eyebrow="01 · Map">
+
+You are looking for the few places that explain the rest. Here is a made-up ticket booking project, with a bug report: "we sold more seats than the room has."
+
+<StepPlayer title="Eight minutes in an unfamiliar project" frames={[
+  { title: "List the files", note: "Names alone suggest layers: a command line, services, models, storage and tests.", panels: [
+    { kind: "array", label: "files", values: ["cli.py", "booking.py", "models.py", "store.py", "test_booking.py"], hideIndex: true } ] },
+  { title: "Run the tests", note: "Nine pass and one fails: holding seats, then booking, oversells. You now have a reproduction.", panels: [
+    { kind: "array", label: "files", values: ["cli.py", "booking.py", "models.py", "store.py", "test_booking.py"], tones: { "4": "bad" }, hideIndex: true },
+    { kind: "text", label: "failing test", value: "test_held_seats_are_not_sold", tone: "bad" } ] },
+  { title: "Read the entry point", note: "The book command calls one method, BookingService.book. That is the path to follow.", panels: [
+    { kind: "array", label: "files", values: ["cli.py", "booking.py", "models.py", "store.py", "test_booking.py"], tones: { "0": "active", "1": "compare" }, hideIndex: true },
+    { kind: "stack", label: "call path", items: [{ value: "cli.book_command" }, { value: "BookingService.book", tone: "active" }] } ] },
+  { title: "Read the data types", note: "A Show has capacity, sold and a list of holds. Availability depends on all three.", panels: [
+    { kind: "array", label: "files", values: ["cli.py", "booking.py", "models.py", "store.py", "test_booking.py"], tones: { "2": "active" }, hideIndex: true },
+    { kind: "map", label: "Show", entries: [{ key: "capacity", value: 100 }, { key: "sold", value: 90 }, { key: "holds", value: "8 seats" }] } ] },
+  { title: "Find the gap", note: "available() returns capacity minus sold: 10. It should be 2. The holds are ignored.", panels: [
+    { kind: "array", label: "files", values: ["cli.py", "booking.py", "models.py", "store.py", "test_booking.py"], tones: { "2": "bad" }, hideIndex: true },
+    { kind: "map", label: "Show", entries: [{ key: "expected free", value: 2, tone: "done" }, { key: "available()", value: 10, tone: "bad" }] } ] },
+  { title: "Check who else uses it", note: "Search for callers before changing it. The seat map screen calls available() too, so the fix helps both.", panels: [
+    { kind: "stack", label: "callers of available()", items: [{ value: "BookingService.book" }, { value: "cli.show_command" }] } ] }
+]} />
+
+</Section>
+
+<Section id="model" title="Draw the model" eyebrow="02 · Structure">
+
+Once you know the types, say how they relate and who is allowed to change what. Click a class to see its neighbours.
+
+<ClassMap
+  title="The booking project"
+  classes={[
+    { id: "svc", name: "BookingService", job: "Rules for holding and booking seats", methods: ["hold(show_id, n)", "book(show_id, n)"] },
+    { id: "show", name: "Show", job: "One screening and its seat counts", fields: ["capacity", "sold", "holds"], methods: ["available()"] },
+    { id: "hold", name: "Hold", job: "Seats reserved for a short time", fields: ["seats", "expires_at"] },
+    { id: "store", name: "Store", job: "The only code that reads and saves shows", methods: ["get(show_id)", "save(show)"] }
+  ]}
+  links={[{ from: "svc", to: "show", kind: "uses" }, { from: "svc", to: "store", kind: "uses" }, { from: "show", to: "hold", kind: "owns" }]}
+/>
+
+This tells you two things before any prompt: storage stays behind `Store`, and a correct count must also ignore **expired** holds.
+
+</Section>
+
+<Section id="assist" title="Use the assistant as a guide" eyebrow="03 · Ask well">
+
+Ask narrow questions with answers you can confirm.
+
+```text
+Weak:  Explain this codebase.
+
+Good:  Trace what happens from `book_command` to the saved Show.
+       List each function in order with its file. Do not edit anything.
+```
+
+<Steps items={[
+  { title: "Ask where, not what to change", text: "\"Where are holds expired?\" points you at lines you can open." },
+  { title: "Confirm by reading", text: "Open what it cites. If the function or behaviour is not there, say so and correct course." },
+  { title: "Narrate the findings", text: "\"Holds live on Show and nothing removes expired ones.\" One sentence shows the interviewer what you learned." },
+  { title: "Then stop exploring", text: "You need the path the task touches, not every file." }
+]} />
+
+<FlipCards cards={[
+  { front: "Four things to find?", back: "Entry point, core data types, the function doing the real work, and the tests." },
+  { front: "What does a comment about input size tell you?", back: "A limit someone assumed. A later step may break it, so note it now." },
+  { front: "Empty folder instead of a project?", back: "Orientation becomes reading the brief: inputs, outputs, rules and limits." }
+]} />
+
+</Section>

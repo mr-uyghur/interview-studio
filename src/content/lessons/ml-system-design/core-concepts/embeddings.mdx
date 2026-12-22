@@ -1,0 +1,152 @@
+---
+id: "ml-system-design/core-concepts/embeddings"
+subtitle: "Turn users, songs and words into short lists of numbers, so that close means similar."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "why"
+    title: "Why IDs are not enough"
+    eyebrow: "01 · The idea"
+  - id: "learn"
+    title: "Where the numbers come from"
+    eyebrow: "02 · Training"
+    checkpoint:
+      prompt: "A shop adds 500 new products every hour. Which approach can embed them straight away?"
+      options:
+        - "Matrix factorization over product IDs"
+        - "A model that reads the product's title, photo and price"
+        - "A lookup table indexed by product ID"
+        - "Waiting for tonight's retraining"
+      correctIndex: 1
+      explanation: "An ID-only method knows nothing about an ID it never trained on. A content encoder works from features that exist on day one."
+  - id: "serve"
+    title: "Searching millions in milliseconds"
+    eyebrow: "03 · Serving"
+    checkpoint:
+      prompt: "You retrain the query and item towers together, then update only the query model in production. What happens?"
+      options:
+        - "Nothing, the dimension is unchanged"
+        - "Results improve slowly"
+        - "Results turn to nonsense: queries and items are in different spaces"
+        - "The index rejects the queries"
+      correctIndex: 2
+      explanation: "Each training run arranges its own space. Vectors are only comparable with vectors from the same version, so re-embed and switch the index together."
+levelExpectations:
+  mid:
+    - "Explains an embedding and uses nearest neighbours for retrieval."
+    - "Knows that similar things end up close because of how training was set up."
+  senior:
+    - "Chooses a training method from the data available, and handles new items."
+    - "Estimates index memory and picks approximate search with its recall cost."
+  staff:
+    - "Plans versioning, backfills and drift for vectors shared by many teams."
+    - "Questions what \"similar\" means for this product and whether the loss encodes it."
+---
+
+<Section id="why" title="Why IDs are not enough" eyebrow="01 · The idea">
+
+A music app has 10 million tracks. Encoding a track as a one-hot vector (10 million slots, a single 1) says which track it is and nothing else. Every pair of tracks is equally different.
+
+An **embedding** gives each track a short list of learned numbers, say 128. Tracks used in similar ways get similar lists. "Similar" is then a quick calculation: dot product, or cosine similarity (the dot product after scaling both vectors to length 1).
+
+<KeyIdeas
+  items={[
+    { icon: "key", title: "Compact", text: "128 numbers replace millions of mostly empty slots." },
+    { icon: "branch", title: "Shares learning", text: "What the model learns about one jazz track helps its neighbours." },
+    { icon: "target", title: "Meaning comes from the objective", text: "Train on co-listening and neighbours are co-listened, not necessarily same-sounding." }
+  ]}
+/>
+
+</Section>
+
+<Section id="learn" title="Where the numbers come from" eyebrow="02 · Training">
+
+Nobody sets the numbers by hand. They start random and training moves them. Step through one pull and one push.
+
+<StepPlayer
+  title="Contrastive training on one listener"
+  frames={[
+    { title: "Start at random", note: "Scores are dot products between the listener vector and each track vector.", panels: [{ kind: "grid", label: "score with listener Ana", cells: [[0.1, 0.3, 0.2]], colLabels: ["Played", "Skipped", "Random"] }] },
+    { title: "Compare with what happened", note: "Ana played the first track. It should score highest, and it does not.", panels: [{ kind: "grid", label: "score with listener Ana", cells: [[0.1, 0.3, 0.2]], colLabels: ["Played", "Skipped", "Random"], tones: { "0,0": "active", "0,1": "bad" } }] },
+    { title: "Pull the positive closer", note: "The update moves Ana and the played track toward each other.", panels: [{ kind: "grid", label: "score with listener Ana", cells: [[0.5, 0.3, 0.2]], colLabels: ["Played", "Skipped", "Random"], tones: { "0,0": "done" } }] },
+    { title: "Push the negatives away", note: "A skip is a harder negative than a random track: it looked plausible and was wrong.", panels: [{ kind: "grid", label: "score with listener Ana", cells: [[0.7, 0.0, -0.1]], colLabels: ["Played", "Skipped", "Random"], tones: { "0,0": "done", "0,1": "mute", "0,2": "mute" } }] }
+  ]}
+/>
+
+<TradeoffTable
+  headers={["Method", "Learns from", "New items?", "Reach for it when"]}
+  rows={[
+    ["Matrix factorization", "A user × item table of interactions", "No", "You want a cheap, strong baseline"],
+    ["Two-tower, contrastive", "Positive pairs and sampled negatives, plus features", "Yes, if the tower uses content", "Retrieval at scale"],
+    ["Graph methods", "Who is linked to whom", "Inductive GNNs yes; node2vec no", "The connections carry the signal"],
+    ["Pretrained encoder, then fine-tune", "Public text or images, then your labels", "Yes", "Content is rich and labels are few"]
+  ]}
+/>
+
+**Negatives matter.** Negatives drawn from the same training batch are cheap but over-represent popular items, so correct for popularity. Very hard negatives are often unlabelled positives.
+
+</Section>
+
+<Section id="serve" title="Searching millions in milliseconds" eyebrow="03 · Serving">
+
+Item vectors are computed ahead of time and put in an index. At request time only the query side runs. Comparing with every item is exact but slow at scale, so use an **approximate nearest neighbour** (ANN) index. Switch modes and grow the store.
+
+<Concept3D scene="vectors" set={{ mode: "hnsw", scale: 7 }} title="Exact scan against a layered graph" />
+
+<Estimator
+  title="Will the index fit in memory?"
+  inputs={[
+    { id: "items", label: "Items", min: 100000, max: 1000000000, value: 100000000, log: true },
+    { id: "dim", label: "Dimensions", min: 32, max: 1536, value: 128, step: 32 },
+    { id: "bytes", label: "Bytes per number", min: 1, max: 4, value: 4, step: 1 }
+  ]}
+  outputs={[
+    { id: "raw", label: "Raw vectors", formula: "items * dim * bytes", unit: "bytes", note: "4 = float32, 1 = int8. The graph or cluster structure is extra.", warnAbove: 200000000000 }
+  ]}
+/>
+
+<ArchFlow
+  title="Two-tower retrieval"
+  stages={["Retrieve", "Keep it fresh"]}
+  nodes={[
+    { id: "app", kind: "client", label: "App", at: [0, 1] },
+    { id: "api", kind: "service", label: "Recommend service", at: [1.4, 1] },
+    { id: "q", kind: "model", label: "Query tower", at: [2.8, 0.2], why: "Runs live, because the user's recent actions change by the second." },
+    { id: "ann", kind: "search", label: "ANN index", at: [2.8, 1.8], why: "Holds one vector per item, all from the same model version." },
+    { id: "items", kind: "db", label: "Item catalogue", at: [5.6, 1.8], since: 1 },
+    { id: "enc", kind: "worker", label: "Item tower batch", at: [4.2, 1.8], since: 1, why: "Embeds new and changed items, and everything after a retrain." }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "q" },
+    { from: "api", to: "ann" },
+    { from: "items", to: "enc", since: 1 },
+    { from: "enc", to: "ann", label: "upsert", since: 1 }
+  ]}
+  flows={[
+    { id: "find", label: "Find candidates", steps: [
+      { from: "app", to: "api", packet: "home screen", say: "A listener opens the app." },
+      { from: "api", to: "q", packet: "history", say: "The user and context become a vector." },
+      { from: "api", to: "ann", packet: "top 500", say: "The index returns the closest items." },
+      { from: "api", to: "app", packet: "after ranking", say: "A heavier ranker usually reorders them first." }
+    ] },
+    { id: "new", label: "A new item arrives", steps: [
+      { from: "items", to: "enc", packet: "new track", tone: "async", say: "No plays yet, but it has audio and a title." },
+      { from: "enc", to: "ann", packet: "vector", say: "It can be retrieved minutes later." }
+    ] },
+    { id: "stale", label: "Index down", steps: [
+      { from: "app", to: "api", packet: "home screen", say: "A request arrives." },
+      { from: "api", to: "ann", packet: "timeout", tone: "fail", down: ["ann"], say: "Retrieval fails." },
+      { from: "api", to: "app", packet: "popular list", tone: "slow", say: "Fall back to cached popular items." }
+    ] }
+  ]}
+/>
+
+**How big, and is it good?** Test 32, 64, 128 and 256 dimensions and stop when recall@k stops improving. Judge embeddings by the job they do: recall@k on held-out interactions, then an online test. Neighbour spot checks find bugs but prove nothing.
+
+</Section>

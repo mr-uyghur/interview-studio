@@ -1,0 +1,100 @@
+---
+id: "ai-coding/overview/interview-formats"
+subtitle: "A provided browser editor and your own machine reward different habits, so find out which one you are getting."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "shapes"
+    title: "Two shapes of the round"
+    eyebrow: "01 · Compare"
+    checkpoint:
+      prompt: "A round has phases: repair a bug, add a feature, then handle much larger input. How should this shape your first phase?"
+      options:
+        - "Spend most of the time polishing the fix"
+        - "Fix it cleanly, keep tests, and leave time for the later phases"
+        - "Skip the fix and start on the large input"
+        - "Rewrite the project so later phases are easier"
+      correctIndex: 1
+      explanation: "Later phases build on the first. A small, tested fix is the base you need, and a rewrite risks everything."
+  - id: "tactics"
+    title: "Tactics for each"
+    eyebrow: "02 · Play"
+    checkpoint:
+      prompt: "You are building from an empty folder on your own machine. What gives you a safe point to return to?"
+      options:
+        - "Small commits after each working step"
+        - "One large commit at the end"
+        - "Keeping the chat history open"
+        - "Asking the assistant to remember earlier versions"
+      correctIndex: 0
+      explanation: "A commit restores exactly the state that worked. A chat transcript does not restore files."
+  - id: "ask"
+    title: "Find out which you have"
+    eyebrow: "03 · Recruiter"
+levelExpectations:
+  mid:
+    - "Adapts to the given editor and tools without stalling."
+  senior:
+    - "Paces the phases and states what is being left out."
+  staff:
+    - "Chooses structure that absorbs the next requirement without over-building."
+---
+
+<Section id="shapes" title="Two shapes of the round" eyebrow="01 · Compare">
+
+Most rounds are close to one of two shapes. **Structured:** the company gives you the editor, the assistant and the code, and the task comes in phases. **Open-ended:** you use your own setup, share your screen and build, often from very little. Real interviews can mix them, and some hand you a pull request to review with the assistant instead.
+
+<TradeoffTable
+  headers={["", "Structured", "Open-ended"]}
+  rows={[
+    ["Editor and assistant", "Provided, often limited", "Yours"],
+    ["Starting point", "Existing multi-file code", "Blank folder, brief or small repo"],
+    ["Main skill", "Reading code and working in phases", "Designing something and keeping it coherent"],
+    ["Typical trap", "Expecting your usual assistant", "Letting an agent generate a sprawling app"],
+    ["What is on show", "Code and chat", "Your whole workflow"]
+  ]}
+/>
+
+</Section>
+
+<Section id="tactics" title="Tactics for each" eyebrow="02 · Play">
+
+<DecisionPath
+  title="How should you work?"
+  start="q"
+  nodes={{
+    q: { ask: "Who provides the environment?", options: [{ label: "The company", to: "s" }, { label: "I do", to: "o" }, { label: "It is a pull request", to: "p" }] },
+    s: { answer: "Read, then fill the gaps yourself", why: "Paste only the relevant files into the chat. Use it for typing and explanations. Keep the reasoning with you in case it is weak." },
+    o: { answer: "Fix the shape before generating", why: "Write the data types and a short plan first. Commit small working steps. Set rules for the agent: no new libraries without asking." },
+    p: { answer: "Judge it like a reviewer", why: "State what the change claims to do, check the diff against that, then look for missing tests and risky paths. Verify each assistant finding yourself." }
+  }}
+/>
+
+A sensible pace for a three-phase task in 60 minutes, not counting your introduction:
+
+<Steps items={[
+  { title: "Get oriented", time: "8 min", text: "Run what exists." },
+  { title: "Fix the broken behaviour", time: "10 min", text: "Smallest change that makes the failing test pass." },
+  { title: "Add the feature", time: "25 min", text: "Data shape first, then logic, then tests." },
+  { title: "Meet the new limit", time: "17 min", text: "Name the current cost, change the algorithm, rerun every test." }
+]} />
+
+</Section>
+
+<Section id="ask" title="Find out which you have" eyebrow="03 · Recruiter">
+
+An invite to a hosted editor suggests structured. A request to share your screen from your own machine suggests open-ended. Do not rely on the hint; ask.
+
+<FlipCards cards={[
+  { front: "Environment?", back: "Whose editor, which assistant or models, and is there a practice link?" },
+  { front: "Code?", back: "Existing project or blank folder? Which languages? How are tests run?" },
+  { front: "Rules?", back: "Which tools are allowed? Are web search, agents and your own configuration files fine?" },
+  { front: "Hand-in?", back: "Is screen share enough, or must code or the chat log be submitted?" }
+]} />
+
+</Section>

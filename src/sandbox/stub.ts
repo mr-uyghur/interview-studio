@@ -50,7 +50,13 @@ function stubPython(source: string, entry: string): string {
     const line = lines[i];
     const def = /^(?:async\s+)?def\s+(\w+)/.exec(line);
     const cls = /^class\s+(\w+)/.exec(line);
-    if (/^(from|import)\s/.test(line)) {
+    // Plain data types belong to the question, not the answer: keep them whole.
+    const isData = /^@dataclass/.test(line) || (cls && cls[1] !== entry && /\((Enum|IntEnum|NamedTuple|TypedDict|Exception|ValueError)\)/.test(line));
+    if (isData) {
+      out.push(line);
+      i++;
+      while (i < lines.length && (/^class\s/.test(lines[i]) && /^@/.test(lines[i - 1]) || lines[i].trim() === '' || indentOf(lines[i]) > 0)) out.push(lines[i++]);
+    } else if (/^(from|import)\s/.test(line)) {
       out.push(line);
       i++;
     } else if (def && names.has(def[1])) {
@@ -99,7 +105,8 @@ function stubTypeScript(source: string, entry: string): string {
     return -1;
   };
 
-  const types = [...source.matchAll(/^(?:export )?(?:type|interface) \w+[\s\S]*?(?:;|\n\})\n/gm)].map((m) => m[0]);
+  // A declaration runs until the next line that starts at column 0 without continuing it.
+  const types = [...source.matchAll(/^(?:export )?(?:type|interface|enum) \w+.*\n(?:(?:[ \t]+.*|[}|&].*)\n)*/gm)].map((m) => m[0]);
   const head = types.length ? types.join('\n') + '\n' : '';
 
   const fn = new RegExp(`^(?:export )?function ${entry}\\b`, 'm').exec(source);

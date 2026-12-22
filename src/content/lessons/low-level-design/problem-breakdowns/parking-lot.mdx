@@ -1,0 +1,139 @@
+---
+id: "low-level-design/problem-breakdowns/parking-lot"
+subtitle: "Give each vehicle the smallest spot that fits, remember it on a ticket, and charge for time."
+readingMinutes: 6
+layout: "coding"
+tier: 1
+codingSpecId: "low-level-design/problem-breakdowns/parking-lot"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so later parts could not be compared."
+    - "Floors, spot sizes, rates and the grace period are our own requirements."
+sections:
+  - id: "rules"
+    title: "Agree on the rules"
+    eyebrow: "01 · Scope"
+  - id: "model"
+    title: "What is worth a class"
+    eyebrow: "02 · Classes"
+  - id: "choose"
+    title: "Picking the spot"
+    eyebrow: "03 · Decision"
+    checkpoint:
+      prompt: "Cars may use large spots. Why try medium spots first?"
+      options:
+        - "Large spots cost more to build"
+        - "Trucks fit nowhere else, so large spots should be the last thing cars take"
+        - "Medium spots are closer to the exit"
+        - "The heap requires sizes in order"
+      correctIndex: 1
+      explanation: "A car has two options and a truck has one. Spend the flexible vehicle's choice where it hurts least."
+  - id: "gates"
+    title: "In and out"
+    eyebrow: "04 · Method"
+  - id: "grow"
+    title: "Where it grows"
+    eyebrow: "05 · Extensions"
+    checkpoint:
+      prompt: "Two entry gates run on two threads and both see one free spot. What fixes it?"
+      options:
+        - "Make the ticket counter bigger"
+        - "Make finding and removing the spot one locked step"
+        - "Check for the free spot twice before taking it"
+        - "Give each gate its own copy of the free list"
+      correctIndex: 1
+      explanation: "The bug is the gap between looking and taking. Checking twice leaves the gap; separate copies hand one spot to two cars."
+levelExpectations:
+  mid:
+    - "Delivers park and leave with tickets and a correct fee."
+    - "Keeps a handful of classes, each with a clear job."
+  senior:
+    - "Chooses a free-spot structure and states its cost."
+    - "Isolates pricing and closes the two-gate race."
+  staff:
+    - "Says which rules are likely to change and puts seams only there."
+---
+
+<Section id="rules" title="Agree on the rules" eyebrow="01 · Scope">
+
+Everyone has parked a car, so it is tempting to skip the questions. The answers change the code.
+
+- Vehicles: bike, car, truck. Spots: small, medium, large, on several floors.
+- A vehicle may use a bigger spot, never a smaller one.
+- The system assigns the spot and prints a ticket.
+- Leaving needs the ticket. Ten minutes or less is free; after that each started hour costs 1, 3 or 5 by vehicle.
+- Out of scope: payment, gates, cameras, reservations.
+
+Entry and exit times come in as minutes, so a three day stay is testable instantly.
+
+</Section>
+
+<Section id="model" title="What is worth a class" eyebrow="02 · Classes">
+
+<ClassMap
+  classes={[
+    { id: "lot", name: "ParkingLot", job: "Assigns spots, issues tickets, releases them.", fields: ["free heaps", "open tickets"], methods: ["park()", "leave()", "freeSpots()"] },
+    { id: "spot", name: "Spot", job: "A label and a size. It never changes.", fields: ["label", "size"] },
+    { id: "fee", name: "HourlyFee", job: "Turns vehicle kind and minutes into money.", methods: ["price(kind, minutes)"] }
+  ]}
+  links={[
+    { from: "lot", to: "spot", kind: "owns", note: "all of them" },
+    { from: "lot", to: "fee", kind: "uses" }
+  ]}
+/>
+
+No `Car` or `Truck` subclasses: a vehicle here is a plate and a kind, and no method behaves differently. A ticket is a small record. Occupancy lives only in the lot, so there is no second copy to fall out of step.
+
+Pricing gets its own class because it is the rule most likely to change.
+
+</Section>
+
+<Section id="choose" title="Picking the spot" eyebrow="03 · Decision">
+
+The rule: smallest size that fits, then lowest floor.
+
+<TradeoffTable
+  headers={["Free spots kept as", "Park", "Leave"]}
+  rows={[
+    ["Scan every spot", "O(n)", "O(1)"],
+    ["One stack per size", "O(1)", "O(1), but nearest-first is lost"],
+    ["One min-heap per size", "O(log n)", "O(log n)"]
+  ]}
+/>
+
+For a few hundred spots a scan is honestly fine, and saying so is a good answer. We take the heaps: spots are numbered floor by floor, so the smallest free number is always on the lowest floor.
+
+The fit rule becomes a short loop: start at the vehicle's own size and move up until a heap is not empty.
+
+</Section>
+
+<Section id="gates" title="In and out" eyebrow="04 · Method">
+
+<Steps
+  items={[
+    { title: "Enter: refuse a plate already inside", text: "Otherwise a double scan holds two spots." },
+    { title: "Take a spot from the first non-empty heap", text: "Popping removes it, so it cannot be handed out again. No heap left means return nothing." },
+    { title: "Record the ticket", text: "Plate, kind, spot and entry minute." },
+    { title: "Leave: remove the ticket first", text: "A second attempt then finds nothing and gets -1. It cannot free the same spot twice." },
+    { title: "Return the spot and price the stay", text: "61 minutes is two started hours. 10 minutes is free." }
+  ]}
+/>
+
+The animation fills the garage until cars spill into large spots and a truck is turned away.
+
+</Section>
+
+<Section id="grow" title="Where it grows" eyebrow="05 · Extensions">
+
+<FollowUps
+  items={[
+    { question: "Weekend rates and a daily maximum.", signal: "Another fee class with the same `price` shape, given both entry and exit times.", redFlag: "Piles `if` branches into leave()." },
+    { question: "Electric cars need charging spots.", signal: "A spot feature and a matching filter, with its own free heap. Not a new size.", redFlag: "Subclasses for every combination of size and feature." },
+    { question: "Several entrances at once.", signal: "Lock around pop and record. One lock is plenty at car-arrival speed." },
+    { question: "A driver lost the ticket.", signal: "Keep a plate-to-ticket map and charge by the recorded entry time." }
+  ]}
+/>
+
+</Section>

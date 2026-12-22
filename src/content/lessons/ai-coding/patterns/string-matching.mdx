@@ -1,0 +1,186 @@
+---
+id: "ai-coding/patterns/string-matching"
+subtitle: "Choose between a regex, a trie and a state machine, then catch a matcher that stops at the shortest phrase."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The address example, prompt, bug and test are our own."
+sections:
+  - id: "tool"
+    title: "Which tool is this?"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "Split lines like name=\"Ada, L.\",role=admin on commas, ignoring commas inside quotes. Best approach?"
+      options:
+        - "split on every comma"
+        - "A trie of the field names"
+        - "A scanner that tracks whether it is inside quotes"
+        - "Sort the characters first"
+      correctIndex: 2
+      explanation: "The meaning of a comma depends on the mode you are in. That is a two-state machine."
+  - id: "spec"
+    title: "Spell out the tie rules"
+    eyebrow: "02 · Specify"
+  - id: "prefix"
+    title: "The road that lost its name"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "A greedy regex user=\"(.*)\" runs on: user=\"kim\" msg=\"hi\". What is captured?"
+      options:
+        - "kim"
+        - "Nothing"
+        - "hi"
+        - "kim\" msg=\"hi"
+      correctIndex: 3
+      explanation: "A greedy .* takes as much as it can while still finding a final quote. Use [^\"]* or a lazy .*?."
+levelExpectations:
+  mid:
+    - "Picks a sensible tool and lists edge cases: empty input, no match, adjacent matches."
+    - "Tests phrases where one begins another."
+  senior:
+    - "States longest-match and word-boundary rules before coding."
+    - "Gives costs: a trie walk per start position, at most text length times longest phrase."
+  staff:
+    - "Raises case, Unicode and rule updates, and when a real parser or library is the right answer."
+---
+
+<Section id="tool" title="Which tool is this?" eyebrow="01 · Recognise">
+
+"Addresses come in messy. Replace words like north and northwest with our short codes."
+
+A fixed list of phrases to find inside free text points to a trie. Other string tickets need other tools.
+
+<DecisionPath start="q" nodes={{
+  q: { ask: "What are you matching against?", options: [{ label: "One fixed phrase", to: "find" }, { label: "A list of many phrases", to: "trie" }, { label: "A shape, like a log line", to: "shape" }] },
+  shape: { ask: "Can it nest, or does meaning depend on what came before?", options: [{ label: "No", to: "re" }, { label: "Modes, such as inside quotes", to: "fsm" }, { label: "Nesting", to: "stack" }] },
+  find: { answer: "Built-in substring search", why: "Do not write your own unless asked to." },
+  trie: { answer: "Trie", why: "One walk from each position checks every phrase at once." },
+  re: { answer: "Regular expression", why: "Short and clear for flat formats. Anchor it and avoid greedy wildcards." },
+  fsm: { answer: "State machine", why: "Name the states, then handle each character per state." },
+  stack: { answer: "Stack or recursive parser", why: "Plain regular expressions cannot match arbitrary nesting." }
+}} />
+
+For nesting, watch each open group wait on a stack. Trie mechanics are in [Trie](/learn/code/trie/overview).
+
+<AlgoTrace spec="code/stack/decode-string" title="Parsing nested groups" />
+
+</Section>
+
+<Section id="spec" title="Spell out the tie rules" eyebrow="02 · Specify">
+
+Two phrases can match at the same spot. If you do not say which wins, the assistant picks for you.
+
+```text
+abbreviate(text, table): replace every phrase in table with its short code.
+Build a trie. Scan left to right. At each position take the LONGEST
+phrase that matches, then continue after it. No match: copy one character.
+```
+
+<TradeoffTable
+  headers={["Question to settle", "Choice in this prompt"]}
+  rows={[
+    ["Two phrases start at the same place", "The longest wins"],
+    ["Phrases overlap further along", "The leftmost wins"],
+    ["Is output matched again?", "No, continue after the match"]
+  ]}
+/>
+
+</Section>
+
+<Section id="prefix" title="The road that lost its name" eyebrow="03 · Verify">
+
+<CodeTabs title="abbreviate from the assistant" python={`END = ""  # no single character equals "", so this key cannot clash
+
+def abbreviate(text, table):
+    root = {}
+    for phrase, short in table.items():
+        node = root
+        for ch in phrase:
+            node = node.setdefault(ch, {})
+        node[END] = short
+
+    out, i = [], 0
+    while i < len(text):
+        node, j, hit = root, i, None
+        while j < len(text) and text[j] in node:
+            node = node[text[j]]
+            j += 1
+            if END in node:
+                hit = (node[END], j)
+                break
+        if hit:
+            out.append(hit[0])
+            i = hit[1]
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+`} typescript={`type Node = { next: Map<string, Node>; short?: string };
+
+function abbreviate(text: string, table: Record<string, string>): string {
+  const root: Node = { next: new Map() };
+  for (const [phrase, short] of Object.entries(table)) {
+    let node = root;
+    for (const ch of phrase) {
+      if (!node.next.has(ch)) node.next.set(ch, { next: new Map() });
+      node = node.next.get(ch)!;
+    }
+    node.short = short;
+  }
+
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    let node: Node | undefined = root;
+    let hit: [string, number] | null = null;
+    for (let j = i; j < text.length; j++) {
+      node = node.next.get(text[j]);
+      if (!node) break;
+      if (node.short !== undefined) {
+        hit = [node.short, j + 1];
+        break;
+      }
+    }
+    if (hit) {
+      out += hit[0];
+      i = hit[1];
+    } else {
+      out += text[i++];
+    }
+  }
+  return out;
+}
+`} />
+
+<TryFirst question="The table maps north to N and northwest to NW. What does '12 northwest road' become?">
+
+`12 Nwest road`. The walk stops at the first end marker, so a phrase that begins a longer one always wins.
+
+Delete the `break` under the match. Keep walking while letters fit, and let each later match overwrite `hit`.
+
+</TryFirst>
+
+<StepPlayer title="Walking n o r t h w e s t" frames={[
+  { title: "After 'north': a phrase ends here", note: "Remember it, but do not stop. The trie continues below this node.", panels: [{ kind: "tree", root: "r", nodes: [{ id: "r", value: "•", children: ["n"] }, { id: "n", value: "nort", children: ["h"], tone: "done" }, { id: "h", value: "h", children: ["w"], tone: "active", badge: "N" }, { id: "w", value: "wes", children: ["t"] }, { id: "t", value: "t", badge: "NW" }] }] },
+  { title: "Keep going: w, e, s", note: "Letters still match the trie.", panels: [{ kind: "tree", root: "r", nodes: [{ id: "r", value: "•", children: ["n"] }, { id: "n", value: "nort", children: ["h"], tone: "done" }, { id: "h", value: "h", children: ["w"], tone: "done", badge: "N" }, { id: "w", value: "wes", children: ["t"], tone: "active" }, { id: "t", value: "t", badge: "NW" }] }] },
+  { title: "'t' ends a longer phrase", note: "NW replaces the saved N. There is no child left, so the walk ends.", panels: [{ kind: "tree", root: "r", nodes: [{ id: "r", value: "•", children: ["n"] }, { id: "n", value: "nort", children: ["h"], tone: "done" }, { id: "h", value: "h", children: ["w"], tone: "done", badge: "N" }, { id: "w", value: "wes", children: ["t"], tone: "done" }, { id: "t", value: "t", tone: "active", badge: "NW" }] }] }
+]} />
+
+The test uses one phrase that begins another:
+
+```text
+"12 northwest road" -> "12 NW road"
+```
+
+Then try `northern line`. Both versions turn it into `Nern line`. The prompt never mentioned word boundaries, so ask.
+
+<FollowUps items={[
+  { question: "Only whole words should change.", signal: "Accept a match only if the characters before and after are not letters." },
+  { question: "The table has 50,000 entries.", signal: "Build the trie once and reuse it. Aho-Corasick avoids restarting at each position." }
+]} />
+
+</Section>

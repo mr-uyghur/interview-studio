@@ -1,0 +1,85 @@
+---
+id: "behavioral/workspace/story-builder"
+subtitle: "Write each story once in four parts, then reuse and refine it."
+readingMinutes: 2
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the public page of the source tool was visible; this tool and its guidance are our own."
+sections:
+  - id: "parts"
+    title: "Four boxes"
+    eyebrow: "01 · Shape"
+    checkpoint:
+      prompt: "Where does \"I compared two queue designs and picked the simpler one\" belong?"
+      options: ["Context", "Result", "Actions", "Learning"]
+      correctIndex: 2
+      explanation: "It is a choice you made. Actions carry most of the evidence."
+  - id: "build"
+    title: "Write yours"
+    eyebrow: "02 · Tool"
+  - id: "check"
+    title: "Before you call it done"
+    eyebrow: "03 · Review"
+    checkpoint:
+      prompt: "Your story has a long context and two lines of actions. What do you edit?"
+      options:
+        - "Cut context and add the decisions you made"
+        - "Add more background so it makes sense"
+        - "Move the result to the start and delete the actions"
+        - "Nothing, short actions sound confident"
+      correctIndex: 0
+      explanation: "Interviewers score what you did and why."
+levelExpectations:
+  mid:
+    - "Several stories with all four parts filled"
+  senior:
+    - "Every main signal covered by a story and a backup"
+  staff:
+    - "Each story names its wider effect on other teams"
+---
+
+<Section id="parts" title="Four boxes" eyebrow="01 · Shape">
+
+<KeyIdeas items={[
+  { icon: "eye", title: "Context", text: "Two or three sentences: what was at stake and what your role was." },
+  { icon: "branch", title: "Actions", text: "What you did, in order, with the reason for each real choice." },
+  { icon: "trend", title: "Result", text: "What changed. A number if you truly have one, otherwise something observable." },
+  { icon: "idea", title: "Learning", text: "What you do differently now." }
+]} />
+
+</Section>
+
+<Section id="build" title="Write yours" eyebrow="02 · Tool">
+
+Write in your own spoken voice. Leave out names and details your employer would not want shared.
+
+<StoryBuilder />
+
+</Section>
+
+<Section id="check" title="Before you call it done" eyebrow="03 · Review">
+
+<Approaches
+  title="The actions box"
+  items={[
+    { name: "Vague", verdict: "breaks", how: "\"We worked on performance.\"", bad: ["No person, no choice"] },
+    { name: "Specific", verdict: "scales", how: "Invented, Ari's note: \"I profiled the slowest page, found one query run 300 times, batched it, and asked a teammate to check the totals.\"", good: ["Someone could ask about every clause"] }
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "Can you say it in under three minutes?", back: "Read it aloud with a timer." },
+  { front: "Which signals does it show?", back: "Tag at least two, so one story can answer several questions." },
+  { front: "Is every claim true and yours?", back: "If a follow-up would expose it, rewrite it." }
+]} />
+
+<Steps items={[
+  { title: "Say it aloud", text: "Without reading the screen." },
+  { title: "Test it", text: "Use the story in the [behavioral mock](/practice/behavioral), then edit what stumbled." }
+]} />
+
+</Section>

@@ -1,0 +1,134 @@
+---
+id: "ai-coding/problem-breakdowns/friend-recommender"
+subtitle: "Suggest people by counting two-step paths from one user, instead of comparing that user with everybody."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/friend-recommender"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way. The update method, the scaling section and the follow-ups are our own."
+    - "The sizes in the estimate are made-up inputs, not figures from any real network."
+sections:
+  - id: "task"
+    title: "What to build"
+    eyebrow: "01 · Pin down"
+  - id: "paths"
+    title: "Count paths, not people"
+    eyebrow: "02 · Algorithm"
+    checkpoint:
+      prompt: "You walk from the user to each friend, then to each of their friends. What does the number of times you reach a person equal?"
+      options:
+        - "Their total number of friends"
+        - "The number of friends they share with the user"
+        - "Their distance from the user"
+        - "The number of communities they are in"
+      correctIndex: 1
+      explanation: "Each arrival comes through a different mutual friend, provided the adjacency sets hold no duplicates."
+  - id: "verify"
+    title: "Check the assistant"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "A test friendship is listed twice and one candidate's count is too high. Where is the fix?"
+      options:
+        - "In the sort, by reversing the tie break"
+        - "In the result, by removing repeated names"
+        - "In storage, by keeping each user's friends in a set"
+        - "In the loop, by stopping after the first mutual friend"
+      correctIndex: 2
+      explanation: "Duplicate edges create duplicate paths. Stop them where the data enters, so every query benefits."
+  - id: "scale"
+    title: "Bigger graphs"
+    eyebrow: "04 · Next stage"
+levelExpectations:
+  mid:
+    - "Excludes the user and existing friends, and handles an unknown user."
+    - "Implements a stable ranking with an explicit tie break."
+  senior:
+    - "Walks friends of friends and states the cost in degrees, not users."
+    - "Tests duplicates and self links."
+  staff:
+    - "Discusses very popular accounts, caching and what may be stale."
+---
+
+<Section id="task" title="What to build" eyebrow="01 · Pin down">
+
+`FriendRecommender(friendships)` answers `recommend(user, k)`: up to `k` people who are **not** yet friends with the user, ordered by mutual friends. `add_friendship` must be reflected in the next answer.
+
+Ask before you prompt:
+
+- Is friendship **two-way**? Assume yes. One-way follows would change the walk.
+- How are **ties** broken? By name, so tests are repeatable.
+- May we suggest someone with **no** mutual friend? No.
+- Can the input repeat a pair or link a user to themselves? Assume it can.
+
+</Section>
+
+<Section id="paths" title="Count paths, not people" eyebrow="02 · Algorithm">
+
+The literal reading is: for every user, intersect their friends with mine. It is correct and it visits millions of people who share nothing with me.
+
+Turn it around. Start at me, step to a friend, step again. Whoever I land on has one mutual friend, so add 1 to their tally. Play the trace to watch the tallies grow.
+
+<CodeTabs
+  title="The prompt"
+  python={`graph.py already stores friendships as sets.
+In solution.py implement FriendRecommender.recommend(user, k):
+count friends-of-friends with a Counter, skip the user and
+direct friends, sort by (-count, name), return k names.
+Do not scan all users. No new dependencies.`}
+  typescript={`graph.ts already stores friendships as sets.
+In solution.ts implement FriendRecommender.recommend(user, k):
+count friends-of-friends in a Map, skip the user and direct
+friends, sort by count descending then name, return k names.
+Do not scan all users. No new dependencies.`}
+/>
+
+</Section>
+
+<Section id="verify" title="Check the assistant" eyebrow="03 · Verify">
+
+Read the diff for these, then run one test for each.
+
+<FlipCards
+  cards={[
+    { front: "Existing friends show up in the results. Why?", back: "They are also friends of friends. Filter against the friend set, not only against the user." },
+    { front: "A query on an unknown name crashes. Why?", back: "A direct dictionary lookup. Return an empty set for a missing user." },
+    { front: "TypeScript and Python order ties differently. Why?", back: "`localeCompare` mixes upper and lower case; Python compares code points. Pick one rule and state it." },
+    { front: "Answers are stale after `add_friendship`. Why?", back: "A cache that nothing clears, or only one direction of the edge was added." }
+  ]}
+/>
+
+A cheap oracle helps: the slow scan of all users is five lines. Compare both on random small graphs.
+
+</Section>
+
+<Section id="scale" title="Bigger graphs" eyebrow="04 · Next stage">
+
+The work per query is roughly friends × friends of friends. Move the sliders.
+
+<Estimator
+  inputs={[
+    { id: "friends", label: "Friends of this user", min: 10, max: 5000, value: 200, log: true },
+    { id: "degree", label: "Average friends of each", min: 10, max: 5000, value: 300, log: true },
+    { id: "users", label: "All users", min: 1000, max: 100000000, value: 1000000, log: true }
+  ]}
+  outputs={[
+    { id: "walk", label: "Edges walked per query", formula: "friends * degree" },
+    { id: "scan", label: "Set lookups for a full scan", formula: "users * friends", note: "each user checked against the friend set" },
+    { label: "Scan costs this many times more", formula: "scan / walk" }
+  ]}
+/>
+
+For top `k` out of `c` candidates, a heap of size `k` costs `O(c log k)` instead of sorting all of them.
+
+<FollowUps
+  items={[
+    { question: "One friend has two million connections. What happens?", signal: "That friend dominates the walk. Cap or sample their list, or down-weight them, since sharing a celebrity says little.", redFlag: "Adds servers without changing the work per query." },
+    { question: "Would you compute suggestions on request or ahead of time?", signal: "Precompute in batches for most users and compute on request for new ones. Filter out fresh friendships at read time." }
+  ]}
+/>
+
+</Section>

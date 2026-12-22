@@ -10,6 +10,7 @@ import {
   Pin,
 } from 'lucide-react';
 import { useStudyData } from '@/components/AppProvider';
+import { PathCard } from '@/components/PathView';
 import { MasteryChip } from '@/components/MasteryChip';
 import {
   allModules,
@@ -17,6 +18,7 @@ import {
   getCuratedModules,
   getModuleById,
 } from '@/content/curriculum';
+import { STUDY_PATHS } from '@/content/paths';
 import { isDueForReview } from '@/study-state/spacedRepetition';
 
 export default function DashboardPage() {
@@ -26,7 +28,6 @@ export default function DashboardPage() {
     () => allModules.filter((m) => m.status === 'live'),
     []
   );
-  const plannedCount = allModules.length - authoredModules.length;
 
   const dueModules = useMemo(() => {
     const now = new Date();
@@ -86,7 +87,7 @@ export default function DashboardPage() {
     if (!fallback) return null;
     return {
       node: fallback,
-      why: 'Core authored lesson ready to study.',
+      why: 'A good place to start.',
     };
   }, [activeGuide, authoredModules, snapshot.progress]);
 
@@ -99,7 +100,6 @@ export default function DashboardPage() {
     return allTracks.map((track) => {
       const mods = allModules.filter((m) => m.track === track.id);
       const authored = mods.filter((m) => m.status === 'live');
-      const planned = mods.length - authored.length;
       let studied = 0;
       let ready = 0;
       for (const m of authored) {
@@ -114,7 +114,6 @@ export default function DashboardPage() {
       return {
         track,
         authoredTotal: authored.length,
-        plannedTotal: planned,
         studied,
         ready,
       };
@@ -149,7 +148,7 @@ export default function DashboardPage() {
 
             <p className="font-sans text-[1.03125rem] leading-[1.7] text-ink-secondary">
               {activeGuide?.summary ??
-                'Focus on authored interactive chapters calibrated to your target interview loop.'}
+                'Pick a target company to put the lessons it asks about first.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -173,17 +172,13 @@ export default function DashboardPage() {
 
           <div className="flex flex-col items-start gap-1 rounded-xl bg-subtle px-5 py-4 sm:items-end">
             <span className="text-xs font-medium text-ink-muted">
-              Authored Mastery
+              Lessons studied
             </span>
             <div className="font-serif text-2xl font-medium tabular-nums text-ink">
-              {totalAuthoredStudied} / {authoredModules.length}{' '}
-              <span className="font-sans text-sm font-normal text-ink-secondary">
-                authored
-              </span>
+              {totalAuthoredStudied} / {authoredModules.length}
             </div>
             <div className="text-xs text-ink-muted">
               <span className="font-medium text-ok">{totalAuthoredReady} solid or ready</span>
-              <span className="ml-1.5">({plannedCount} planned)</span>
             </div>
           </div>
         </div>
@@ -261,7 +256,7 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-4">
                 <p className="text-sm leading-relaxed text-ink-secondary">
-                  No authored lessons are overdue right now. Rate mastery at the end of a lesson to schedule spaced-repetition reviews.
+                  Nothing is due. Rate a lesson at the end and it will come back here when it is time to review it.
                 </p>
                 {upcomingReviews.length > 0 && (
                   <div className="border-t border-hairline pt-3">
@@ -311,7 +306,7 @@ export default function DashboardPage() {
           <div className="mt-4">
             {pinnedNotes.length === 0 ? (
               <p className="py-4 text-sm leading-relaxed text-ink-secondary">
-                No margin notes pinned yet. Open any authored lesson, click{' '}
+                No pinned notes yet. Open a lesson, click{' '}
                 <span className="font-medium text-ink">Notes</span>, and check{' '}
                 <span className="font-medium text-ink">Pin to Quick Refs</span>.
               </p>
@@ -346,16 +341,23 @@ export default function DashboardPage() {
         </section>
       </div>
 
-      {/* Authored Modules & Track Progress */}
+      <section className="grid gap-4 sm:grid-cols-3">
+        {STUDY_PATHS.map((path) => <PathCard key={path.slug} path={path} />)}
+        <Link href="/practice" className="group block rounded-xl border border-hairline bg-surface p-5 transition-colors hover:border-strong">
+          <span className="font-serif text-lg font-medium text-ink group-hover:text-accent">Practice</span>
+          <span className="mt-1 block font-sans text-sm text-ink-secondary">Timed mocks, code review drills, a quiz across every lesson, and your story bank</span>
+        </Link>
+      </section>
+
+      {/* Track progress */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <h2 className="font-serif text-2xl font-medium tracking-tight text-ink">
-              Authored modules &amp; track progress
+              Tracks
             </h2>
             <p className="mt-1 text-sm text-ink-secondary">
-              {authoredModules.length} authored lessons ready to study today{' '}
-              <span className="text-ink-muted">({plannedCount} planned across 7 tracks)</span>
+              {authoredModules.length} lessons in {allTracks.length} tracks
             </p>
           </div>
           <Link
@@ -369,7 +371,7 @@ export default function DashboardPage() {
 
         <div className="divide-y divide-hairline rounded-xl border border-hairline bg-surface">
           {trackStats.map(
-            ({ track, authoredTotal, plannedTotal, studied, ready }) => {
+            ({ track, authoredTotal, studied, ready }) => {
               const pct =
                 authoredTotal > 0 ? Math.round((studied / authoredTotal) * 100) : 0;
               return (
@@ -392,28 +394,14 @@ export default function DashboardPage() {
 
                   <div className="flex shrink-0 items-center gap-5">
                     <div className="text-right">
-                      {authoredTotal > 0 ? (
-                        <>
+                      
                           <div className="font-mono text-sm font-medium tabular-nums text-ink">
-                            {studied} / {authoredTotal}{' '}
-                            <span className="font-sans text-xs font-normal text-ink-secondary">
-                              authored
-                            </span>
+                            {studied} / {authoredTotal}
                           </div>
                           <div className="text-xs text-ink-muted">
-                            {ready} ready · {plannedTotal} planned
+                            {ready} solid or better
                           </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-xs font-medium text-ink-muted">
-                            0 authored
-                          </div>
-                          <div className="text-xs text-ink-muted">
-                            {plannedTotal} planned
-                          </div>
-                        </>
-                      )}
+                        
                     </div>
 
                     {authoredTotal > 0 && (

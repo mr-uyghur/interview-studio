@@ -1,0 +1,187 @@
+---
+id: "low-level-design/in-a-hurry/patterns"
+subtitle: "Eight patterns worth knowing for the round, sorted by the problem each one solves."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "pick"
+    title: "Start from the problem"
+    eyebrow: "01 · Choose"
+  - id: "behave"
+    title: "Changing behaviour"
+    eyebrow: "02 · Strategy, state, observer"
+    checkpoint:
+      prompt: "A ticket machine refuses, accepts or ignores a button press depending on whether it is idle, paid or printing. Which fits?"
+      options:
+        - "Strategy, because behaviour varies"
+        - "Observer, because presses are events"
+        - "State, because the object changes its own behaviour as it moves between modes"
+        - "Builder, because there are several steps"
+      correctIndex: 2
+      explanation: "Strategy is chosen from outside and usually stays. State objects, or a transition table, move the object along by themselves."
+  - id: "make"
+    title: "Making and wrapping objects"
+    eyebrow: "03 · Factory, builder, singleton, decorator, facade"
+    checkpoint:
+      prompt: "You want any mix of logging, retry and caching around a `Fetcher`, with no class per combination. What do you use?"
+      options:
+        - "Decorators that share the `Fetcher` interface"
+        - "A subclass for each combination"
+        - "A singleton fetcher with three flags"
+        - "A facade in front of the fetcher"
+      correctIndex: 0
+      explanation: "Each decorator wraps another `Fetcher` and adds one thing, so you stack them in any order you need."
+levelExpectations:
+  mid:
+    - "Uses strategy or factory where a requirement calls for variants."
+    - "Explains what the pattern buys in this design."
+  senior:
+    - "Picks between strategy and state correctly, and skips patterns that add nothing."
+    - "Knows the costs of a singleton."
+  staff:
+    - "Treats patterns as names for trade-offs, and prefers a plain function when that is enough."
+---
+
+<Section id="pick" title="Start from the problem" eyebrow="01 · Choose">
+
+Never start from a pattern. Start from what keeps changing, then see whether a known shape fits. Often none is needed.
+
+<DecisionPath
+  title="What keeps changing?"
+  start="what"
+  nodes={{
+    what: { ask: "What is hard about this part?", options: [{ label: "Behaviour that varies", to: "beh" }, { label: "Creating objects", to: "make" }, { label: "Combining or hiding objects", to: "wrap" }] },
+    beh: { ask: "Who switches the behaviour?", options: [{ label: "The caller picks a rule", to: "strat" }, { label: "The object's own mode", to: "state" }, { label: "Others react to an event", to: "obs" }] },
+    make: { ask: "What is awkward?", options: [{ label: "Which class depends on input", to: "fac" }, { label: "Many optional parts", to: "bld" }, { label: "There must be only one", to: "one" }] },
+    wrap: { ask: "What do you want?", options: [{ label: "Stack extra features", to: "dec" }, { label: "One simple entry point", to: "facade" }] },
+    strat: { answer: "Strategy", why: "Pricing rules, matching rules, split rules." },
+    state: { answer: "State machine", why: "Orders, vending machines, lifts, game turns." },
+    obs: { answer: "Observer", why: "Stock changes, and displays and alerts both want to know." },
+    fac: { answer: "Factory", why: "One place maps a kind, such as \"truck\", to a class." },
+    bld: { answer: "Builder", why: "Readable step-by-step assembly with a final check. In Python, keyword arguments often suffice." },
+    one: { answer: "Singleton, or just pass it in", why: "A singleton is hidden global state and makes tests share data. Creating one instance at start-up and passing it is usually better." },
+    dec: { answer: "Decorator", why: "Same interface outside and inside." },
+    facade: { answer: "Facade", why: "One class that coordinates several, such as a checkout over stock, payment and shipping." }
+  }}
+/>
+
+</Section>
+
+<Section id="behave" title="Changing behaviour" eyebrow="02 · Strategy, state, observer">
+
+**Strategy**: put each rule behind one interface and hand the object the one it should use.
+
+<CodeTabs
+  title="A strategy can simply be a function"
+  python={`def flat(hours):
+    return 500
+
+def hourly(hours):
+    return 200 * hours
+
+class Garage:
+    def __init__(self, price):
+        self.price = price`}
+  typescript={`type Pricing = (hours: number) => number;
+
+const flat: Pricing = () => 500;
+const hourly: Pricing = (hours) => 200 * hours;
+
+class Garage {
+  constructor(private readonly price: Pricing) {}
+}`}
+/>
+
+**State**: the allowed actions depend on where the object is. Drive this ticket machine.
+
+<StateFlow
+  title="Ticket machine"
+  start="idle"
+  states={[
+    { id: "idle", label: "Idle", at: [0, 0], note: "Only choosing a ticket does anything." },
+    { id: "chosen", label: "Awaiting money", at: [1, 0], note: "Can take coins or cancel. Cannot print yet." },
+    { id: "paid", label: "Paid", at: [2, 0], note: "Price reached.", tone: "compare" },
+    { id: "print", label: "Printing", at: [2, 1], note: "Buttons are ignored until the ticket drops.", tone: "done" }
+  ]}
+  moves={[
+    { from: "idle", to: "chosen", label: "choose ticket" },
+    { from: "chosen", to: "idle", label: "cancel" },
+    { from: "chosen", to: "paid", label: "insert enough" },
+    { from: "paid", to: "print", label: "confirm" },
+    { from: "print", to: "idle", label: "ticket drops" }
+  ]}
+/>
+
+For a few states, an enum plus a transition table is plenty. Use a class per state when each has much behaviour.
+
+**Observer**: a subject keeps a list of listeners and tells them when something happens.
+
+<SequencePlayer
+  title="Low stock"
+  actors={[{ id: "inv", label: "Inventory" }, { id: "ui", label: "Shelf display" }, { id: "buy", label: "Reorderer" }]}
+  steps={[
+    { from: "ui", to: "inv", text: "subscribe()", note: "Listeners register once." },
+    { from: "buy", to: "inv", text: "subscribe()" },
+    { from: "inv", to: "inv", text: "stock drops to 2", note: "The subject does not know what its listeners do." },
+    { from: "inv", to: "ui", text: "onStock(2)", tone: "done" },
+    { from: "inv", to: "buy", text: "onStock(2)", tone: "done", note: "A third listener needs no change to Inventory. Decide what happens if one listener throws." }
+  ]}
+/>
+
+</Section>
+
+<Section id="make" title="Making and wrapping objects" eyebrow="03 · Factory, builder, singleton, decorator, facade">
+
+A **factory** keeps the "which class?" switch in one place. A **builder** collects optional parts, then validates once. A **facade** hides a multi-step dance behind one call. A **decorator** wraps an object in another with the same interface:
+
+<CodeTabs
+  title="Stacking decorators"
+  python={`class Retrying:
+    def __init__(self, inner, tries=3):
+        self.inner, self.tries = inner, tries
+
+    def get(self, url):
+        for attempt in range(self.tries):
+            try:
+                return self.inner.get(url)
+            except ConnectionError:
+                if attempt == self.tries - 1:
+                    raise
+
+fetcher = Caching(Retrying(HttpFetcher()))`}
+  typescript={`class Retrying implements Fetcher {
+  constructor(private inner: Fetcher, private tries = 3) {}
+
+  async get(url: string): Promise<string> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.inner.get(url);
+      } catch (error) {
+        if (attempt >= this.tries) throw error;
+      }
+    }
+  }
+}
+
+const fetcher = new Caching(new Retrying(new HttpFetcher()));`}
+/>
+
+<Callout tone="insight" title="Order matters">
+Here a cache hit skips retrying. Swap the two wrappers and every retry attempt checks the cache first. Retry only calls that are safe to repeat.
+</Callout>
+
+<FlipCards
+  title="Which pattern is it?"
+  cards={[
+    { front: "Split a bill evenly, by share or by exact amount", back: "Strategy: the caller picks one splitting rule." },
+    { front: "A document moves from draft to review to published, with different allowed edits", back: "State: the current mode decides what each action does." },
+    { front: "A report has a title, optional filters, columns and a sort order", back: "Builder, or keyword arguments if the language has them and nothing needs validating together." }
+  ]}
+/>
+
+</Section>

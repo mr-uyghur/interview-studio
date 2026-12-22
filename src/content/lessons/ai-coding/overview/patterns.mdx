@@ -1,0 +1,130 @@
+---
+id: "ai-coding/overview/patterns"
+subtitle: "Tasks often hide a classic algorithm, and naming it yourself is how you steer the assistant."
+readingMinutes: 5
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "why"
+    title: "Why patterns still matter"
+    eyebrow: "01 · Purpose"
+    checkpoint:
+      prompt: "You ask for a sliding window solution, but the task is about which jobs depend on which. What is the likely result?"
+      options:
+        - "The assistant refuses"
+        - "Strained code that bends the problem to fit your wording"
+        - "A correct solution, because it ignores the wrong hint"
+        - "A syntax error"
+      correctIndex: 1
+      explanation: "Assistants tend to follow your framing. A wrong label can produce plausible code for the wrong problem, so check the fit first."
+  - id: "spot"
+    title: "Spot the shape"
+    eyebrow: "02 · Recognise"
+  - id: "example"
+    title: "One pattern, checked"
+    eyebrow: "03 · Worked example"
+    checkpoint:
+      prompt: "Kahn's algorithm ends with fewer items in the order than there are tasks. What does that mean?"
+      options:
+        - "Some task has no dependencies"
+        - "The queue should have been a stack"
+        - "The graph is disconnected"
+        - "The dependencies contain a cycle"
+      correctIndex: 3
+      explanation: "Tasks in a cycle, and tasks that depend on them, never reach zero unmet dependencies, so they are never added."
+levelExpectations:
+  mid:
+    - "Recognises traversal, ordering and search tasks and names an approach."
+  senior:
+    - "Gives the assistant the approach and the invariant, then tests it."
+    - "Says when a greedy answer is not guaranteed to be optimal."
+  staff:
+    - "Compares two approaches on the stated limits before any code exists."
+---
+
+<Section id="why" title="Why patterns still matter" eyebrow="01 · Purpose">
+
+The assistant can write a breadth-first search. It may not notice that a vague feature request *is* one. That step is yours. Knowing the family also lets you read the generated code quickly, because you know what has to be in it.
+
+A weak request and a usable one:
+
+```text
+Weak:  Make the build system run things in the right order.
+
+Good:  Order the tasks in `Project.tasks` with a topological sort
+       (Kahn's algorithm). `task.deps` lists what must run first.
+       Raise CycleError naming the tasks left over.
+```
+
+</Section>
+
+<Section id="spot" title="Spot the shape" eyebrow="02 · Recognise">
+
+<TradeoffTable
+  headers={["Clue in the task", "Family", "Check this"]}
+  rows={[
+    ["Rooms, routes, neighbours, fewest moves", "Graph search", "Visited set; BFS only if every step costs the same"],
+    ["X must happen before Y", "Topological sort", "Cycles are reported"],
+    ["Place items under rules, any valid answer", "Backtracking", "Every choice is undone on the way back"],
+    ["Fit into capacity, pick a schedule", "Greedy", "Find a counterexample or accept \"good enough\""],
+    ["Best or count over choices that repeat", "Dynamic programming", "State and base cases"],
+    ["Read commands, expressions, templates", "Parsing", "Malformed and empty input"],
+    ["Operations with speed limits", "Data structure design", "Two structures stay in step"]
+  ]}
+/>
+
+<DecisionPath
+  title="Which family?"
+  start="q"
+  nodes={{
+    q: { ask: "What does the task ask for?", options: [{ label: "An order", to: "topo" }, { label: "A path or reachable set", to: "path" }, { label: "A valid or best arrangement", to: "arr" }] },
+    topo: { answer: "Topological sort", why: "Items with one-way dependencies form a graph. Sort it, and report a cycle if there is one." },
+    path: { ask: "Do steps have different costs?", options: [{ label: "No", to: "bfs" }, { label: "Yes, never negative", to: "dij" }] },
+    bfs: { answer: "Breadth-first search", why: "It reaches places in order of step count, so the first arrival is a shortest one." },
+    dij: { answer: "Dijkstra, or A* with a safe heuristic", why: "Always expand the cheapest known place next. A heuristic must never overestimate the remaining cost." },
+    arr: { ask: "Do the same subproblems come back?", options: [{ label: "Yes", to: "dp" }, { label: "No, rules prune a lot", to: "bt" }] },
+    dp: { answer: "Dynamic programming", why: "Store each subproblem once. Say what the state is before asking for code." },
+    bt: { answer: "Backtracking", why: "Try, check, undo. Order the choices so dead ends show up early." }
+  }}
+/>
+
+</Section>
+
+<Section id="example" title="One pattern, checked" eyebrow="03 · Worked example">
+
+Step through this until you could reject a wrong version of it.
+
+<StepPlayer title="Ordering five build tasks" frames={[
+  { title: "Two tasks are ready", note: "An arrow means: the first must finish before the second. build and lint wait for nothing.", panels: [
+    { kind: "graph", nodes: [{ id: "build", x: 0, y: 0.1, tone: "compare" }, { id: "lint", x: 0, y: 0.9, tone: "compare" }, { id: "test", x: 0.5, y: 0.35, badge: "1" }, { id: "docs", x: 0.5, y: 0, badge: "1" }, { id: "deploy", x: 1, y: 0.7, badge: "2" }], edges: [{ from: "build", to: "test", directed: true }, { from: "build", to: "docs", directed: true }, { from: "test", to: "deploy", directed: true }, { from: "lint", to: "deploy", directed: true }] },
+    { kind: "queue", label: "ready", items: [{ value: "build" }, { value: "lint" }] },
+    { kind: "text", label: "order", value: "(empty)" } ] },
+  { title: "Run build", note: "test and docs lose their only unmet dependency, so both join the queue.", panels: [
+    { kind: "graph", nodes: [{ id: "build", x: 0, y: 0.1, tone: "done" }, { id: "lint", x: 0, y: 0.9, tone: "compare" }, { id: "test", x: 0.5, y: 0.35, badge: "0", tone: "compare" }, { id: "docs", x: 0.5, y: 0, badge: "0", tone: "compare" }, { id: "deploy", x: 1, y: 0.7, badge: "2" }], edges: [{ from: "build", to: "test", directed: true, tone: "done" }, { from: "build", to: "docs", directed: true, tone: "done" }, { from: "test", to: "deploy", directed: true }, { from: "lint", to: "deploy", directed: true }] },
+    { kind: "queue", label: "ready", items: [{ value: "lint" }, { value: "test" }, { value: "docs" }] },
+    { kind: "text", label: "order", value: "build" } ] },
+  { title: "Run lint", note: "deploy drops to 1. It still waits for test.", panels: [
+    { kind: "graph", nodes: [{ id: "build", x: 0, y: 0.1, tone: "done" }, { id: "lint", x: 0, y: 0.9, tone: "done" }, { id: "test", x: 0.5, y: 0.35, tone: "compare" }, { id: "docs", x: 0.5, y: 0, tone: "compare" }, { id: "deploy", x: 1, y: 0.7, badge: "1" }], edges: [{ from: "build", to: "test", directed: true, tone: "done" }, { from: "build", to: "docs", directed: true, tone: "done" }, { from: "test", to: "deploy", directed: true }, { from: "lint", to: "deploy", directed: true, tone: "done" }] },
+    { kind: "queue", label: "ready", items: [{ value: "test" }, { value: "docs" }] },
+    { kind: "text", label: "order", value: "build, lint" } ] },
+  { title: "Run test", note: "Now deploy has nothing left to wait for.", panels: [
+    { kind: "graph", nodes: [{ id: "build", x: 0, y: 0.1, tone: "done" }, { id: "lint", x: 0, y: 0.9, tone: "done" }, { id: "test", x: 0.5, y: 0.35, tone: "done" }, { id: "docs", x: 0.5, y: 0, tone: "compare" }, { id: "deploy", x: 1, y: 0.7, badge: "0", tone: "compare" }], edges: [{ from: "build", to: "test", directed: true, tone: "done" }, { from: "build", to: "docs", directed: true, tone: "done" }, { from: "test", to: "deploy", directed: true, tone: "done" }, { from: "lint", to: "deploy", directed: true, tone: "done" }] },
+    { kind: "queue", label: "ready", items: [{ value: "docs" }, { value: "deploy" }] },
+    { kind: "text", label: "order", value: "build, lint, test" } ] },
+  { title: "Run docs, then deploy", note: "Five tasks in, five tasks out, so there was no cycle. That count is the check to look for in generated code.", panels: [
+    { kind: "graph", nodes: [{ id: "build", x: 0, y: 0.1, tone: "done" }, { id: "lint", x: 0, y: 0.9, tone: "done" }, { id: "test", x: 0.5, y: 0.35, tone: "done" }, { id: "docs", x: 0.5, y: 0, tone: "done" }, { id: "deploy", x: 1, y: 0.7, tone: "done" }], edges: [{ from: "build", to: "test", directed: true, tone: "done" }, { from: "build", to: "docs", directed: true, tone: "done" }, { from: "test", to: "deploy", directed: true, tone: "done" }, { from: "lint", to: "deploy", directed: true, tone: "done" }] },
+    { kind: "queue", label: "ready", items: [] },
+    { kind: "text", label: "order", value: "build, lint, test, docs, deploy", tone: "done" } ] }
+]} />
+
+<FlipCards cards={[
+  { front: "Time cost of this sort?", back: "O(tasks + dependencies), with an adjacency list and a count of unmet dependencies per task." },
+  { front: "Is the order unique?", back: "Only if exactly one task is ready at every step. Tests should accept any valid order, or you should fix a tie-break." },
+  { front: "Stuck for time: what to study first?", back: "Graph search, topological sort and backtracking. Practise saying why each one fits." }
+]} />
+
+</Section>

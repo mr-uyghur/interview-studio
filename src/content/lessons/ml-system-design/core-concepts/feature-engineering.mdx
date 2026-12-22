@@ -1,0 +1,153 @@
+---
+id: "ml-system-design/core-concepts/feature-engineering"
+subtitle: "Find the signals, hand them to the model in a usable form, and never let it see the future."
+readingMinutes: 8
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "sources"
+    title: "Where signal hides"
+    eyebrow: "01 · Sources"
+  - id: "encode"
+    title: "Shaping inputs for the model"
+    eyebrow: "02 · Encoding"
+    checkpoint:
+      prompt: "Purchase counts range from 0 to 50,000, mostly under 10. You feed them to a neural net. What is a good first step?"
+      options:
+        - "Feed the raw count"
+        - "Apply log(1 + x), then scale"
+        - "Turn each distinct count into its own category"
+        - "Drop the feature"
+      correctIndex: 1
+      explanation: "The log squeezes the long tail so a few huge values do not dominate the gradients. Trees would not need this."
+  - id: "time"
+    title: "The same value in training and serving"
+    eyebrow: "03 · Time"
+    checkpoint:
+      prompt: "A loan model uses \"number of late payments\", read from today's table, to train on last year's applications. What is wrong?"
+      options:
+        - "Counts cannot be features"
+        - "The table is too small"
+        - "It includes late payments that happened after the decision"
+        - "Loan models may not use history"
+      correctIndex: 2
+      explanation: "The feature leaks the outcome. Training looks excellent and production does not, because at decision time those payments had not happened."
+levelExpectations:
+  mid:
+    - "Lists features by entity and explains how to encode categories and numbers."
+    - "Recognises obvious leakage."
+  senior:
+    - "Designs point-in-time joins and keeps training and serving consistent."
+    - "Handles new users and items, and picks what must be computed live."
+  staff:
+    - "Weighs each feature's lift against its cost, ownership and abuse risk."
+    - "Plans for feedback loops and drift before launch."
+---
+
+<Section id="sources" title="Where signal hides" eyebrow="01 · Sources">
+
+Do not brainstorm at random. Walk the things involved in a decision. For "will this buyer purchase this listing?" on a second-hand marketplace:
+
+<TradeoffTable
+  headers={["Source", "Example", "Changes"]}
+  rows={[
+    ["The item", "Photos, title, price against similar listings", "Rarely"],
+    ["The people", "Seller rating, account age, buyer's usual sizes", "Slowly"],
+    ["Behaviour", "Buyer's last 20 views, saves in the past hour", "Constantly"],
+    ["Network", "Buyer follows this seller, shared buyers between shops", "Daily"],
+    ["Context", "Device, hour, search query", "Every request"],
+    ["Item × buyer", "Distance, price against the buyer's budget", "Every request"]
+  ]}
+/>
+
+The last row is often the strongest and easiest to forget.
+
+</Section>
+
+<Section id="encode" title="Shaping inputs for the model" eyebrow="02 · Encoding">
+
+Modern models learn their own combinations, but they still need each input in a sensible form.
+
+<TradeoffTable
+  headers={["Input", "For a neural net", "For boosted trees"]}
+  rows={[
+    ["Text, images", "A pretrained encoder, fine-tuned if labels allow", "Use the encoder's output as columns"],
+    ["Category with few values", "One-hot or a small embedding", "Native categorical split or one-hot"],
+    ["ID with millions of values", "Embedding table; hash rare IDs into shared buckets", "Aggregates such as the seller's return rate"],
+    ["Sequence of actions", "Attention or pooling over recent items", "Counts and recency by window"],
+    ["Numbers", "Log if heavy-tailed, then normalise; add a missing flag", "Usually leave as they are"]
+  ]}
+/>
+
+</Section>
+
+<Section id="time" title="The same value in training and serving" eyebrow="03 · Time">
+
+Two bugs look alike. **Leakage:** training uses information that did not exist yet. **Training/serving skew:** the two sides compute a feature differently.
+
+<SequencePlayer
+  title="A nightly batch and a live service disagree"
+  actors={[
+    { id: "b", label: "Buyer" },
+    { id: "s", label: "Serving" },
+    { id: "t", label: "Training job" }
+  ]}
+  steps={[
+    { from: "b", to: "s", text: "14:00 request", note: "Serving reads saves so far from a counter updated at midnight.", state: { saves_seen: 2 } },
+    { from: "s", to: "b", text: "score shown", state: { saves_seen: 2 } },
+    { from: "b", to: "s", text: "18:00 nine more saves", note: "The listing takes off later that day.", state: { saves_seen: 2 } },
+    { from: "t", to: "t", text: "joins end-of-day total", tone: "bad", note: "Training pairs the 14:00 request with 11 saves, a number nobody had at 14:00.", state: { saves_seen: 11 } },
+    { from: "s", to: "t", text: "fix: log served values", tone: "done", note: "Train on exactly what serving read, or join each row to the value as of its timestamp.", state: { saves_seen: 2 } }
+  ]}
+/>
+
+<ArchFlow
+  title="One definition, two paths"
+  stages={["Batch features", "Live features"]}
+  nodes={[
+    { id: "events", kind: "stream", label: "Events", at: [0, 1] },
+    { id: "batch", kind: "worker", label: "Batch job", at: [1.5, 0], why: "Cheap and simple. Values are hours old." },
+    { id: "offline", kind: "db", label: "Offline store", sub: "full history", at: [3, 0], why: "Keeps every past value with its time, for point-in-time joins." },
+    { id: "online", kind: "cache", label: "Online store", sub: "latest values", at: [3, 1.4], why: "Millisecond reads for serving." },
+    { id: "stream", kind: "worker", label: "Stream job", at: [1.5, 2], since: 1, why: "Updates counters within seconds, using the same feature definition as batch." },
+    { id: "model", kind: "model", label: "Model server", at: [4.5, 1.4] },
+    { id: "train", kind: "worker", label: "Training", at: [4.5, 0] }
+  ]}
+  edges={[
+    { from: "events", to: "batch" },
+    { from: "batch", to: "offline" },
+    { from: "batch", to: "online" },
+    { from: "offline", to: "train" },
+    { from: "online", to: "model" },
+    { from: "events", to: "stream", since: 1 },
+    { from: "stream", to: "online", since: 1 },
+    { from: "stream", to: "offline", since: 1 }
+  ]}
+  flows={[
+    { id: "live", label: "A save becomes a feature", steps: [
+      { from: "events", to: "stream", packet: "save", say: "A buyer saves a listing." },
+      { from: "stream", to: "online", packet: "saves_1h = 9", say: "The next request sees it." },
+      { from: "stream", to: "offline", packet: "value + time", tone: "async", say: "History records what was true when." },
+      { from: "online", to: "model", packet: "read", say: "Serving scores with it." }
+    ] },
+    { id: "lag", label: "Stream job stops", steps: [
+      { from: "events", to: "stream", packet: "save", tone: "fail", down: ["stream"], say: "Events pile up unprocessed." },
+      { from: "online", to: "model", packet: "stale value", tone: "slow", say: "Nothing errors. Alert on feature age, not only on service health." }
+    ] }
+  ]}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "users", title: "Cold start", text: "New items get content and context features, plus some forced exposure to earn history." },
+    { icon: "refresh", title: "Feedback loops", text: "Shown items gather clicks and get shown more. Log position and keep some exploration." },
+    { icon: "shield", title: "Gameable features", text: "Anything users can inflate, such as saves, will be. Count distinct trusted accounts." },
+    { icon: "trend", title: "Drift", text: "Watch feature distributions and missing rates, and alert when they move." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,162 @@
+---
+id: "low-level-design/problem-breakdowns/elevator"
+subtitle: "Two small rules run the building: how one car chooses its next move, and which car answers a call."
+readingMinutes: 7
+layout: "coding"
+tier: 1
+codingSpecId: "low-level-design/problem-breakdowns/elevator"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "brief"
+    title: "Build a tick-based model"
+    eyebrow: "01 · Requirements"
+  - id: "parts"
+    title: "Cars and a controller"
+    eyebrow: "02 · Classes"
+  - id: "sweep"
+    title: "How one car moves"
+    eyebrow: "03 · First decision"
+    checkpoint:
+      prompt: "A car at floor 2 is heading up to 6. Someone on floor 4 presses down. What happens at floor 4?"
+      options:
+        - "It stops, since it is passing anyway"
+        - "It turns round immediately"
+        - "It passes, and comes back after finishing the upward work"
+        - "The call is dropped"
+      correctIndex: 2
+      explanation: "The rider wants to go down. Picking them up on the way up takes them the wrong way first."
+  - id: "dispatch"
+    title: "Which car comes"
+    eyebrow: "04 · Second decision"
+    checkpoint:
+      prompt: "Car A is one floor past you, going up with a stop ten floors higher. Car B is idle four floors away. Which is cheaper?"
+      options:
+        - "B: it can come straight to you"
+        - "A: it is physically closer"
+        - "A: a moving car is already warmed up"
+        - "They are equal"
+      correctIndex: 0
+      explanation: "A travels ten floors to its last stop and eleven back. B travels four. Raw distance hides that."
+  - id: "extend"
+    title: "What if they add more"
+    eyebrow: "05 · Extensions"
+levelExpectations:
+  mid:
+    - "Models hall calls and car buttons, and moves a car in one direction until it has nothing ahead."
+    - "Rejects impossible floors."
+  senior:
+    - "Explains why a call carries a direction and why nearest car is not the same as cheapest car."
+    - "Keeps dispatch replaceable and the simulation deterministic."
+  staff:
+    - "Discusses starvation, waiting-time targets and reassigning calls as conditions change."
+---
+
+<Section id="brief" title="Build a tick-based model" eyebrow="01 · Requirements">
+
+We are not driving motors. We model time as ticks, so every behaviour can be tested.
+
+<TradeoffTable
+  headers={["Question", "Our choice"]}
+  rows={[
+    ["How many cars and floors?", "Any number, set at construction"],
+    ["Outside the car", "Up and down buttons"],
+    ["Inside the car", "One button per floor"],
+    ["One tick", "A car opens its doors, or moves one floor, or rests"],
+    ["Bad input", "Reject it and change nothing"],
+    ["Left out", "Door timing, weight limits, alarms"]
+  ]}
+/>
+
+</Section>
+
+<Section id="parts" title="Cars and a controller" eyebrow="02 · Classes">
+
+<ClassMap
+  classes={[
+    { id: "ctl", name: "ElevatorController", job: "Takes button presses, picks a car, advances time.", fields: ["cars", "floors"], methods: ["call(floor, way)", "press(car, floor)", "step()"] },
+    { id: "car", name: "Elevator", job: "Owns its position and its pending stops.", fields: ["floor", "direction", "stops: (floor, kind)"], methods: ["add(floor, kind)", "step()", "cost(floor, way)"] },
+    { id: "kind", name: "StopKind", kind: "enum", job: "Why the car should stop there.", fields: ["CAR", "UP", "DOWN"] }
+  ]}
+  links={[
+    { from: "ctl", to: "car", kind: "owns", note: "1 to many" },
+    { from: "car", to: "kind", kind: "uses" }
+  ]}
+/>
+
+A stop is a floor **plus a kind**. Store only floor numbers and the car cannot tell whether the person waiting wants to go its way.
+
+</Section>
+
+<Section id="sweep" title="How one car moves" eyebrow="03 · First decision">
+
+Serving requests in arrival order makes a car zigzag. Instead it sweeps: keep going while there is work ahead, then turn.
+
+<StateFlow
+  start="idle"
+  states={[
+    { id: "idle", label: "Idle", at: [1, 0], note: "No stops." },
+    { id: "up", label: "Sweeping up", at: [0, 1], note: "Serves car buttons and up calls." },
+    { id: "down", label: "Sweeping down", at: [2, 1], note: "Serves car buttons and down calls." }
+  ]}
+  moves={[
+    { from: "idle", to: "up", label: "stop above" },
+    { from: "idle", to: "down", label: "stop below" },
+    { from: "up", to: "down", label: "nothing above" },
+    { from: "down", to: "up", label: "nothing below" },
+    { from: "up", to: "idle", label: "no stops left" },
+    { from: "down", to: "idle", label: "no stops left" }
+  ]}
+/>
+
+The turning point needs care. The highest request may be a **down** call. Going up, it does not match, yet nothing lies above, so the car turns first and then serves it. Play the second preset.
+
+</Section>
+
+<Section id="dispatch" title="Which car comes" eyebrow="04 · Second decision">
+
+Score every car by the floors it must travel before it can serve the call, then take the lowest.
+
+<Steps
+  items={[
+    { title: "Idle car", text: "Plain distance to the caller." },
+    { title: "Already on the way", text: "Same direction as the caller and not yet past them: plain distance." },
+    { title: "Anything else", text: "Distance to the far end of its sweep, then from there back to the caller." }
+  ]}
+/>
+
+This is an estimate. It ignores time spent with doors open, and a same-direction caller just behind the car really costs two turns. Say so, and keep it inside `cost` so it can be swapped.
+
+<Callout tone="warn" title="Before the first tick">
+A car given a call has not moved yet, so its direction still says idle. `heading()` looks at its stops instead, or a second call would treat it as free.
+</Callout>
+
+</Section>
+
+<Section id="extend" title="What if they add more" eyebrow="05 · Extensions">
+
+<FollowUps
+  items={[
+    {
+      question: "Add an express car that only serves the lobby and top floors.",
+      signal: "Give each car a set of floors it can serve. Dispatch filters on it before scoring, and `press` rejects the rest.",
+      redFlag: "Adds floor-number `if`s inside `step`."
+    },
+    {
+      question: "Let a rider cancel a pressed button.",
+      signal: "Remove that (floor, CAR) stop. The next tick recomputes what lies ahead, so a car with nothing left goes idle by itself."
+    },
+    {
+      question: "Could one floor wait forever?",
+      signal: "Sweeping reaches every stop on one car, as long as each sweep has an end. Across cars, watch call age and reassign or boost old calls."
+    },
+    {
+      question: "Many calls arrive at once from real buttons.",
+      signal: "Push them onto a queue that the tick loop drains, so one thread changes the state and no locks are needed inside the cars."
+    }
+  ]}
+/>
+
+</Section>

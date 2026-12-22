@@ -1,0 +1,116 @@
+---
+id: "behavioral/course/preparing-for-the-big-three-questions"
+subtitle: "Introduction, favourite project and conflict come up so often that each deserves a rehearsed, flexible answer."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; the examples and structures past the preview are our own."
+sections:
+  - id: "intro"
+    title: "Tell me about yourself"
+    eyebrow: "01 · Opener"
+    checkpoint:
+      prompt: "Which introduction helps the interviewer most?"
+      options:
+        - "Every job since university, in date order"
+        - "Your hobbies, so they see the whole person"
+        - "Who you are now, one or two results, and why this role"
+        - "A summary of the job description"
+      correctIndex: 2
+      explanation: "It is a trailer that sets up the next questions, not your whole history."
+  - id: "project"
+    title: "Your favourite project"
+    eyebrow: "02 · Depth"
+  - id: "conflict"
+    title: "A real conflict"
+    eyebrow: "03 · Friction"
+    checkpoint:
+      prompt: "Which conflict story is the strongest choice?"
+      options:
+        - "A real difference about a decision that mattered, ending with a working relationship"
+        - "A rude coworker whom your manager eventually removed"
+        - "A debate about tabs and spaces that you won"
+        - "A time you agreed at once to avoid trouble"
+      correctIndex: 0
+      explanation: "They want stakes, a fair view of the other side, something you did, and two people who can still work together."
+  - id: "yours"
+    title: "Your questions for them"
+    eyebrow: "04 · Close"
+levelExpectations:
+  mid:
+    - "Gives a short introduction and a project where their own part is clear"
+  senior:
+    - "Picks a project with other teams and trade-offs, and a conflict they helped resolve"
+  staff:
+    - "Frames all three around direction set across teams, including a disagreement with peers or leaders"
+---
+
+<Section id="intro" title="Tell me about yourself" eyebrow="01 · Opener">
+
+Aim for one to two minutes: now, proof, next.
+
+<Approaches
+  items={[
+    { name: "Life story", verdict: "breaks", how: "\"I was born curious. In school I liked maths, then my first job was at a small agency, and after that...\"", bad: ["The strong part comes last, if at all"] },
+    { name: "Title list", verdict: "works", how: "\"I'm a backend developer with five years at two companies, mostly Python and databases.\"", good: ["Short"], bad: ["Nothing to remember or ask about"] },
+    { name: "Now, proof, next", verdict: "scales", how: "Invented, Mika speaking: \"I'm a backend engineer on a booking team, where I look after payments. This year I led our move to safe retries, which stopped double charges, and I now onboard new joiners. I want problems with more traffic and more teams involved, which is why this role caught my eye.\"", good: ["Gives the interviewer two threads to pull"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="project" title="Your favourite project" eyebrow="02 · Depth">
+
+Choose by what you can show, not by what was fun.
+
+<DecisionPath
+  title="Is this the right project?"
+  start="mine"
+  nodes={{
+    mine: { ask: "Did you make important decisions in it yourself?", options: [{ label: "Yes", to: "size" }, { label: "I mostly implemented", to: "no" }] },
+    size: { ask: "Is it among the largest things you have done?", options: [{ label: "Yes", to: "deep" }, { label: "No", to: "no" }] },
+    deep: { ask: "Can you explain the design, a trade-off and a setback?", options: [{ label: "Yes", to: "go" }, { label: "I have forgotten too much", to: "review" }] },
+    go: { answer: "Use it", why: "Prepare a headline, three chapters and a result. Let the interviewer pick the chapter to open." },
+    review: { answer: "Reread before choosing", why: "Old documents and code reviews bring back the details. Without them, follow-ups will stall." },
+    no: { answer: "Look for a bigger or more personal one", why: "A large project where you had little say is weaker than a medium one you shaped." }
+  }}
+/>
+
+</Section>
+
+<Section id="conflict" title="A real conflict" eyebrow="03 · Friction">
+
+Invented example: Jordan and a product partner disagree about launching a report with known errors.
+
+<SequencePlayer
+  title="How Jordan tells it"
+  actors={[{ id: "j", label: "Jordan" }, { id: "p", label: "Product partner" }, { id: "s", label: "Sales users" }]}
+  steps={[
+    { from: "p", to: "j", text: "Ship Monday, errors are small", note: "Start with their reason: a sales review depended on the report.", tone: "compare" },
+    { from: "j", to: "p", text: "Wrong totals would cost trust", note: "Jordan states their own worry in the other person's terms." },
+    { from: "j", to: "j", text: "Measure the error", note: "Jordan checks a month of data: only refunded orders are wrong." },
+    { from: "j", to: "s", text: "Which figures do you use?", note: "Going to the users finds that two columns matter." },
+    { from: "j", to: "p", text: "Ship two correct columns Monday", note: "A third option, not a winner. The rest follows that week.", tone: "done" },
+    { from: "p", to: "j", text: "Agreed. Check with me sooner", note: "The result includes the relationship, and Jordan names the lesson: raise data doubts when the date is set.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="yours" title="Your questions for them" eyebrow="04 · Close">
+
+"Do you have questions?" is still part of the interview. Ask things you need in order to decide.
+
+<FlipCards cards={[
+  { front: "Weak: \"What does your company do?\"", back: "Better: \"I saw you handle bookings for small venues. Where does that get technically hard?\"" },
+  { front: "Weak: \"Is the work-life balance good?\"", back: "Better: \"How often were people paged last month, and what happens after a bad night?\"" },
+  { front: "Weak: \"Did I do well?\"", back: "Better: \"What would someone in this role need to achieve in the first six months?\"" }
+]} />
+
+Practise all three aloud in the [behavioral mock](/practice/behavioral).
+
+</Section>

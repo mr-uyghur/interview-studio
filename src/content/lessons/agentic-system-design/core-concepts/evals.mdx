@@ -1,0 +1,133 @@
+---
+id: "agentic-system-design/core-concepts/evals"
+subtitle: "Tests for behaviour that varies: real cases, clear pass rules, repeated runs and a loop back from production."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "All counts and scores in the examples are invented."
+sections:
+  - id: "good"
+    title: "Say what good means"
+    eyebrow: "01 · Criteria"
+    checkpoint:
+      prompt: "A bot reports 20 problems and 15 are real. There were 30 real problems. What are precision and recall?"
+      options:
+        - "Precision 50%, recall 75%"
+        - "Precision 75%, recall 50%"
+        - "Precision 67%, recall 75%"
+        - "Precision 75%, recall 67%"
+      correctIndex: 1
+      explanation: "Precision is the share of reports that are right, 15 of 20. Recall is the share of real problems found, 15 of 30."
+  - id: "grade"
+    title: "Cases and graders"
+    eyebrow: "02 · Grading"
+    checkpoint:
+      prompt: "The agent replies 'Your refund has been issued.' How should an eval check success?"
+      options:
+        - "Ask a model judge whether the reply sounds right"
+        - "Search the reply for the word refund"
+        - "Check the test payment system for exactly one refund"
+        - "Ask the agent to confirm it"
+      correctIndex: 2
+      explanation: "Grade the state of the world. A claim of success is the thing under test."
+  - id: "compare"
+    title: "Is the new version better?"
+    eyebrow: "03 · Comparison"
+  - id: "live"
+    title: "Release and learn"
+    eyebrow: "04 · Production"
+levelExpectations:
+  mid:
+    - "Keeps a set of test cases with expected outcomes and reruns them after changes."
+  senior:
+    - "Mixes code checks, judges and human labels, and separates blockers from trade-offs."
+  staff:
+    - "Accounts for noise, guards against overfitting and designs rollout and feedback."
+---
+
+<Section id="good" title="Say what good means" eyebrow="01 · Criteria">
+
+A unit test expects one exact output. An agent may reach a good result by several routes, so an **eval** judges the result against criteria. Split them in two: things that must never happen, which block a release, and scores you can trade against cost and speed.
+
+<TradeoffTable
+  headers={["Product", "Main score", "Never allowed"]}
+  rows={[
+    ["Support agent", "Cases resolved correctly", "A refund outside policy"],
+    ["Code review bot", "Precision first, then recall", "Changing the code on its own"],
+    ["Incident agent", "Right cause in the top suggestions", "A confident wrong cause with no evidence"],
+    ["Assistant", "Task completed as asked", "Sending without approval"]
+  ]}
+/>
+
+**Precision** is how often a flag is right. **Recall** is how much of the real set you caught. Pushing one up usually pushes the other down.
+
+</Section>
+
+<Section id="grade" title="Cases and graders" eyebrow="02 · Grading">
+
+Start with a few dozen cases from real traffic: common ones, edge cases, attacks and requests to refuse. Each needs a starting state and a definition of pass. Hold some back and never tune against them.
+
+<Approaches
+  title="Who grades?"
+  items={[
+    { name: "A person reads everything", verdict: "breaks", how: "Accurate and slow.", bad: ["Cannot run on every change"], pick: "Use for a sample, and to teach the other graders." },
+    { name: "Code checks", verdict: "works", how: "Assert on database state, tool calls made, schema, tests passing, time and spend.", good: ["Cheap, fast and repeatable"], bad: ["Cannot judge tone or whether an explanation is sound"], pick: "First choice whenever a fact can be checked." },
+    { name: "A model as judge", verdict: "works", how: "A model scores the output against a narrow rubric, ideally one yes or no question at a time.", good: ["Scales to open-ended text"], bad: ["Can be biased towards long or confident answers", "Can be manipulated by the text it grades"], pick: "Only after its verdicts agree well with human labels." }
+  ]}
+/>
+
+Give the judge the evidence, such as the policy and the real record. Try one from a different model family than the system, since models can favour their own style. Recheck it when the judge or rubric changes. For an agent, also grade the actions in the trace, without demanding one exact order.
+
+</Section>
+
+<Section id="compare" title="Is the new version better?" eyebrow="03 · Comparison">
+
+Run old and new on the same cases, from the same starting state, several times each. Say which success you mean: **pass@k** is at least one of k tries passing, fine when a test can reject bad tries. **pass^k** is all k passing, which matters when each user gets one go. At 80% per try and three tries, those are about 99% and 51%.
+
+Small sets are noisy. Try the sliders.
+
+<Estimator
+  title="How much could this score wobble?"
+  inputs={[
+    { id: "n", label: "Test cases", min: 20, max: 2000, value: 50, log: true },
+    { id: "p", label: "Observed pass rate (%)", min: 50, max: 99, value: 80, step: 1 }
+  ]}
+  outputs={[
+    { id: "half", label: "Rough 95% margin, plus or minus", formula: "1.96 * sqrt(p * (100 - p) / n)", unit: "points", note: "A normal approximation. It is crude for small sets and rates near 100%." }
+  ]}
+/>
+
+At 50 cases and 80%, the margin is about 11 points, so a move from 80 to 84 proves nothing. Read the cases that flipped, not only the total.
+
+<BarCompare
+  title="A change that wins on average and still should not ship"
+  unit="%"
+  items={[
+    { label: "Everyday requests, old", value: 78, tone: "mute" },
+    { label: "Everyday requests, new", value: 86, tone: "done" },
+    { label: "Must-refuse cases, old", value: 100, tone: "mute" },
+    { label: "Must-refuse cases, new", value: 92, tone: "bad", note: "A blocker, whatever the average says." }
+  ]}
+/>
+
+</Section>
+
+<Section id="live" title="Release and learn" eyebrow="04 · Production">
+
+<Steps
+  items={[
+    { title: "Offline", text: "Run the suite against fake or resettable services so nothing real changes." },
+    { title: "Shadow", text: "Run the new version on live inputs with its actions switched off, and compare." },
+    { title: "Small rollout", text: "Give a random share of traffic the new version and compare with the old: an A/B test. Watch outcomes such as reopened cases, plus corrections, cost and latency." },
+    { title: "Roll back fast", text: "Version prompts, model choice and tools together, so one switch restores the old set." },
+    { title: "Feed back", text: "Read reported and randomly picked runs, since users report only some failures. Confirm, remove personal data and add as cases." }
+  ]}
+/>
+
+When a whole task fails, test the parts to find the culprit: did retrieval return the fact, was the right tool chosen, were the arguments right?
+
+</Section>

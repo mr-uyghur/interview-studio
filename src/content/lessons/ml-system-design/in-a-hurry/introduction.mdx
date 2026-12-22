@@ -1,0 +1,153 @@
+---
+id: "ml-system-design/in-a-hurry/introduction"
+subtitle: "What an ML system design round asks of you, which kind you are walking into, and what earns a good score."
+readingMinutes: 5
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "what"
+    title: "One product, one model, the whole loop"
+    eyebrow: "01 · The round"
+  - id: "which"
+    title: "Which round are you in?"
+    eyebrow: "02 · Formats"
+    checkpoint:
+      prompt: "The invite says: \"Design the training platform that lets 200 engineers run large jobs on shared GPUs.\" What is mainly being tested?"
+      options:
+        - "Choosing the best loss function"
+        - "Systems engineering: scheduling, storage, failures"
+        - "Proposing a new model architecture"
+        - "Picking features for a ranking model"
+      correctIndex: 1
+      explanation: "The product is infrastructure for other people's models. Scheduling, checkpoints and data throughput matter; the choice of loss barely comes up."
+  - id: "graded"
+    title: "What the interviewer writes down"
+    eyebrow: "03 · Scoring"
+    checkpoint:
+      prompt: "A candidate spends 25 minutes comparing transformer variants and never says where labels come from. What is the biggest problem?"
+      options:
+        - "They should have named more architectures"
+        - "The answer was not long enough"
+        - "Without labels there is nothing to train on, so the design cannot work"
+        - "They skipped the GPU type"
+      correctIndex: 2
+      explanation: "The data is the foundation. A model you cannot train or measure is only a drawing."
+levelExpectations:
+  mid:
+    - "A clear path from product goal to model target, with a sensible baseline."
+    - "Names real sources of data and labels, and a metric that fits them."
+  senior:
+    - "Spots the hard part early (imbalance, delayed labels, latency) and spends time there."
+    - "Connects offline metrics to an online test and explains where they can disagree."
+  staff:
+    - "Questions the framing itself and proposes a cheaper or safer one."
+    - "Covers the life after launch: drift, feedback loops, ownership and rollback."
+---
+
+<Section id="what" title="One product, one model, the whole loop" eyebrow="01 · The round">
+
+You get a product goal such as "show people videos they will enjoy". You have about 45 minutes to turn it into something that could run: what the model predicts, what it learns from, how it answers requests, and how you would know it works.
+
+The model is one box. Most of the design is the loop around it. Play the three flows.
+
+<ArchFlow
+  title="The loop every ML product has"
+  stages={["A trained model", "The full loop"]}
+  nodes={[
+    { id: "user", kind: "client", label: "User", at: [0, 1] },
+    { id: "app", kind: "service", label: "Product service", at: [1.4, 1], why: "Turns a user action into a model request and applies business rules to the answer." },
+    { id: "model", kind: "model", label: "Model server", at: [2.8, 1], why: "Answers within a latency budget. It only sees the features it is given." },
+    { id: "logs", kind: "stream", label: "Event log", at: [1.4, 2.3], since: 1, why: "Records what was shown and what the user did next. Tomorrow's training data." },
+    { id: "train", kind: "worker", label: "Training job", at: [4.2, 2.3], why: "Builds a new model from past examples and tests it before release." },
+    { id: "data", kind: "db", label: "Examples + labels", at: [2.8, 2.3], why: "Each row is what was known at that moment, plus what happened." }
+  ]}
+  edges={[
+    { from: "user", to: "app" },
+    { from: "app", to: "model" },
+    { from: "data", to: "train" },
+    { from: "train", to: "model", label: "new version" },
+    { from: "app", to: "logs", since: 1 },
+    { from: "logs", to: "data", since: 1 }
+  ]}
+  flows={[
+    { id: "serve", label: "Answer a request", steps: [
+      { from: "user", to: "app", packet: "open app", say: "Something on screen needs a prediction." },
+      { from: "app", to: "model", packet: "score these", say: "The service sends the candidates and what it knows about them." },
+      { from: "model", to: "app", packet: "scores", say: "The model returns numbers, not decisions." },
+      { from: "app", to: "user", packet: "ranked list", say: "Rules such as blocked items and variety turn numbers into a screen." }
+    ] },
+    { id: "learn", label: "Learn from it", steps: [
+      { from: "app", to: "logs", packet: "shown + click", tone: "async", say: "What the user did becomes a label." },
+      { from: "logs", to: "data", packet: "join", tone: "async", say: "Events are joined with the features as they were then." },
+      { from: "data", to: "train", packet: "batch", say: "A scheduled job trains on recent examples." },
+      { from: "train", to: "model", packet: "v2", say: "It ships only if it beats the current model." }
+    ] },
+    { id: "break", label: "Logging breaks", steps: [
+      { from: "app", to: "logs", packet: "no clicks", tone: "fail", down: ["logs"], say: "Events stop arriving. Users notice nothing." },
+      { from: "logs", to: "data", packet: "empty", tone: "fail", down: ["logs"], say: "Unclicked looks the same as not logged." },
+      { from: "data", to: "train", packet: "bad labels", tone: "fail", say: "The job learns that nobody likes anything. Check label volume before every release." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="which" title="Which round are you in?" eyebrow="02 · Formats">
+
+"ML design" means different things at different teams. Ask the recruiter before you prepare.
+
+<DecisionPath
+  start="q"
+  nodes={{
+    q: { ask: "What is the thing you are asked to design?", options: [
+      { label: "A product feature that uses a model", to: "applied" },
+      { label: "The platform that trains or serves models", to: "infra" },
+      { label: "An experiment or a new method", to: "r" }
+    ] },
+    r: { ask: "What will you be judged on?", options: [
+      { label: "The idea and how you would test it", to: "research" },
+      { label: "Turning an idea into code that scales", to: "re" }
+    ] },
+    applied: { answer: "Applied ML system design", why: "Framing, data, model, metrics and serving for one product. This track is written for it." },
+    infra: { answer: "ML infrastructure design", why: "Mostly distributed systems: GPU scheduling, data loading, checkpoints, serving throughput. Add the system design track." },
+    research: { answer: "Research interview", why: "Hypotheses, baselines, ablations, failure analysis and knowledge of recent work." },
+    re: { answer: "Research engineering", why: "In between: debugging training, efficient implementation, and making experiments reproducible." }
+  }}
+/>
+
+The names vary between companies, so go by the sample question, not the title.
+
+</Section>
+
+<Section id="graded" title="What the interviewer writes down" eyebrow="03 · Scoring">
+
+Rubrics differ, but five habits are rewarded almost everywhere.
+
+<TradeoffTable
+  headers={["Area", "Good sign", "Warning sign"]}
+  rows={[
+    ["Framing", "Turns a vague goal into a prediction with a stated input and output", "Starts with an architecture"],
+    ["Data and labels", "Says where labels come from and how they are biased", "Assumes a clean dataset exists"],
+    ["Model", "Baseline first, then adds complexity for a reason", "Names the newest model and stops"],
+    ["Evaluation and serving", "Offline metric, online test, latency budget", "\"We measure accuracy\""],
+    ["Communication", "Says the plan, checks in, goes deep where asked", "Long monologue, no direction"]
+  ]}
+/>
+
+<KeyIdeas
+  items={[
+    { icon: "target", title: "Start from the product", text: "Every later choice should trace back to what the business wants to change." },
+    { icon: "database", title: "Data beats architecture", text: "Better labels and features usually move results more than a fancier network." },
+    { icon: "clock", title: "Leave time for the end", text: "Evaluation, serving and failure cases separate strong answers from average ones." }
+  ]}
+/>
+
+<Callout tone="insight" title="How to use this track">
+Read the delivery framework next, then the four concept pages. Attempt each breakdown aloud before reading it.
+</Callout>
+
+</Section>

@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { transform } from 'sucrase';
+import { afterAll, describe, expect, it } from 'vitest';
 import { makeStub } from '@/sandbox/stub';
 import type { TestCase } from '@/sandbox/types';
 import { runSpec } from '@/test/runSpec';
@@ -20,6 +22,13 @@ const ids = Object.keys(modules)
 
 it('every spec file is found', () => {
   if (!only) expect(ids.length).toBe(fs.readdirSync(root, { recursive: true }).filter((f) => String(f).includes(path.sep) && String(f).endsWith('.ts')).length);
+});
+
+const stubs: { id: string; code: string }[] = [];
+afterAll(() => {
+  // One Python process for all blanks: starting one per spec would be slow.
+  const check = 'import sys, json, ast\nfor s in json.load(sys.stdin):\n  try: ast.parse(s["code"])\n  except SyntaxError as e: print(s["id"], e)';
+  expect(execFileSync('python3', ['-I', '-c', check], { input: JSON.stringify(stubs) }).toString(), 'Python stubs that do not parse').toBe('');
 });
 
 describe.each(ids)('%s', (id) => {
@@ -75,6 +84,8 @@ describe.each(ids)('%s', (id) => {
       const file = spec.starterFiles[lang].find((f) => f.path.startsWith('solution'))!;
       const stub = spec.stub?.[lang] ?? makeStub(lang, file, entry).content;
       expect(stub, `${lang} stub has no blank; set spec.stub`).toContain('Your code here');
+      if (lang === 'typescript') expect(() => transform(stub, { transforms: ['typescript'] }), `TypeScript stub does not parse:\n${stub}`).not.toThrow();
+      else stubs.push({ id, code: stub });
       expect(stub.split('\n').length, `${lang} stub should be shorter than the solution`).toBeLessThanOrEqual(file.content.split('\n').length + 6);
     }
   });

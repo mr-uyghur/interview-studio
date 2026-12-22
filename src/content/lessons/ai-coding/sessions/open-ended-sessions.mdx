@@ -1,0 +1,110 @@
+---
+id: "ai-coding/sessions/open-ended-sessions"
+subtitle: "Run a build-from-scratch session the way you would be judged, then review the transcript for who was driving."
+readingMinutes: 5
+layout: "editorial"
+tier: 3
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page shows session statistics and a list of published sessions; their contents were not readable, so this session guide, its example and its review sheet are our own"
+sections:
+  - id: "run"
+    title: "Run the session"
+    eyebrow: "01 · Build"
+    checkpoint:
+      prompt: "You start from an empty folder with a coding agent. What should exist before it generates the app?"
+      options:
+        - "A deployment pipeline"
+        - "A finished user interface"
+        - "A short brief with types, rules, scope and a test command"
+        - "A framework with many layers, ready for anything"
+      correctIndex: 2
+      explanation: "The brief is what you judge output against. Without it the agent fills every gap with its own choice."
+  - id: "tools"
+    title: "Agent features"
+    eyebrow: "02 · Harness"
+  - id: "review"
+    title: "Review the transcript"
+    eyebrow: "03 · Score"
+    checkpoint:
+      prompt: "A transcript shows many messages, mostly \"still broken\" and \"try again\". What does it show?"
+      options:
+        - "Repeated asking without diagnosis"
+        - "Careful iteration"
+        - "Strong control, because of the high message count"
+      correctIndex: 0
+      explanation: "The count says little. Messages that carry new facts, decisions or checks show control."
+levelExpectations:
+  mid:
+    - "Ships a small working core with a few tests."
+  senior:
+    - "Keeps the design coherent across generated code and can explain it."
+  staff:
+    - "Sets rules for the agent, parallelises only independent work and reviews all of it."
+---
+
+<Section id="run" title="Run the session" eyebrow="01 · Build">
+
+Example brief: "Build a command line tool that tracks shared expenses in a group and says who owes whom." Write your own version before the agent writes anything.
+
+```text
+Data:    Expense(payer, amount_cents, participants)
+Rules:   whole cents only; leftover cents go to the first names
+Core:    add, list, balances
+Not now: accounts, currencies, a web page
+Check:   `pytest -q`; balances always sum to 0
+Agent:   small steps, no new packages without asking
+```
+
+<Steps items={[
+  { title: "Brief and questions", time: "10 min", text: "Confirm rounding, storage and scope with the interviewer." },
+  { title: "Thin path", time: "15 min", text: "Add one expense and print balances, end to end. Commit." },
+  { title: "Rules and tests", time: "20 min", text: "Uneven splits, unknown names, bad amounts." },
+  { title: "Review and explain", time: "15 min", text: "Read the whole diff, delete what you did not ask for, walk through it." }
+]} />
+
+A check worth writing: 1000 cents split three ways is 334, 333, 333. The shares must add back to 1000.
+
+</Section>
+
+<Section id="tools" title="Agent features" eyebrow="02 · Harness">
+
+Plans, helper agents and saved instructions can help. Use them only if you can explain what each did, and only if the interview allows them.
+
+<DecisionPath
+  title="Which feature, if any?"
+  start="q"
+  nodes={{
+    q: { ask: "What do you need right now?", options: [{ label: "To agree on an approach", to: "plan" }, { label: "A second independent piece", to: "sub" }, { label: "The same rules every time", to: "rules" }, { label: "Confidence in a change", to: "test" }] },
+    plan: { answer: "Plan without editing", why: "Use a plan mode or ask for no code. Cut and correct the plan before it runs." },
+    sub: { answer: "Helper agent, if truly separate", why: "Tests for a fixed interface can run alongside. Two agents editing one file collide." },
+    rules: { answer: "A short instruction file", why: "State language, test command and limits once. Keep it short enough to read aloud." },
+    test: { answer: "Run tests and read the diff", why: "No feature replaces seeing the program do the right thing." }
+  }}
+/>
+
+</Section>
+
+<Section id="review" title="Review the transcript" eyebrow="03 · Score">
+
+Afterwards, read your own chat from the top and label each message.
+
+<TradeoffTable
+  headers={["Label", "Looks like", "Aim"]}
+  rows={[
+    ["Decides", "\"Store cents as integers, not floats.\"", "Early and often"],
+    ["Checks", "\"Run the tests and show the failing one.\"", "After every step"],
+    ["Questions", "\"Why is there a repository interface?\"", "Whenever unsure"],
+    ["Rides", "\"Continue.\" \"Looks good.\" \"Fix it.\"", "Rarely"]
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "Three questions for the review", back: "What did I decide? What did I verify? What is in the code that I cannot explain?" },
+  { front: "A clock and a score?", back: "Use the [AI coding mock](/practice/ai-coding) and its four-part scoring sheet." },
+  { front: "Where do splits lose money?", back: "Integer division. 1000 // 3 = 333 leaves 1 cent, which a rule must assign." }
+]} />
+
+</Section>

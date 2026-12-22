@@ -1,0 +1,141 @@
+---
+id: "ai-coding/patterns/dynamic-programming"
+subtitle: "Hear the optimisation inside a batch-job ticket, pin down the recurrence, and catch a loop that runs the wrong way."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The batch-window example, prompt, bug and test are our own."
+sections:
+  - id: "hear"
+    title: "The nightly window"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "Jobs: (6 min, value 7), (5 min, 5), (5 min, 5). Window: 10 minutes. What does 'best value per minute first' score?"
+      options: ["10", "12", "7", "17"]
+      correctIndex: 2
+      explanation: "It takes the 6-minute job first (best ratio), then neither 5-minute job fits. The two 5s together give 10, so greedy is wrong here."
+  - id: "recurrence"
+    title: "Say the state out loud"
+    eyebrow: "02 · Specify"
+  - id: "direction"
+    title: "A job that runs twice"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "One array, 'each item at most once'. Why must the capacity loop run from high to low?"
+      options:
+        - "So smaller capacities still hold the answer from before this item"
+        - "Because high to low is faster"
+        - "To avoid an index out of range"
+        - "It does not matter"
+      correctIndex: 0
+      explanation: "best[m - duration] has a lower index. Going downward, it has not been updated for this item yet."
+levelExpectations:
+  mid:
+    - "Recognises a knapsack and states what one table cell means."
+    - "Checks the result on a case small enough to solve by hand."
+  senior:
+    - "Shows why a greedy shortcut fails with a counterexample."
+    - "Knows which loop direction means reuse, and asks for the chosen jobs too."
+  staff:
+    - "Questions the units: if the window is in milliseconds the table explodes, so rescale or change method."
+---
+
+<Section id="hear" title="The nightly window" eyebrow="01 · Recognise">
+
+"We have a 10-minute maintenance window and a list of jobs, each with a duration and a priority score. Pick what to run."
+
+The ticket never says optimise, but "pick" under a limit, where one pick eats room for others, is a knapsack. Each job is in or out.
+
+<DecisionPath start="goal" nodes={{
+  goal: { ask: "Do you want the best total, or a count of ways?", options: [{ label: "Yes", to: "greedy" }, { label: "No, any valid answer will do", to: "search" }] },
+  greedy: { ask: "Can you prove that grabbing the best-looking item first is never wrong?", options: [{ label: "Yes", to: "g" }, { label: "No, or I have a counterexample", to: "sub" }] },
+  sub: { ask: "Can the rest of the problem be described by a few small numbers?", options: [{ label: "Yes, such as position and room left", to: "dp" }, { label: "No, it depends on the exact set chosen", to: "search" }] },
+  g: { answer: "Greedy", why: "Sort and take. Much simpler, but only with that proof." },
+  dp: { answer: "Dynamic programming", why: "Many different choice histories end in the same small state, so solve each state once." },
+  search: { answer: "Search", why: "Backtracking with pruning, fine while the input is small." }
+}} />
+
+For the recurrence technique see [DP fundamentals](/learn/code/dynamic-programming/fundamentals).
+
+<AlgoTrace spec="code/dynamic-programming/fundamentals" title="A table filling from smaller answers" />
+
+</Section>
+
+<Section id="recurrence" title="Say the state out loud" eyebrow="02 · Specify">
+
+Do not ask the assistant whether this is DP. It tends to agree with whatever you suggest. Tell it the state, the choice and the limit on reuse.
+
+```text
+0/1 knapsack. jobs = [(duration, value)], minutes = window length.
+best[m] = highest value using at most m minutes.
+Each job can run AT MOST ONCE. Use one array of size minutes + 1.
+Return best[minutes]. Durations are positive integers.
+```
+
+<Estimator
+  title="Will the table fit?"
+  inputs={[
+    { id: "jobs", label: "Jobs", min: 10, max: 10000, value: 200, log: true },
+    { id: "cap", label: "Window in time units", min: 10, max: 10000000, value: 600, log: true }
+  ]}
+  outputs={[
+    { id: "ops", label: "Cell updates", formula: "jobs * cap", warnAbove: 100000000, note: "200 jobs in a 10-minute window counted in seconds: 120,000" }
+  ]}
+/>
+
+</Section>
+
+<Section id="direction" title="A job that runs twice" eyebrow="03 · Verify">
+
+<CodeTabs title="best_value from the assistant" python={`def best_value(jobs, minutes):
+    """jobs: list of (duration, value). Each job can run at most once."""
+    best = [0] * (minutes + 1)
+    for duration, value in jobs:
+        for m in range(duration, minutes + 1):
+            best[m] = max(best[m], best[m - duration] + value)
+    return best[minutes]
+`} typescript={`/** jobs: [duration, value]. Each job can run at most once. */
+function bestValue(jobs: [number, number][], minutes: number): number {
+  const best = new Array<number>(minutes + 1).fill(0);
+  for (const [duration, value] of jobs) {
+    for (let m = duration; m <= minutes; m++) {
+      best[m] = Math.max(best[m], best[m - duration] + value);
+    }
+  }
+  return best[minutes];
+}
+`} />
+
+<TryFirst question="One job: 5 minutes, value 10. Window: 10 minutes. What comes out, and why?">
+
+It returns 20. The inner loop goes upward, so `best[10]` reads `best[5]`, which already includes this job. That is the unbounded knapsack, where items repeat.
+
+Loop downward: `range(minutes, duration - 1, -1)`, or `for (let m = minutes; m >= duration; m--)`.
+
+</TryFirst>
+
+<StepPlayer title="best[] after processing the one job" frames={[
+  { title: "Upward: minute 5 gets the job", note: "best[5] = best[0] + 10.", panels: [{ kind: "array", label: "upward, minutes 0 to 10", values: [0,0,0,0,0,10,0,0,0,0,0], tones: { "0": "compare", "5": "active" } }] },
+  { title: "Upward: minute 10 reuses it", note: "best[10] = best[5] + 10. But best[5] already contains the same job.", panels: [{ kind: "array", label: "upward, minutes 0 to 10", values: [0,0,0,0,0,10,10,10,10,10,20], tones: { "5": "compare", "10": "bad" } }] },
+  { title: "Downward: minute 10 comes first", note: "best[5] is still 0 from before this job, so best[10] = 0 + 10.", panels: [{ kind: "array", label: "downward, minutes 0 to 10", values: [0,0,0,0,0,0,0,0,0,0,10], tones: { "5": "compare", "10": "active" } }] },
+  { title: "Downward finishes correctly", note: "Each cell was built only from answers that did not include this job.", panels: [{ kind: "array", label: "downward, minutes 0 to 10", values: [0,0,0,0,0,10,10,10,10,10,10], tones: { "10": "done" } }] }
+]} />
+
+The test that exposes it needs a window with room for a second copy:
+
+```text
+best_value([(5, 10)], 10)   expected 10
+```
+
+A sample where no job fits twice would pass with the bug in place.
+
+<FollowUps items={[
+  { question: "Which jobs did you pick?", signal: "Keep the full items by minutes table, or record the chosen set, and walk back through it." },
+  { question: "Some jobs depend on others.", signal: "Says plain knapsack no longer models it, and asks about the shape of the dependencies.", redFlag: "Patches the loop with an if and hopes." }
+]} />
+
+</Section>

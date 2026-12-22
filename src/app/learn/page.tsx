@@ -185,7 +185,7 @@ export default function LearnExplorerPage() {
                   : allTracks.find((t) => t.id === selectedTrack)?.title ?? 'Curriculum'}
               </h1>
               <p className="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-                {authoredList.length} authored lesson{authoredList.length === 1 ? '' : 's'} matching your filters
+                {authoredList.length} lesson{authoredList.length === 1 ? '' : 's'}
                 {plannedList.length > 0 && (
                   <span className="text-ink-muted">
                     {' '}· {plannedList.length} planned on roadmap
@@ -246,11 +246,11 @@ export default function LearnExplorerPage() {
           </div>
 
           {/* Authored Lessons Linear List */}
-          <section aria-label="Authored lessons">
+          <section aria-label="Lessons">
             {authoredList.length === 0 ? (
               <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
                 <p className="text-sm text-ink-secondary">
-                  No authored lessons match these filters yet.
+                  No lessons match these filters.
                 </p>
                 {plannedList.length > 0 && (
                   <button

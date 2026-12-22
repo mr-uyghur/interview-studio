@@ -1,0 +1,101 @@
+---
+id: "salary-negotiation/guide/how-to-negotiate"
+subtitle: "Know your walk-away point, give one honest reason, ask for something specific, then stop talking."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "General guidance, not legal or tax advice. What an employer may ask, such as past salary, differs by place."
+sections:
+  - id: "ready"
+    title: "Know your position first"
+    eyebrow: "01 · Prepare"
+    checkpoint:
+      prompt: "You have no other offer. What is your best basis for a counter?"
+      options:
+        - "Say another company is about to offer more"
+        - "Do not negotiate at all"
+        - "Point to the level's range, your relevant experience and what you give up by moving"
+        - "Quote a figure with no reason"
+      correctIndex: 2
+      explanation: "Honest reasons work without a rival offer. Never claim an offer that does not exist."
+  - id: "counter"
+    title: "Make the counter"
+    eyebrow: "02 · Ask"
+  - id: "end"
+    title: "Close it"
+    eyebrow: "03 · Finish"
+    checkpoint:
+      prompt: "They meet your request in full. What now?"
+      options:
+        - "Ask for one more thing straight away"
+        - "Keep your word: get it in writing, check it and accept"
+        - "Use it to restart talks elsewhere for weeks"
+        - "Stay silent until the deadline"
+      correctIndex: 1
+      explanation: "Moving the goalposts after a yes spends the trust you will need on day one."
+levelExpectations:
+  mid:
+    - "Makes one reasoned request"
+  senior:
+    - "Trades between parts with a clear priority"
+  staff:
+    - "Raises level or scope early, when it can still change"
+---
+
+<Section id="ready" title="Know your position first" eyebrow="01 · Prepare">
+
+Before you counter, write down three numbers: what you hope for, what you would be glad with, and the point below which you say no. Ask the recruiter for the level and range, and check public sources critically.
+
+<DecisionPath
+  title="What gives me room?"
+  start="o"
+  nodes={{
+    o: { ask: "Do you have another real offer?", options: [{ label: "Yes", to: "offer" }, { label: "Still interviewing", to: "proc" }, { label: "No, but I have a job", to: "stay" }, { label: "No offer, no job", to: "none" }] },
+    offer: { answer: "Say so, and what you prefer", why: "Share what you are comfortable sharing, accurately. They may ask for proof, and you can decline, but expect less weight then." },
+    proc: { answer: "State it as it is", why: "\"I'm in final rounds elsewhere\" is fair if true. Ask both sides about timing." },
+    stay: { answer: "Your current job is the alternative", why: "Mention real things you would leave: unvested equity, a bonus date, a planned promotion, without overstating them." },
+    none: { answer: "Argue from the role", why: "Relevant skills and the level's range are still valid reasons. Keep the tone modest and accept that room may be small." }
+  }}
+/>
+
+</Section>
+
+<Section id="counter" title="Make the counter" eyebrow="02 · Ask">
+
+<Steps items={[
+  { title: "Appreciation", text: "Say you want the job, if you do." },
+  { title: "Reason", text: "One or two true facts that the recruiter can repeat." },
+  { title: "Specific ask", text: "A figure or a part, in priority order. Name a second route, such as sign-on if base is fixed." },
+  { title: "Condition and silence", text: "Say what would make you sign, only if it is true. Then wait." }
+]} />
+
+<SequencePlayer
+  actors={[{ id: "c", label: "Sam" }, { id: "r", label: "Recruiter" }]}
+  steps={[
+    { from: "c", to: "r", text: "I'd like to join. One concern.", note: "\"Moving now means losing a bonus due in two months.\"" },
+    { from: "c", to: "r", text: "Could base go up by 10,000?", note: "Specific, with the reason already given." },
+    { from: "r", to: "c", text: "Base is fixed at this level", note: "Possibly true. Do not argue; move to another part.", tone: "compare" },
+    { from: "c", to: "r", text: "Then a sign-on to cover the bonus?", note: "Same problem, a different lever." },
+    { from: "r", to: "c", text: "I can ask for that" },
+    { from: "r", to: "c", text: "Approved", note: "In this invented case it worked. It will not always.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="end" title="Close it" eyebrow="03 · Finish">
+
+<Approaches
+  title="Using a competing offer"
+  items={[
+    { name: "Invented offer", verdict: "breaks", how: "Claiming a number nobody gave you.", bad: ["Dishonest", "Can cost the offer and your reputation"] },
+    { name: "Vague pressure", verdict: "works", how: "\"Others are interested, so you should hurry.\"", bad: ["Easy to ignore, and only fair if true"] },
+    { name: "Plain facts", verdict: "scales", how: "\"I have a written offer and need to answer by the 12th. I'd rather come to you. The gap for me is mainly equity; can we look at it?\"", good: ["Truthful deadline, clear preference, one problem to solve"] }
+  ]}
+/>
+
+</Section>

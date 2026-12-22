@@ -1,0 +1,134 @@
+---
+id: "ai-coding/problem-breakdowns/kitchen-orders"
+subtitle: "Schedule recipe steps on shared cooks and stations: the quickest choice now is often not the quickest dinner."
+readingMinutes: 7
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/kitchen-orders"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way. The lower bound, the larger-order advice and the follow-ups are our own."
+    - "Our version returns only the finishing time, with our own dishes, cooks and times."
+sections:
+  - id: "task"
+    title: "The order"
+    eyebrow: "01 · Pin down"
+  - id: "greedy"
+    title: "Quick picks, slow dinner"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A step is booked on a cook and a station. When can it start?"
+      options:
+        - "As soon as the cook is free"
+        - "When the previous step, the cook and the station are all free"
+        - "As soon as the station is free"
+        - "When every earlier booking has ended"
+      correctIndex: 1
+      explanation: "Three things must be available at once, so the start is the latest of the three free times."
+  - id: "search"
+    title: "Search every order"
+    eyebrow: "03 · Algorithm"
+    checkpoint:
+      prompt: "The bound for a half-built schedule says 12 and the best full schedule takes 12. What should the search do?"
+      options:
+        - "Continue, it might reach 11"
+        - "Restart from an empty schedule"
+        - "Cut the branch, it can tie at best"
+        - "Replace the best schedule"
+      correctIndex: 2
+      explanation: "A lower bound is a promise that nothing below it is possible. Equal is not an improvement."
+  - id: "review"
+    title: "Trust, then verify"
+    eyebrow: "04 · Verify and extend"
+levelExpectations:
+  mid:
+    - "Models the three availability times and builds a valid greedy schedule."
+    - "Finds by hand a case the greedy gets wrong."
+  senior:
+    - "Searches booking orders with backtracking and a sound lower bound."
+    - "Validates any schedule with an independent checker."
+  staff:
+    - "Sets a time budget, returns the best found so far and says how far it may be from optimal."
+---
+
+<Section id="task" title="The order" eyebrow="01 · Pin down">
+
+Each dish is a list of steps that must happen in order, and each step needs one station. A cook does one thing at a time, a station holds one cook, and cooks differ in speed.
+
+`minMakespan(dishes, seconds)` returns the shortest time to finish everything. Here `seconds[cook][station]` is that cook's time (our examples read them as minutes).
+
+Ask first:
+
+- Can a step be **interrupted**? No.
+- Is there travel or cleaning time? No.
+- Do you want the **schedule** or just its length?
+- How large is an order? A handful of dishes allows an exact answer.
+
+</Section>
+
+<Section id="greedy" title="Quick picks, slow dinner" eyebrow="02 · Idea">
+
+Our test order has dishes A (prep, stove, oven), B (prep, oven) and C (prep, stove), with two cooks.
+
+<BarCompare
+  title="Finishing time for the same order"
+  unit="min"
+  items={[
+    { label: "Dish by dish, fastest finish", value: 16, tone: "bad" },
+    { label: "Always the step ending first", value: 14, tone: "compare" },
+    { label: "Search", value: 10, tone: "done" }
+  ]}
+/>
+
+The first two never take a booking back. A slower cook now can leave the fast one and the right station free for a longer chain later.
+
+</Section>
+
+<Section id="search" title="Search every order" eyebrow="03 · Algorithm">
+
+Repeatedly pick any dish's next step and any cook, book it at its earliest start, recurse, undo. Every sensible schedule can be built this way, by booking its steps in order of start time.
+
+To cut branches, compute a time nothing can beat: each dish still needs its remaining steps at the fastest speed, and each station must get through all its remaining work.
+
+<CodeTabs
+  title="The prompt"
+  python={`Implement min_makespan(dishes, seconds) in solution.py.
+DFS over (dish's next step, cook); start = max of dish,
+cook and station free times. Try earliest end first.
+Prune with lower_bound from kitchen.py. Undo on return.`}
+  typescript={`Implement minMakespan(dishes, seconds) in solution.ts.
+DFS over (dish's next step, cook); start = max of dish,
+cook and station free times. Try earliest end first.
+Prune with lowerBound from kitchen.ts. Undo on return.`}
+/>
+
+The trace books the first schedule step by step, then shows each improvement: 14, 12, 10.
+
+</Section>
+
+<Section id="review" title="Trust, then verify" eyebrow="04 · Verify and extend">
+
+A wrong scheduler often reports a **shorter** time than is possible, which looks like success. Write a checker that shares no code with the solver: no cook overlaps, no station overlaps, recipe order holds.
+
+<TradeoffTable
+  headers={["Assistant slip", "Symptom"]}
+  rows={[
+    ["Forgets the station's free time", "Two cooks on one stove, time too low"],
+    ["Restores only the cook on undo", "Later branches start late"],
+    ["Bound adds up all work and ignores parallel cooks", "Prunes the true best"],
+    ["Takes the latest end as the last booking's end", "Total too low"]
+  ]}
+/>
+
+The search grows very fast with the number of steps. For a big order, stop on a timer and return the best found, after seeding it with a greedy schedule.
+
+<FollowUps
+  items={[
+    { question: "An oven can hold two dishes. What changes?", signal: "A station gets a capacity: keep a free time per slot and take the earliest. The bound divides that station's work by its slots.", redFlag: "Removes the station constraint altogether." },
+    { question: "New orders arrive while cooking. Now what?", signal: "Freeze steps already started, then reschedule the rest. Optimise for waiting time per order as well as total time." }
+  ]}
+/>
+
+</Section>

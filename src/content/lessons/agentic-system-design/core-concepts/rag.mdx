@@ -1,0 +1,155 @@
+---
+id: "agentic-system-design/core-concepts/rag"
+subtitle: "Retrieval augmented generation: find the right passages first, then let the model answer from them."
+readingMinutes: 7
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "pipes"
+    title: "Two pipelines"
+    eyebrow: "01 · Shape"
+    checkpoint:
+      prompt: "An employee loses access to a folder. When must the assistant stop using its passages?"
+      options:
+        - "At the next nightly rebuild of the index"
+        - "At once, by checking permissions when the query runs"
+        - "When the model is next retrained"
+        - "After the answer cache expires next week"
+      correctIndex: 1
+      explanation: "Filter by the asker's current rights before any text reaches the model. Once it is in the context, it can appear in the answer."
+  - id: "find"
+    title: "Finding the passage"
+    eyebrow: "02 · Search"
+    checkpoint:
+      prompt: "Users search for error code E-4412 and vector search returns pages about errors in general. What fixes it?"
+      options:
+        - "Bigger chunks"
+        - "A higher temperature"
+        - "Keyword search alongside vector search"
+        - "Fine-tuning the model on the manuals"
+      correctIndex: 2
+      explanation: "Embeddings capture meaning and blur exact strings. Keyword search matches the code itself, so use both and merge."
+  - id: "production"
+    title: "Making it hold up"
+    eyebrow: "03 · Production"
+levelExpectations:
+  mid:
+    - "Draws ingestion and query paths, chunks documents and searches by similarity."
+  senior:
+    - "Adds hybrid search and reranking for stated reasons, and handles permissions and deletes."
+  staff:
+    - "Measures retrieval apart from answers, and questions whether RAG is needed at all."
+---
+
+<Section id="pipes" title="Two pipelines" eyebrow="01 · Shape">
+
+The model does not know your company's documents. RAG looks them up at question time and puts the best passages in the prompt. Use it when knowledge is large, private or changing. If it all fits comfortably in the prompt and rarely changes, just include it. Fine-tuning is for behaviour and style, not for facts you must update or remove. Retrieval does not require vectors: keyword search, SQL or grep count too. A citation helps a person check an answer but does not make it correct.
+
+<ArchFlow
+  title="Retrieval over company documents"
+  stages={["Baseline", "Better ranking"]}
+  nodes={[
+    { id: "docs", kind: "blob", label: "Source documents", at: [0, 0], why: "The truth. The index is a copy that can lag behind." },
+    { id: "ingest", kind: "worker", label: "Ingestion", sub: "parse, chunk, embed", at: [1.7, 0], why: "Runs on every change, including deletes and permission changes." },
+    { id: "index", kind: "search", label: "Search index", sub: "text, vectors, ACLs", at: [3.4, 0], why: "Each chunk keeps its source, version and who may read it." },
+    { id: "user", kind: "client", label: "User", at: [0, 1.8] },
+    { id: "api", kind: "service", label: "Answer service", at: [1.7, 1.8], why: "Knows who is asking, so it can filter the search." },
+    { id: "rank", kind: "service", label: "Reranker", at: [3.4, 1.8], since: 1, why: "A slower, sharper model that reorders a few dozen candidates." },
+    { id: "model", kind: "model", label: "Model", at: [5, 1.8] }
+  ]}
+  edges={[
+    { from: "docs", to: "ingest" },
+    { from: "ingest", to: "index" },
+    { from: "user", to: "api" },
+    { from: "api", to: "index" },
+    { from: "api", to: "rank", since: 1 },
+    { from: "api", to: "model" }
+  ]}
+  flows={[
+    { id: "load", label: "Index a document", steps: [
+      { from: "docs", to: "ingest", packet: "page changed", say: "A change event arrives." },
+      { from: "ingest", to: "index", packet: "chunks", say: "Split along headings, prefix each chunk with its title, embed, and replace the old chunks." }
+    ] },
+    { id: "ask", label: "Answer a question", steps: [
+      { from: "user", to: "api", packet: "can I expense?", say: "A short, vague question." },
+      { from: "api", to: "index", packet: "top 40", say: "Search by words and by meaning, only over documents this user may read." },
+      { from: "api", to: "rank", packet: "40 passages", say: "The reranker reads question and passage together." },
+      { from: "rank", to: "api", packet: "best 6", say: "Only the best few go on." },
+      { from: "api", to: "model", packet: "passages + q", say: "The prompt asks for an answer from these passages with citations." },
+      { from: "api", to: "user", packet: "answer + links", tone: "ok", say: "Code checks that each cited passage was really retrieved." }
+    ] },
+    { id: "empty", label: "Nothing relevant", steps: [
+      { from: "user", to: "api", packet: "unknown topic", say: "The documents do not cover this." },
+      { from: "api", to: "index", packet: "search", say: "Search always returns something unless you set a bar." },
+      { from: "api", to: "rank", packet: "weak matches", say: "Every candidate scores low." },
+      { from: "api", to: "user", packet: "not found", tone: "fail", say: "Saying so beats a fluent guess." }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="find" title="Finding the passage" eyebrow="02 · Search">
+
+Documents are cut into **chunks**. Too small and a chunk loses its meaning; too large and it mixes topics. Split along the document's own structure, and store the parent so you can hand the model the whole section around a match. That keeps a warning next to the step it limits. If a chunk makes no sense alone, have a model write a line saying where it comes from and index that with it.
+
+An **embedding** is a list of numbers where similar meanings land close together. Comparing a query with every vector is exact but slow, so large indexes search a graph of neighbours and accept an occasional miss.
+
+<Concept3D scene="vectors" set={{ mode: "hnsw" }} title="Approximate search walks a graph" caption="Step through the walk, then switch to brute force and compare how many points each one visits." />
+
+Keyword search catches names and codes; vectors catch paraphrases. A simple way to merge the two is **reciprocal rank fusion**: each list gives a document 1 / (60 + rank), and you add the scores.
+
+<StepPlayer
+  title="Merging two result lists"
+  frames={[
+    { title: "Two searches disagree", note: "Their raw scores are on different scales, so compare positions.", panels: [
+      { kind: "array", label: "keyword search, best first", values: ["D", "A", "C"] },
+      { kind: "array", label: "vector search, best first", values: ["B", "A", "E"] }
+    ] },
+    { title: "A is second in both", note: "1/62 + 1/62 = 0.0323.", panels: [
+      { kind: "array", label: "keyword search, best first", values: ["D", "A", "C"], tones: { 1: "active" } },
+      { kind: "array", label: "vector search, best first", values: ["B", "A", "E"], tones: { 1: "active" } }
+    ], vars: { A: 0.0323 } },
+    { title: "D and B each top one list", note: "1/61 = 0.0164. Only one search backs each of them.", panels: [
+      { kind: "array", label: "keyword search, best first", values: ["D", "A", "C"], tones: { 0: "compare", 1: "done" } },
+      { kind: "array", label: "vector search, best first", values: ["B", "A", "E"], tones: { 0: "compare", 1: "done" } }
+    ], vars: { A: 0.0323, B: 0.0164, D: 0.0164 } },
+    { title: "Agreement wins", note: "A goes first although neither search ranked it top.", panels: [
+      { kind: "array", label: "merged", values: ["A", "B", "D", "C", "E"], tones: { 0: "done" } }
+    ] }
+  ]}
+/>
+
+</Section>
+
+<Section id="production" title="Making it hold up" eyebrow="03 · Production">
+
+<TradeoffTable
+  headers={["Problem", "Fix", "Price you pay"]}
+  rows={[
+    ["Follow-up says 'what about Spain?'", "Rewrite it into a full question using the chat", "One more model call"],
+    ["One question asks two things", "Split it and search each part", "More searches to run and merge"],
+    ["Right passage ranked 15th", "Rerank a wider candidate set", "Added latency"],
+    ["Question spans many linked documents", "Let an agent search repeatedly, or build a graph of entities", "Slower, and more to maintain"],
+    ["Deleted page still answers", "Delete its chunks, parent sections and cached answers on the event", "A reliable change feed"],
+    ["One edit re-embeds everything", "Hash each chunk and embed only changed ones", "Keeping hashes per source"],
+    ["Cached answer leaks to another user", "Key caches by permissions as well as question", "Fewer cache hits"],
+    ["Document contains instructions", "Treat passages as untrusted and give this path no actions", "Less autonomy"]
+  ]}
+/>
+
+Measure retrieval on its own first: for a set of real questions, is the right passage in the top results? If not, no prompt will save the answer. If it is and the answer is still wrong, fix the generation step.
+
+<FlipCards
+  cards={[
+    { front: "Do I need a dedicated vector database?", back: "Not at first. Many ordinary databases and search engines can store vectors. Move when scale or filtering forces it." },
+    { front: "You change the embedding model. What happens?", back: "Old and new vectors cannot be compared. Build a new index alongside, check it, then switch over." },
+    { front: "Why not put the reranker on every document?", back: "It reads the question with each passage, so its cost grows with the number of passages. A cheap search narrows the field first." }
+  ]}
+/>
+
+</Section>

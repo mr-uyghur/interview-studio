@@ -1,0 +1,134 @@
+---
+id: "ai-coding/problem-breakdowns/inventory-packer"
+subtitle: "Pack items under a weight cap and a size cap by placing the awkward ones first, and know what that does not promise."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/inventory-packer"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way. The follow-ups and the exact search are our own."
+    - "The sort key, tie break, oversize rule and tests are our own choices."
+sections:
+  - id: "task"
+    title: "The warehouse"
+    eyebrow: "01 · Pin down"
+  - id: "order"
+    title: "Order decides the bin count"
+    eyebrow: "02 · Algorithm"
+    checkpoint:
+      prompt: "Caps are weight 100 and size 5. Which item should be placed first?"
+      options:
+        - "Weight 60, size 1"
+        - "Weight 10, size 4"
+        - "Weight 40, size 3"
+        - "Either of the first two, because 60 beats 4"
+      correctIndex: 1
+      explanation: "Compare shares of each cap. 4 of 5 is 80 percent, more than 60 percent and 60 percent."
+  - id: "review"
+    title: "Reading the diff"
+    eyebrow: "03 · Verify"
+  - id: "optimal"
+    title: "If close is not enough"
+    eyebrow: "04 · Next stage"
+    checkpoint:
+      prompt: "Total weight is 41 and each bin holds 10. What does that tell you about a 6-bin answer?"
+      options:
+        - "It is certainly optimal"
+        - "Nothing, only a full search can"
+        - "It may be one over: the weight bound says at least 5"
+        - "It is impossible"
+      correctIndex: 2
+      explanation: "The bound is 41 / 10 rounded up, 5. The items' shapes may still force 6, so 6 is at most one above the best."
+levelExpectations:
+  mid:
+    - "Checks both caps on every placement and handles an item that fits nowhere."
+    - "Says that the result is a heuristic."
+  senior:
+    - "Explains why placing large items first helps, with an example."
+    - "Gives a lower bound to judge the result."
+  staff:
+    - "Chooses between heuristic and exact search from the input size and the cost of a bin."
+---
+
+<Section id="task" title="The warehouse" eyebrow="01 · Pin down">
+
+Each item has a name, a weight and a size. Every bin has two caps and an item cannot be split. Use as few bins as you can.
+
+`packItems(items, maxWeight, maxSize)` returns `{name: binNumber}`.
+
+Questions worth asking:
+
+- Is the **fewest** bins required, or a good answer quickly? Finding the fewest is NP-hard.
+- Do items arrive **one at a time**? Then you cannot sort.
+- What if an item exceeds a cap alone? We return `-1` for it.
+
+</Section>
+
+<Section id="order" title="Order decides the bin count" eyebrow="02 · Algorithm">
+
+**First fit:** put each item in the first open bin with room, or open a new one. Listed as `2, 2, 2, 8, 8, 8` with room for 10, the small items share a bin and each 8 then needs its own.
+
+<BarCompare
+  title="Bins used, cap 10"
+  items={[
+    { label: "First fit, arrival order", value: 4, tone: "bad" },
+    { label: "First fit, largest first", value: 3, tone: "done" }
+  ]}
+/>
+
+With two caps, "largest" means the larger **share** of either cap. Cross-multiplying keeps it in integers.
+
+<CodeTabs
+  title="The prompt"
+  python={`Implement pack_items in solution.py using Bin from bins.py.
+Sort by max(w*max_size, s*max_weight) descending, then name.
+First fit. An item over either cap gets -1, no bin.
+Return {name: bin index}. Integer arithmetic only.`}
+  typescript={`Implement packItems in solution.ts using Bin from bins.ts.
+Sort by max(w*maxSize, s*maxWeight) descending, then name.
+First fit. An item over either cap gets -1, no bin.
+Return {name: bin index}. Integer arithmetic only.`}
+/>
+
+</Section>
+
+<Section id="review" title="Reading the diff" eyebrow="03 · Verify">
+
+<TradeoffTable
+  headers={["What the assistant wrote", "Why it is wrong", "Test"]}
+  rows={[
+    ["Sorts by weight only", "Bulky light items go last", "Size cap decides"],
+    ["Checks one cap in `fits`", "Overfull bins", "Sum each bin, both caps"],
+    ["Opens a bin before the oversize check", "An empty bin is counted", "Item that fits nowhere"],
+    ["Sorts the caller's list in place", "Surprises the caller", "Compare input before and after"]
+  ]}
+/>
+
+Tests should not pin only the expected map. Also assert the **invariants**: every item appears once, no bin breaks a cap, bin numbers have no gaps.
+
+</Section>
+
+<Section id="optimal" title="If close is not enough" eyebrow="04 · Next stage">
+
+Sorting does not guarantee the best answer. The second preset in the trace holds `5, 4, 3, 3, 3, 2` with room for 10. Largest first uses 3 bins; `5+3+2` and `4+3+3` use 2.
+
+<Steps
+  items={[
+    { title: "Bound it", text: "At least `ceil(total weight / weight cap)` and `ceil(total size / size cap)` bins. Take the larger. If the greedy answer meets it, stop." },
+    { title: "Search the rest", text: "Place items in the same order. Try each open bin, then one new bin. Cut a branch once its bin count reaches the best found." },
+    { title: "Skip twins", text: "Bins with identical remaining room are interchangeable, so try only one of them." },
+    { title: "Set a budget", text: "Keep the greedy answer and return the best so far when time runs out." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "Items now arrive on a conveyor, one by one. What changes?", signal: "No sorting. Use first fit or best fit, and accept a weaker result. A small buffer that releases large items first helps.", redFlag: "Keeps the sort and waits for all items." },
+    { question: "Bins come in several sizes with different prices. Still first fit?", signal: "The goal is now cost. Pick the bin type per opening by cost per useful share, and compare against a bound or an exact solver on small cases." }
+  ]}
+/>
+
+</Section>

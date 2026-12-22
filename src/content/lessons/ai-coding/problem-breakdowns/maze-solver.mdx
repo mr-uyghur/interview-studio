@@ -1,0 +1,130 @@
+---
+id: "ai-coding/problem-breakdowns/maze-solver"
+subtitle: "Shortest path through a grid with one-way tiles, built with an assistant and checked by hand."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/maze-solver"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so later solutions and follow-ups could not be compared."
+    - "The arrow rule (it limits how you leave a tile), the file layout and the next stages are our own choices."
+sections:
+  - id: "brief"
+    title: "The maze and its rules"
+    eyebrow: "01 · Scope"
+    checkpoint:
+      prompt: "An arrow tile could mean two different things. What should you do before writing the prompt?"
+      options:
+        - "Pick the stricter meaning and move on"
+        - "Let the assistant choose, then read its code"
+        - "Ask, or read the tests, then state the rule in the prompt"
+        - "Treat arrows as open floor until a test fails"
+      correctIndex: 2
+      explanation: "Both meanings produce code that runs. Only the interviewer or the tests can say which one is wanted."
+  - id: "plan"
+    title: "Plan first, then prompt"
+    eyebrow: "02 · Direct"
+  - id: "search"
+    title: "Watch the search spread"
+    eyebrow: "03 · Algorithm"
+    checkpoint:
+      prompt: "Why mark a cell as seen when it joins the queue rather than when it leaves?"
+      options:
+        - "So it is queued only once and keeps its first parent"
+        - "Because the queue cannot hold duplicates"
+        - "To make the path longer but safer"
+        - "Marking later would turn BFS into DFS"
+      correctIndex: 0
+      explanation: "Between joining and leaving, other cells can find it again. Marking late queues it twice and can overwrite its parent."
+  - id: "check"
+    title: "Catch it, prove it, extend it"
+    eyebrow: "04 · Verify"
+levelExpectations:
+  mid:
+    - "Gets BFS with parent links working and tests the no-path case."
+    - "Reads the generated code and can explain every branch."
+  senior:
+    - "Fixes the arrow rule and output format before prompting."
+    - "Writes a small adversarial maze for each rule."
+  staff:
+    - "Says which new rules change the search state and which only change the edges."
+---
+
+<Section id="brief" title="The maze and its rules" eyebrow="01 · Scope">
+
+You get a grid as a list of strings: `#` is a wall, `.` is floor, `S` and `E` are the two ends, and `< > ^ v` are one-way tiles. Your function gives back a fewest-steps route between the two ends, listed as `[row, col]` pairs. If `E` cannot be reached, it gives back nothing.
+
+In an AI-assisted round the code appears quickly. You are judged on what you settle first and what you check after.
+
+<TradeoffTable
+  headers={["Ask", "Our answer here"]}
+  rows={[
+    ["What does an arrow restrict?", "Leaving: from `>` you may only step right"],
+    ["Diagonal moves?", "No, four directions"],
+    ["Several shortest paths?", "Any one; fix the neighbour order"],
+    ["Missing S or E, or no route?", "Return null / None"]
+  ]}
+/>
+
+</Section>
+
+<Section id="plan" title="Plan first, then prompt" eyebrow="02 · Direct">
+
+Say the plan out loud: cells are nodes, legal steps are edges, every step costs 1, so breadth-first search (BFS) finds the shortest path. Keep "which steps are legal" in its own function. All the movement rules live there.
+
+Then ask for exactly that:
+
+```text
+Read maze.py. neighbors() already applies walls, bounds and arrows.
+Write solve_maze(grid) in solution.py:
+- BFS from S with a deque
+- a parent dict that also serves as the visited set
+- mark a cell when it is queued
+- rebuild the path from parents; return [[row, col], ...] or None
+Change nothing else. No recursion.
+```
+
+</Section>
+
+<Section id="search" title="Watch the search spread" eyebrow="03 · Algorithm">
+
+Press play in the workspace. BFS finishes every cell at distance 1, then distance 2, and so on. So the first time `E` comes off the queue, no shorter route can exist.
+
+<Steps
+  items={[
+    { title: "Queue S", text: "It has no parent." },
+    { title: "Take the front cell", text: "If it is `E`, walk the parents back and reverse." },
+    { title: "Add unseen neighbours", text: "Record the parent and mark them now." },
+    { title: "Queue empty", text: "`E` is unreachable. Say so, do not return a partial path." }
+  ]}
+/>
+
+Each cell is queued once and checks at most four neighbours: time and space are `O(rows × cols)`.
+
+</Section>
+
+<Section id="check" title="Catch it, prove it, extend it" eyebrow="04 · Verify">
+
+<FlipCards
+  cards={[
+    { front: "The assistant wrote a recursive search that returns the first path it finds.", back: "That is depth-first search. It passes corridor tests, returns long routes on open floor and can overflow the stack." },
+    { front: "It used `list.pop(0)` or `shift()` as the queue.", back: "Correct, but a removal from the front can shift the whole list. Use a deque or a head index." },
+    { front: "Arrows are checked on the tile you enter.", back: "That is the other rule. Write a maze where the two rules give different paths, and test it." },
+    { front: "Visited is a list.", back: "Each lookup scans it, so a large grid goes quadratic. Use a set or dict." }
+  ]}
+/>
+
+Verify with mazes small enough to solve by eye: a straight corridor, a sealed exit, an arrow that helps, one that blocks. Then check any returned path mechanically: it starts at `S`, ends at `E`, and each step is in `neighbors` of the one before.
+
+<FollowUps
+  items={[
+    { question: "Now there are keys and locked doors.", signal: "The state becomes (cell, keys held), because revisiting a cell with a new key is progress.", redFlag: "Keeps one visited flag per cell." },
+    { question: "Some tiles cost 5 to cross.", signal: "BFS no longer works. Use Dijkstra, or 0-1 BFS if costs are only 0 and 1." },
+    { question: "The grid is huge.", signal: "Search from both ends, or use A* with Manhattan distance. With arrows, the backward search needs reversed edges.", redFlag: "Reuses the forward neighbour function backwards." }
+  ]}
+/>
+
+</Section>

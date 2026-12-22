@@ -1,0 +1,130 @@
+---
+id: "low-level-design/problem-breakdowns/bookmyshow"
+subtitle: "Selling a seat exactly once: where seat state lives, and why checking and taking must be a single step."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "low-level-design/problem-breakdowns/bookmyshow"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled after its opening part, so its class design, code and extension answers were not compared"
+sections:
+  - id: "ask"
+    title: "The box office brief"
+    eyebrow: "01 · Requirements"
+  - id: "model"
+    title: "Who owns a seat"
+    eyebrow: "02 · Classes"
+    checkpoint:
+      prompt: "Why is \"booked\" not a field on the seat of a screen?"
+      options:
+        - "Seats never change"
+        - "The same seat is sold again for every screening"
+        - "A screen cannot have fields"
+        - "It would make search slower"
+      correctIndex: 1
+      explanation: "Availability belongs to a seat at a particular time. That pair lives on the showtime."
+  - id: "atomic"
+    title: "Check and take together"
+    eyebrow: "03 · The key method"
+    checkpoint:
+      prompt: "Each seat write is protected by a lock, but the check before it is not. Two buyers want B3. What can happen?"
+      options:
+        - "Both see it free, and the second write silently wins it"
+        - "The program deadlocks"
+        - "Both are refused"
+        - "Nothing, the writes are locked"
+      correctIndex: 0
+      explanation: "The race is between reading and writing. The lock has to cover both."
+  - id: "extend"
+    title: "What if they add more"
+    eyebrow: "04 · Extensions"
+levelExpectations:
+  mid:
+    - "Models showtimes and reservations, and refuses a partly taken request without side effects."
+    - "Cancels by reservation id and frees exactly those seats."
+  senior:
+    - "Names the check-then-act race and locks per showtime, not the whole system."
+    - "Moves the guarantee to the database when there are several servers."
+  staff:
+    - "Designs seat holds with expiry and a payment step that can fail or repeat."
+---
+
+<Section id="ask" title="The box office brief" eyebrow="01 · Requirements">
+
+People search for a film, pick a screening, choose exact seats and get a reservation id. They can cancel with it. We agree that payment always succeeds for now, seats have no price tiers, and the whole thing runs in one process.
+
+<Callout tone="note" title="The one hard promise">
+If two people want the same seat, exactly one gets it. A request for three seats gets all three or nothing.
+</Callout>
+
+</Section>
+
+<Section id="model" title="Who owns a seat" eyebrow="02 · Classes">
+
+<ClassMap
+  classes={[
+    { id: "sys", name: "BookingSystem", job: "Entry point. Finds showtimes, books, cancels.", fields: ["shows by id", "reservations by id"], methods: ["find(title)", "book(showId, seats)", "cancel(id)"] },
+    { id: "show", name: "Showtime", job: "One film, one screen, one time. Owns that seat map.", fields: ["movie, theater", "taken: seat → reservation", "lock"], methods: ["isFree(seat)", "take(seats, id)", "release(seats, id)"] },
+    { id: "res", name: "Reservation", job: "The receipt: which show and which seats.", fields: ["id", "show", "seats"] }
+  ]}
+  links={[
+    { from: "sys", to: "show", kind: "owns", note: "many" },
+    { from: "sys", to: "res", kind: "owns", note: "many" },
+    { from: "res", to: "show", kind: "uses" }
+  ]}
+/>
+
+`Movie` and `Theater` are plain strings here. Give them classes when they need behaviour, such as opening hours or screen layouts. A `Seat` class is not needed while a seat is only a label.
+
+</Section>
+
+<Section id="atomic" title="Check and take together" eyebrow="03 · The key method">
+
+Without a lock, the failure looks like this.
+
+<SequencePlayer
+  actors={[{ id: "a", label: "Asha" }, { id: "s", label: "Showtime" }, { id: "b", label: "Ben" }]}
+  steps={[
+    { from: "a", to: "s", text: "Is B3 free?" },
+    { from: "b", to: "s", text: "Is B3 free?" },
+    { from: "s", to: "a", text: "Yes", dashed: true },
+    { from: "s", to: "b", text: "Yes", dashed: true },
+    { from: "a", to: "s", text: "Take B3", tone: "done" },
+    { from: "b", to: "s", text: "Take B3", tone: "bad", note: "Ben overwrites Asha. Both hold a confirmation." }
+  ]}
+/>
+
+`book` fixes it by holding the showtime's lock from the first check to the last write. One lock per showtime means buyers for other screenings never wait.
+
+The TypeScript version has no lock: its code runs one call at a time and `book` never pauses. That stops being true the moment seat state lives in a database.
+
+</Section>
+
+<Section id="extend" title="What if they add more" eyebrow="04 · Extensions">
+
+<FollowUps
+  items={[
+    {
+      question: "Buyers now have five minutes to pay.",
+      signal: "Seats get a third state, held, with an owner and an expiry. Booking converts your own live hold. An expired hold counts as free when next checked, so correctness needs no background timer.",
+      redFlag: "Keeps a lock open while the buyer types a card number."
+    },
+    {
+      question: "There are now ten servers.",
+      signal: "An in-memory lock protects one process. Make the database refuse the second sale: a unique key on (showtime, seat), inserting all seats in one transaction."
+    },
+    {
+      question: "The confirmation is lost and the buyer retries.",
+      signal: "Accept a request id from the client and return the earlier reservation when it repeats."
+    },
+    {
+      question: "Admins add and remove showtimes while people book.",
+      signal: "Removal takes the same showtime lock, marks it closed, then refunds or cancels its reservations. `book` checks closed inside the lock."
+    }
+  ]}
+/>
+
+</Section>

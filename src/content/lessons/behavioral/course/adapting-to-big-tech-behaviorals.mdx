@@ -1,0 +1,105 @@
+---
+id: "behavioral/course/adapting-to-big-tech-behaviorals"
+subtitle: "Coming from a smaller or different setting, translate your work into scale, collaboration and measured risk."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; our translation advice goes beyond the preview."
+    - "Large companies differ widely from each other, and from team to team."
+sections:
+  - id: "scale"
+    title: "Translate the size"
+    eyebrow: "01 · Scale"
+    checkpoint:
+      prompt: "Your product has 2,000 users. How should you present your work to a company serving millions?"
+      options:
+        - "Round the number up to sound comparable"
+        - "Avoid numbers altogether"
+        - "Give the real figure, then show the complexity and how your choices would change with growth"
+        - "Apologise for working somewhere small"
+      correctIndex: 2
+      explanation: "Honest numbers plus reasoning about growth show judgment that transfers."
+  - id: "habits"
+    title: "Habits that read differently"
+    eyebrow: "02 · Culture"
+    checkpoint:
+      prompt: "\"We move fast, I just shipped it to production.\" Why might this worry an interviewer at a large company?"
+      options:
+        - "A mistake there can reach many people, and they hear no care about risk"
+        - "Large companies never value speed"
+        - "Production is only for senior staff"
+        - "It suggests you work too few hours"
+      correctIndex: 0
+      explanation: "Keep the speed, and add how you limited the damage: a flag, a small rollout, a way back."
+  - id: "path"
+    title: "Name the gap, then close it"
+    eyebrow: "03 · Your path"
+levelExpectations:
+  mid:
+    - "Explains their context in a sentence and shows care for quality"
+  senior:
+    - "Shows work with other teams or clients and deliberate risk control"
+  staff:
+    - "Maps informal influence in a small company to how they would align several large teams"
+---
+
+<Section id="scale" title="Translate the size" eyebrow="01 · Scale">
+
+A large company hears your story through its own sense of size: more users, more teams, slower and riskier changes. Help them convert.
+
+<Estimator
+  title="What does your load become at their size?"
+  caption="The point is not to claim this traffic, but to say what you would change at it."
+  inputs={[
+    { id: "users", label: "Daily users now", min: 100, max: 1000000, value: 2000, log: true },
+    { id: "actions", label: "Requests per user per day", min: 1, max: 200, value: 20, step: 1 },
+    { id: "grow", label: "Growth factor to discuss", min: 1, max: 10000, value: 1000, log: true }
+  ]}
+  outputs={[
+    { id: "now", label: "Average requests per second now", formula: "users * actions / 86400" },
+    { label: "Average at the larger size", formula: "now * grow", unit: "/s", note: "Say which part of your design would fail first." }
+  ]}
+/>
+
+</Section>
+
+<Section id="habits" title="Habits that read differently" eyebrow="02 · Culture">
+
+Words that sound like strengths in one place can sound like warnings in another. These are tendencies, not laws.
+
+<FlipCards cards={[
+  { front: "\"I built the whole thing alone.\"", back: "Also say who you consulted, who reviewed it and who can maintain it now." },
+  { front: "\"I just shipped it.\"", back: "Add how you made it reversible: a flag, a staged rollout, an alert you watched." },
+  { front: "\"We failed fast.\"", back: "Say what you were testing, what it cost and what you decided from it." },
+  { front: "\"I argued until they gave in.\"", back: "Say what evidence settled it and how you committed once it was decided." },
+  { front: "\"We were changing the world.\"", back: "Name the user and the problem. Plain impact travels better than mission talk." }
+]} />
+
+</Section>
+
+<Section id="path" title="Name the gap, then close it" eyebrow="03 · Your path">
+
+<DecisionPath
+  title="Where are you coming from?"
+  start="from"
+  nodes={{
+    from: { ask: "Which is closest?", options: [{ label: "A startup", to: "startup" }, { label: "A non-tech company", to: "nontech" }, { label: "An agency or consultancy", to: "agency" }] },
+    startup: { answer: "Show depth and process", why: "Pick a story where you stayed with one system: testing, rollout, and what you did after launch. Breadth alone can look shallow." },
+    nontech: { answer: "Show technical judgment", why: "Translate the domain in one sentence, then dwell on design choices you made and how you improved the way your team worked." },
+    agency: { answer: "Show ownership after delivery", why: "Choose work you saw through in production, or explain what you handed over and how you checked it held up." }
+  }}
+/>
+
+<Approaches
+  title="Answering: our scale is very different"
+  items={[
+    { name: "Bluff", verdict: "breaks", how: "\"Oh, we had huge traffic too.\"", bad: ["One question about numbers ends it"] },
+    { name: "Bridge", verdict: "scales", how: "Invented, Tal speaking: \"We were far smaller: about two thousand daily users. What made it hard was money data and one maintainer. At your size I'd expect the nightly batch to break first, so I'd split it by customer.\"", good: ["Honest, and shows forward thinking"] }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,100 @@
+---
+id: "ai-coding/problem-breakdowns/word-container"
+subtitle: "Find every word that hides a shorter word from the same list, without comparing all pairs."
+readingMinutes: 4
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/word-container"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its later solutions, timings and its view on Aho-Corasick could not be compared."
+    - "Our handling of duplicates and our file layout are our own."
+sections:
+  - id: "task"
+    title: "Words inside words"
+    eyebrow: "01 · Scope"
+    checkpoint:
+      prompt: "For `[\"tea\", \"tea\"]`, what should come back?"
+      options:
+        - "Both, since each contains the other"
+        - "Nothing, since a contained word must be shorter"
+        - "The first one only"
+        - "An error for duplicate input"
+      correctIndex: 1
+      explanation: "A proper substring is strictly shorter. Compare lengths, not list positions."
+  - id: "flip"
+    title: "Stop comparing pairs"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "During a walk from one start position, the trie has no child for the next letter. What now?"
+      options:
+        - "The word contains nothing"
+        - "Skip that letter and keep walking"
+        - "Move the start one to the right and begin again at the root"
+        - "Insert the letter into the trie"
+      correctIndex: 2
+      explanation: "No word starts with this stretch, but one may start at a later position."
+  - id: "ship"
+    title: "Prompt, check, push further"
+    eyebrow: "03 · Interview"
+levelExpectations:
+  mid:
+    - "Writes the pairwise check and states why it is slow."
+  senior:
+    - "Flips the search to the pieces of each word and uses a set or trie."
+    - "Gets duplicates and self matches right."
+  staff:
+    - "Picks between set, trie and Aho-Corasick from word count and word length, and measures."
+---
+
+<Section id="task" title="Words inside words" eyebrow="01 · Scope">
+
+Return, in input order, every word that contains a **different, shorter** word from the list. In `["rain", "train", "bow", "rainbow"]` the answer is `["train", "rainbow"]`.
+
+Before prompting, ask: how many words, how long, is case significant, can a word be empty? We assume non-empty lowercase words. The first two answers choose the algorithm.
+
+</Section>
+
+<Section id="flip" title="Stop comparing pairs" eyebrow="02 · Idea">
+
+The obvious code asks, for each word, "is any other word inside it?" With n words that is about n² substring searches: ten billion for 100,000 words.
+
+Turn it around. A word of length L has only about L²/2 pieces. Look each piece up in the dictionary, and the cost per word no longer grows with the list.
+
+<Approaches
+  title="Three ways to ask"
+  items={[
+    { name: "Every pair", verdict: "breaks", how: "Loop over words twice and use the built-in substring test.", good: ["Three lines", "Good as a test oracle"], bad: ["Quadratic in the number of words"] },
+    { name: "Every piece in a hash set", verdict: "works", how: "Slice each proper substring and look it up.", good: ["No custom structure"], bad: ["Building and hashing a slice costs its length, about n · L³ in total"] },
+    { name: "Walk a trie from each start", verdict: "scales", how: "Extend one letter at a time and stop when no word continues.", good: ["At most n · L² steps", "Dead ends stop early"], bad: ["More memory per letter"], pick: "Our solution." }
+  ]}
+/>
+
+</Section>
+
+<Section id="ship" title="Prompt, check, push further" eyebrow="03 · Interview">
+
+```text
+trie.py builds nested dicts with "$" marking a word end.
+In solution.py write find_containers(words): for each word and
+each start index, walk the trie; report the word on the first
+end marker whose piece is shorter than the word. Keep input
+order and repeated entries. Do not loop over pairs.
+```
+
+<Callout tone="danger" title="Read these lines in the reply">
+The length test: without it every word contains itself. Removing the word from a set instead of testing length mishandles duplicates. A `return False` inside the inner loop is wrong too: a dead end finishes one start position, not the whole word.
+</Callout>
+
+Check it against the pairwise version on a few thousand random short words from a tiny alphabet, which produces many overlaps. Then time both on the real size.
+
+<FollowUps
+  items={[
+    { question: "Words are thousands of letters long.", signal: "Build an Aho-Corasick automaton: a trie with failure links that scans each word once, linear in total letters. Follow the output link past the word's own end.", redFlag: "Adds caching to the quadratic walk and calls it solved." },
+    { question: "Also report which word was found.", signal: "Return the matched slice at the hit, or collect all hits and drop the early return." }
+  ]}
+/>
+
+</Section>

@@ -37,10 +37,6 @@ export const STAGE_REGISTRY: Record<string, StageRegistryEntry> = {
     modality: '3d',
     load: () => import('@/content/stages/consistent-hashing.stage'),
   },
-  ticketmaster: {
-    modality: '2d',
-    load: () => import('@/content/stages/ticketmaster.stage'),
-  },
 };
 
 const lazyCache = new Map<string, LazyExoticComponent<StageComponent>>();

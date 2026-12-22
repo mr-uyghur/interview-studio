@@ -1,0 +1,102 @@
+---
+id: "behavioral/course/why-the-behavioral-matters"
+subtitle: "This round predicts how you will behave on the job, so it rewards evidence over charm."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "How much this round weighs differs by company and level; our advice on that is general."
+sections:
+  - id: "forecast"
+    title: "What the interviewer is doing"
+    eyebrow: "01 · The job of the round"
+    checkpoint:
+      prompt: "You are asked about a time you missed a deadline. What is the interviewer mainly trying to learn?"
+      options:
+        - "Whether you have ever been late"
+        - "How detailed your memory of the schedule is"
+        - "How you are likely to act next time a plan slips"
+        - "Which project tools your team used"
+      correctIndex: 2
+      explanation: "The story is evidence for a forecast. Early warning, trade-offs and follow-through tell them more than the slip itself."
+  - id: "level"
+    title: "Why it can change your level"
+    eyebrow: "02 · Stakes"
+  - id: "plan"
+    title: "Three jobs for every question"
+    eyebrow: "03 · The loop"
+    checkpoint:
+      prompt: "Which preparation holds up best against questions you have not seen?"
+      options:
+        - "Know your own stories well and bend each to fit the question"
+        - "Memorise answers to a long list of common questions"
+        - "Improvise, since rehearsed answers sound false"
+        - "Learn one story structure and nothing else"
+      correctIndex: 0
+      explanation: "Wording varies endlessly, but your experience does not. Prepare from your own work upward."
+levelExpectations:
+  mid:
+    - "Shows they finish their own work, ask for help in time and take feedback"
+  senior:
+    - "Shows they led a messy piece of work with other people in it"
+  staff:
+    - "Shows they changed what several teams did, mostly without authority over them"
+---
+
+<Section id="forecast" title="What the interviewer is doing" eyebrow="01 · The job of the round">
+
+A behavioral interview asks about things you already did. The interviewer, often a future manager, uses them to guess what you will do on their team.
+
+So the question is a probe. "Tell me about a disagreement" asks about your judgment under friction. The plot matters only as proof.
+
+<Approaches
+  title="Question: how do you handle a teammate you disagree with?"
+  items={[
+    { name: "Claim", verdict: "breaks", how: "\"I'm very collaborative. I listen to everyone and we usually find a good compromise.\"", bad: ["Anyone can say it", "Nothing to check or follow up on"] },
+    { name: "Event without choices", verdict: "works", how: "\"Lee and I disagreed about caching. We talked it through and went with a short expiry. It worked out.\"", good: ["It really happened"], bad: ["What the speaker did is invisible"] },
+    { name: "Evidence", verdict: "scales", how: "Invented example, Ari speaking: \"Lee wanted a cache, I feared stale prices. I pulled a week of traffic and found most reads repeated within seconds. I proposed a 5-second expiry and asked Lee what would break. We shipped it, and page time roughly halved. I now ask for the worry behind a proposal first.\"", good: ["A choice, a reason, a result and a lesson", "Every sentence invites a follow-up"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="level" title="Why it can change your level" eyebrow="02 · Stakes">
+
+Coding and design rounds check whether you can build. This round checks how large a problem you can be trusted with, and how you treat people while solving it. Weak evidence can mean a no, or an offer one level lower than you hoped.
+
+<FlipCards
+  title="Beliefs that cost offers"
+  cards={[
+    { front: "\"Just be yourself, no need to prepare.\"", back: "Be honest, and also choose. Without preparation you tell whichever story comes to mind first, often a small one." },
+    { front: "\"I only need to memorise the common questions.\"", back: "Wording varies by interviewer. Know your stories well enough to answer a question you have never heard." },
+    { front: "\"One story template covers it.\"", back: "A structure orders a story. It does not pick the right one or size it to the level." },
+    { front: "\"It is only a chat about fit.\"", back: "Fit is part of it. The rest is a search for repeatable behaviour that predicts performance." }
+  ]}
+/>
+
+</Section>
+
+<Section id="plan" title="Three jobs for every question" eyebrow="03 · The loop">
+
+This course builds three skills that you run in a few seconds each time a question lands.
+
+<Steps items={[
+  { title: "Decode", text: "Work out which quality the question is testing: ownership, conflict, growth and so on." },
+  { title: "Select", text: "Pick the story that shows that quality at the biggest scale you truthfully worked at." },
+  { title: "Deliver", text: "Tell it as context, actions, result and learning, then stop and let them dig." }
+]} />
+
+<DecisionPath
+  title="How much time do you have?"
+  start="t"
+  nodes={{
+    t: { ask: "When is the interview?", options: [{ label: "In a day or two", to: "short" }, { label: "In a week or more", to: "long" }] },
+    short: { answer: "Cover the three big questions", why: "Prepare your introduction, a favourite project and a real conflict. Say each aloud twice. Asking to move the date is also reasonable." },
+    long: { answer: "Build a story catalog first", why: "Spend a few sessions writing down past work, fill the gaps across signals, then practise aloud and run the [behavioral mock](/practice/behavioral)." }
+  }}
+/>
+
+</Section>

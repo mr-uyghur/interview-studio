@@ -26,26 +26,31 @@ export { InlineStageSlot, Section };
 // Semantic lesson components (Contract A). Server-compatible: no hooks.
 // ---------------------------------------------------------------------------
 
-export type CalloutTone = 'info' | 'warn' | 'tip' | 'interview';
+export type CalloutTone = 'note' | 'insight' | 'warn' | 'danger' | 'interview';
 
 const CALLOUT_STYLES: Record<
   CalloutTone,
   { box: string; label: string; defaultTitle: string }
 > = {
-  info: {
+  note: {
     box: 'border-l-strong bg-subtle',
     label: 'text-ink-secondary',
     defaultTitle: 'Note',
   },
-  tip: {
+  insight: {
     box: 'border-l-accent bg-accent-soft',
     label: 'text-accent',
-    defaultTitle: 'Tip',
+    defaultTitle: 'Key point',
   },
   warn: {
     box: 'border-l-warn bg-lens-soft',
     label: 'text-warn',
     defaultTitle: 'Watch out',
+  },
+  danger: {
+    box: 'border-l-bad bg-subtle',
+    label: 'text-bad',
+    defaultTitle: 'This breaks',
   },
   interview: {
     box: 'border-l-ink bg-surface ring-1 ring-inset ring-hairline',
@@ -55,7 +60,7 @@ const CALLOUT_STYLES: Record<
 };
 
 export function Callout({
-  tone = 'info',
+  tone = 'note',
   title,
   children,
 }: {
@@ -63,7 +68,7 @@ export function Callout({
   title?: string;
   children?: ReactNode;
 }) {
-  const s = CALLOUT_STYLES[tone] ?? CALLOUT_STYLES.info;
+  const s = CALLOUT_STYLES[tone] ?? CALLOUT_STYLES.note;
   return (
     <aside
       role="note"

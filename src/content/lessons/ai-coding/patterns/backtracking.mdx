@@ -1,0 +1,165 @@
+---
+id: "ai-coding/patterns/backtracking"
+subtitle: "Spot a search hiding in a scheduling request, specify it tightly, and catch the state the assistant forgot to undo."
+readingMinutes: 7
+layout: "editorial"
+tier: 2
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Only the free opening of the source page could be compared. The roster example, prompt, bug and test are our own."
+sections:
+  - id: "spot"
+    title: "A scheduling ticket"
+    eyebrow: "01 · Recognise"
+    checkpoint:
+      prompt: "Which request most clearly needs backtracking?"
+      options:
+        - "Sort shifts by start time and print them"
+        - "Find any seating plan where no two rivals share a table, or say none exists"
+        - "Add up the hours each person worked last week"
+        - "Return the person with the fewest shifts so far"
+      correctIndex: 1
+      explanation: "Choices are made one at a time, an early choice can make a later one impossible, and 'none exists' has to be proved by trying."
+  - id: "ask"
+    title: "What to tell the assistant"
+    eyebrow: "02 · Specify"
+  - id: "catch"
+    title: "The roster that does not exist"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "A search function passes every test where the first choice at each step works. What have you not tested?"
+      options:
+        - "The type hints"
+        - "Very long names"
+        - "Every line that runs when it has to retreat"
+        - "Nothing, the happy path covers the loop"
+      correctIndex: 2
+      explanation: "Undo code only matters after a dead end. If no test forces one, a broken undo stays invisible."
+levelExpectations:
+  mid:
+    - "Names the search and writes down choices, constraints and the stop condition."
+    - "Reads the generated code and finds where each change is undone."
+  senior:
+    - "Builds a small input that forces a retreat before trusting the code."
+    - "Says how large the search can get and which checks cut it early."
+  staff:
+    - "Asks whether one answer, the best answer or all answers is needed, and switches method if the input is large."
+---
+
+<Section id="spot" title="A scheduling ticket" eyebrow="01 · Recognise">
+
+The ticket says: "Generate next week's on-call roster. People mark days they cannot work, nobody takes two days in a row, and nobody takes more than N days."
+
+Nothing in it says "search". The signals are there anyway.
+
+<KeyIdeas items={[
+  { icon: "branch", title: "One choice per slot", text: "Who takes Monday, then Tuesday. Each pick narrows what is left." },
+  { icon: "lock", title: "Rules between picks", text: "No back to back, a cap per person. A pick can be fine now and fatal later." },
+  { icon: "search", title: "'No roster' is an answer", text: "You can only say it after trying every option, or proving some cannot work." }
+]} />
+
+The algorithm itself is in [Backtracking](/learn/code/backtracking/overview). Watch the retreats in this board puzzle: your roster does the same thing.
+
+<AlgoTrace spec="code/backtracking/n-queens" title="Place, hit a wall, take it back" />
+
+</Section>
+
+<Section id="ask" title="What to tell the assistant" eyebrow="02 · Specify">
+
+"Write a roster generator" invites a greedy loop that gives up at the first clash. Name the method and each rule.
+
+```text
+Write build_roster(shifts, people, blocked, max_each) using backtracking.
+Fill shifts in order. Skip a person if (person, shift) is in blocked,
+if they already have max_each shifts, or if they took the previous shift.
+Return the first complete roster, or None if none exists.
+Every piece of state you change before recursing must be restored after.
+```
+
+Ask for one roster, not all of them. The number of rosters grows as people to the power of shifts: 5 people and 14 days is about 6 billion candidates before any rule cuts them.
+
+<TradeoffTable
+  headers={["They want", "Change to the prompt"]}
+  rows={[
+    ["Any valid roster", "Return as soon as one is found"],
+    ["Every valid roster", "Save a copy at each full roster, never return early"],
+    ["The fairest roster", "Keep the best score and cut branches that cannot beat it"]
+  ]}
+/>
+
+</Section>
+
+<Section id="catch" title="The roster that does not exist" eyebrow="03 · Verify">
+
+The assistant returns this. It reads well and handles easy weeks.
+
+<CodeTabs title="build_roster from the assistant" python={`def build_roster(shifts, people, blocked, max_each):
+    roster = []
+    load = {p: 0 for p in people}
+
+    def place(i):
+        if i == len(shifts):
+            return True
+        for p in people:
+            back_to_back = bool(roster) and roster[-1] == p
+            if (p, shifts[i]) in blocked or load[p] == max_each or back_to_back:
+                continue
+            roster.append(p)
+            load[p] += 1
+            if place(i + 1):
+                return True
+            roster.pop()
+        return False
+
+    return roster if place(0) else None
+`} typescript={`function buildRoster(shifts: string[], people: string[], blocked: Set<string>, maxEach: number) {
+  const roster: string[] = [];
+  const load = new Map(people.map((p) => [p, 0]));
+
+  function place(i: number): boolean {
+    if (i === shifts.length) return true;
+    for (const p of people) {
+      const backToBack = roster.at(-1) === p;
+      if (blocked.has(p + ':' + shifts[i]) || load.get(p) === maxEach || backToBack) continue;
+      roster.push(p);
+      load.set(p, load.get(p)! + 1);
+      if (place(i + 1)) return true;
+      roster.pop();
+    }
+    return false;
+  }
+
+  return place(0) ? roster : null;
+}
+`} />
+
+<TryFirst question="Ana cannot work Wednesday. Ana and Bo, three days, at most 2 each. It returns no roster. Why?">
+
+`load[p]` goes up before the recursive call and never comes down. `roster.pop()` undoes half of the move. After the first dead end, Ana and Bo carry days they do not have, and the cap rejects them.
+
+The fix is one line after the pop: `load[p] -= 1` (in TypeScript, `load.set(p, load.get(p)! - 1)`). The answer is then Bo, Ana, Bo.
+
+</TryFirst>
+
+<StepPlayer title="The leaked counter" frames={[
+  { title: "Monday: Ana, Tuesday: Bo", note: "First allowed person each time.", panels: [{ kind: "array", label: "roster Mon Tue Wed", values: ["Ana", "Bo", "?"] }, { kind: "map", label: "load", entries: [{ key: "Ana", value: 1 }, { key: "Bo", value: 1 }] }] },
+  { title: "Wednesday is stuck", note: "Ana is blocked and Bo just worked Tuesday. Time to retreat.", panels: [{ kind: "array", label: "roster Mon Tue Wed", values: ["Ana", "Bo", "?"], tones: { "2": "bad" } }, { kind: "map", label: "load", entries: [{ key: "Ana", value: 1 }, { key: "Bo", value: 1 }] }] },
+  { title: "Roster emptied, counts not", note: "Both picks were popped, so the roster is empty. The load map still says each worked once.", panels: [{ kind: "array", label: "roster Mon Tue Wed", values: ["?", "?", "?"] }, { kind: "map", label: "load", entries: [{ key: "Ana", value: 1, tone: "bad" }, { key: "Bo", value: 1, tone: "bad" }] }] },
+  { title: "Bo, Ana, then Bo is refused", note: "Bo would be at 3 by the count, over the cap of 2. The only valid roster is thrown away.", panels: [{ kind: "array", label: "roster Mon Tue Wed", values: ["Bo", "Ana", "?"], tones: { "2": "bad" } }, { kind: "map", label: "load", entries: [{ key: "Ana", value: 2 }, { key: "Bo", value: 2, tone: "bad" }] }] }
+]} />
+
+The test that exposes it is small: block Ana on the last day, so the first path must fail.
+
+```text
+build_roster(["Mon","Tue","Wed"], ["Ana","Bo"], {("Ana","Wed")}, 2)
+expected: ["Bo","Ana","Bo"]
+```
+
+<FollowUps items={[
+  { question: "It takes minutes for a month. What now?", signal: "Fill the most constrained day first, and stop when some day has nobody left." },
+  { question: "How do you check an answer without trusting the search?", signal: "A separate validator that walks the roster and tests every rule." }
+]} />
+
+</Section>

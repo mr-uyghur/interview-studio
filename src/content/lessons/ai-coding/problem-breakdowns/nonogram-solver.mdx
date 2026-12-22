@@ -1,0 +1,122 @@
+---
+id: "ai-coding/problem-breakdowns/nonogram-solver"
+subtitle: "Solve a picture-logic puzzle by deducing forced cells first and guessing only when stuck."
+readingMinutes: 6
+layout: "coding"
+tier: 3
+codingSpecId: "ai-coding/problem-breakdowns/nonogram-solver"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its later solutions and timings could not be compared."
+    - "The tie rule for puzzles with several answers, the string output and the file layout are our own."
+sections:
+  - id: "puzzle"
+    title: "Clues in, picture out"
+    eyebrow: "01 · Scope"
+  - id: "deduce"
+    title: "Deduce before you guess"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "A line has 10 unknown cells and the single clue `7`. How many cells are certain?"
+      options: ["None", "Seven", "Four", "Three"]
+      correctIndex: 2
+      explanation: "The block starts anywhere from 0 to 3. Cells 3 to 6 are covered every time, which is four cells."
+  - id: "prompting"
+    title: "Two prompts, not one"
+    eyebrow: "03 · Direct"
+  - id: "verify"
+    title: "Trust nothing you did not test"
+    eyebrow: "04 · Verify"
+    checkpoint:
+      prompt: "The solver returns a grid. What is the cheapest strong check?"
+      options:
+        - "Ask the assistant to explain its answer"
+        - "Recompute each row's and column's runs and compare with the clues"
+        - "Run it twice and compare"
+        - "See that the number of filled cells looks plausible"
+      correctIndex: 1
+      explanation: "Checking an answer is easy and shares no code with finding it."
+levelExpectations:
+  mid:
+    - "Gets a row-by-row backtracking solver working and knows why it is slow."
+  senior:
+    - "Separates the line solver from the search and tests it on its own."
+    - "Explains why propagation never removes a valid answer."
+  staff:
+    - "Discusses worst-case hardness, uniqueness checks and what to measure before optimising."
+---
+
+<Section id="puzzle" title="Clues in, picture out" eyebrow="01 · Scope">
+
+Each row and column has a clue: the lengths of its filled blocks, in order, with at least one empty cell between blocks. `[2, 1]` means two filled, a gap, then one. `[0]` means empty.
+
+Return one string per row (`#` filled, `.` empty), or nothing if no filling fits.
+
+<Callout tone="insight" title="Pin down before prompting">
+What sizes and time limits do the tests use? Can a puzzle have two answers, and which is wanted? Our tie rule: the one that fills the earliest cells in reading order.
+</Callout>
+
+</Section>
+
+<Section id="deduce" title="Deduce before you guess" eyebrow="02 · Idea">
+
+Trying every board is hopeless: a 5×5 already has 2²⁵, about 33 million. Instead, take one line at a time and ask which cells are the same in **every** legal placement.
+
+<StepPlayer
+  title="Clue 4 in a line of 5"
+  frames={[
+    { title: "Start at the left", note: "One legal placement.", panels: [{ kind: "array", values: ["#", "#", "#", "#", "."], tones: { "0": "compare", "1": "compare", "2": "compare", "3": "compare" } }] },
+    { title: "Start one to the right", note: "The only other placement.", panels: [{ kind: "array", values: [".", "#", "#", "#", "#"], tones: { "1": "compare", "2": "compare", "3": "compare", "4": "compare" } }] },
+    { title: "Keep what they share", note: "Cells 1 to 3 are filled either way. The ends stay unknown.", panels: [{ kind: "array", values: ["?", "#", "#", "#", "?"], tones: { "1": "done", "2": "done", "3": "done" } }] }
+  ]}
+/>
+
+A new cell in a row changes what its column can do, so sweep rows and columns until nothing moves. This is **propagation**. If cells are still unknown, guess one, propagate again, and undo on a contradiction.
+
+The line solver does not list placements. It asks "can blocks j onwards fit from cell i?" and remembers each answer, so it stays fast even with many blocks.
+
+</Section>
+
+<Section id="prompting" title="Two prompts, not one" eyebrow="03 · Direct">
+
+Ask for the piece you can test alone first.
+
+```text
+In line.py write solve_line(line, clue). line is a list of
+"#", ".", "?". Return it with cells that agree across all
+legal placements filled in, or None if none exists.
+Use memoised DP over (cell, block). Handle clue [0].
+```
+
+Test it, then:
+
+```text
+In solution.py use solve_line. Sweep all rows and columns until
+nothing changes. Then guess the first "?" (try "#" then "."),
+on a copy of the board, and recurse.
+```
+
+In the workspace animation, the arrow preset never guesses and the 2×2 preset has to.
+
+</Section>
+
+<Section id="verify" title="Trust nothing you did not test" eyebrow="04 · Verify">
+
+<Approaches
+  title="What an assistant might hand you"
+  items={[
+    { name: "Fill cell by cell, check at the end", verdict: "breaks", how: "Backtrack over every cell and compare clues on a full board.", good: ["Short and easy to trust"], bad: ["Explores boards that were wrong from the first row"] },
+    { name: "Place whole rows, prune by column", verdict: "works", how: "Generate each row's patterns and reject a partial board once a column cannot match.", good: ["Fine for small boards"], bad: ["Pattern count and depth grow fast with size"] },
+    { name: "Propagate, then search", verdict: "scales", how: "Deduce forced cells before and after each guess.", good: ["Many puzzles need few or no guesses"], bad: ["Worst case is still exponential: the general problem is NP-complete"], pick: "The one to ask for." }
+  ]}
+/>
+
+Likely bugs: letting two blocks touch, demanding a gap for the `[0]` clue, and sharing one board between guesses so a failed branch leaks into the next.
+
+Test `solve_line` on an impossible clue and a block that exactly fills the line. For the whole solver, check the answer's runs against the clues, and time the largest size.
+
+**Next, if asked:** re-check only lines that changed, store lines as bit masks, guess in the most constrained line, and keep searching after the first answer to report whether it is unique.
+
+</Section>

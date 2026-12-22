@@ -1,0 +1,138 @@
+---
+id: "ai-coding/problem-breakdowns/card-game"
+subtitle: "Clear as many triples as you can: taking the first one you see can strand the rest of the board."
+readingMinutes: 6
+layout: "coding"
+tier: 3
+codingSpecId: "ai-coding/problem-breakdowns/card-game"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way, so its later solutions and follow-ups could not be compared."
+    - "The exact core task, the tests and the heuristic for large boards are our own."
+sections:
+  - id: "task"
+    title: "The game"
+    eyebrow: "01 · Pin down"
+  - id: "greedy"
+    title: "Why first-found loses"
+    eyebrow: "02 · Idea"
+    checkpoint:
+      prompt: "The search state is a count per value, not a set of card positions. What does that buy?"
+      options:
+        - "It makes the running time linear"
+        - "Swapping two equal cards no longer creates a separate branch"
+        - "It lets the same card be used twice"
+        - "It avoids recursion"
+      correctIndex: 1
+      explanation: "Cards with the same value are interchangeable, so branches that differ only in which copy was used are the same position."
+  - id: "drive"
+    title: "Prompt and review"
+    eyebrow: "03 · Drive"
+    checkpoint:
+      prompt: "The search only ever tries triples containing the smallest remaining value. Which extra branch keeps it correct?"
+      options:
+        - "Removing one copy of that value without using it"
+        - "Restarting from the largest value"
+        - "Trying every triple a second time"
+        - "Sorting the cards again after each move"
+      correctIndex: 0
+      explanation: "In the best answer the smallest value is either in some triple or left over. Both cases must be tried."
+  - id: "big"
+    title: "A hundred cards"
+    eyebrow: "04 · Next stage"
+levelExpectations:
+  mid:
+    - "Writes a correct triple finder that never uses one card twice."
+    - "Shows with a small board that taking the first triple is not optimal."
+  senior:
+    - "Moves the search to value counts and adds a bound that prunes."
+    - "Separates the exact solver for tests from the heuristic for big boards."
+  staff:
+    - "States what is and is not guaranteed, and measures the heuristic against an upper bound."
+---
+
+<Section id="task" title="The game" eyebrow="01 · Pin down">
+
+Number cards lie face up. A move removes **three** whose values add up to a target. Play until no move is left, clearing as much as you can.
+
+Settle these first, because each changes the algorithm:
+
+- Are removed cards **refilled** from a hidden deck? Then you can only plan on what you see.
+- Are all cards visible from the start? Then the whole game can be searched.
+- Is the goal a legal move, or the largest number of moves?
+
+Our core takes the second case: `maxTriples(cards, target)` returns the most moves possible on a fixed board.
+
+</Section>
+
+<Section id="greedy" title="Why first-found loses" eyebrow="02 · Idea">
+
+Three nested loops that take the first matching triple are easy to write and easy to beat. Board `[6, 8, 5, 2, 6, 9, 3, 4, 2]`, target 15:
+
+<BarCompare
+  title="Moves made on this board"
+  items={[
+    { label: "Take the first triple", value: 1, tone: "bad", note: "one early pick uses cards the others needed" },
+    { label: "Search", value: 3, tone: "done", note: "all nine cards cleared" }
+  ]}
+/>
+
+Search over values instead of positions. Take the smallest value `v` still present. In any best answer it is either in a triple `v + b + c` with `v ≤ b ≤ c`, or it is left over. Try both, and stop a branch when even clearing everything left could not beat the best found.
+
+</Section>
+
+<Section id="drive" title="Prompt and review" eyebrow="03 · Drive">
+
+Say the state, the two branches and the bound. Otherwise you tend to get backtracking over index triples, which repeats work for every equal card.
+
+<CodeTabs
+  title="Prompt"
+  python={`Write max_triples(cards, target) using counts per value.
+At each step take the smallest present value v:
+try every v<=b<=c with v+b+c == target that the counts
+allow, then also try discarding one v.
+Prune when made + cards_left // 3 <= best.`}
+  typescript={`Write maxTriples(cards, target) using counts per value.
+At each step take the smallest present value v:
+try every v<=b<=c with v+b+c == target that the counts
+allow, then also try discarding one v.
+Prune when made + floor(cardsLeft / 3) <= best.`}
+/>
+
+<TradeoffTable
+  headers={["Check in the reply", "The bug it catches"]}
+  rows={[
+    ["Triple needs 2 or 3 copies of a value", "`5 + 5 + 5` accepted with one 5"],
+    ["Counts restored on every path", "Later branches see missing cards"],
+    ["Discard branch is present", "Answers too low on mixed boards"],
+    ["Bound uses `<=`, not `<`", "Correct but explores ties for nothing"]
+  ]}
+/>
+
+To verify, write a ten-line brute force over index triples and compare on 500 random boards of nine cards.
+
+</Section>
+
+<Section id="big" title="A hundred cards" eyebrow="04 · Next stage">
+
+The exact search grows exponentially. For a 100-card board, move to a fast heuristic and measure it.
+
+<Approaches
+  title="When exact search is too slow"
+  items={[
+    { name: "First triple found", verdict: "breaks", how: "Three loops over the positions.", bad: ["Spends common partners early and strands rare values"] },
+    { name: "Hardest value first", verdict: "works", how: "Count how many partner pairs each present value still has. Clear the value with the fewest, using the partners that are most plentiful.", good: ["Fast, a few lines on top of the counts"], bad: ["No guarantee of the maximum"] },
+    { name: "Random restarts", verdict: "scales", how: "Run the heuristic many times with random tie breaks, within a time budget, and replay the best move list.", good: ["Turns spare time into better answers"], pick: "Stop early once you reach `cards // 3`, which nothing can beat." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "How does a refill from a shuffled deck change things?", signal: "You cannot plan moves on unseen cards. Choose the move that leaves common, flexible values on the board, and compare strategies over many seeds.", redFlag: "Reads the deck order from the engine." },
+    { question: "How do you know a result is good without the true optimum?", signal: "`cards // 3` is an upper bound. So is what value counts allow: a value with no possible partners can never be cleared." }
+  ]}
+/>
+
+</Section>

@@ -1,0 +1,92 @@
+---
+id: "salary-negotiation/guide/knowing-who-youre-talking-to"
+subtitle: "The hiring manager, recruiter and compensation approver want different things, so tell each what helps them."
+readingMinutes: 3
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Roles and titles differ between employers; small ones may combine all three."
+sections:
+  - id: "people"
+    title: "Three people, three goals"
+    eyebrow: "01 · Cast"
+    checkpoint:
+      prompt: "Your future manager asks how the offer looks to you. What is a good reply?"
+      options:
+        - "Walk them through your counter in detail"
+        - "Say the base is disappointing"
+        - "Say you are keen on the work and are sorting out details with the recruiter"
+        - "Avoid replying at all"
+      correctIndex: 2
+      explanation: "It keeps your enthusiasm with them and the money conversation with the person whose job it is."
+  - id: "flow"
+    title: "How your request travels"
+    eyebrow: "02 · Path"
+    checkpoint:
+      prompt: "The recruiter says this is the best and final offer. What is sensible?"
+      options:
+        - "Treat it as real and decide whether you accept it"
+        - "Send a higher counter straight away"
+        - "Claim another offer you do not have"
+        - "Email the manager to go around the recruiter"
+      correctIndex: 0
+      explanation: "Pushing past a stated final offer risks goodwill or the offer. A false claim can get it withdrawn."
+  - id: "say"
+    title: "What to share with whom"
+    eyebrow: "03 · Words"
+levelExpectations:
+  mid:
+    - "Keeps money talk with the recruiter"
+  senior:
+    - "Gives the recruiter reasons they can repeat to an approver"
+  staff:
+    - "Uses manager conversations for scope and level evidence, not price"
+---
+
+<Section id="people" title="Three people, three goals" eyebrow="01 · Cast">
+
+<KeyIdeas items={[
+  { icon: "users", title: "Hiring manager", text: "Wants a strong person in the seat. Talk about the work, the team and what success looks like." },
+  { icon: "chat", title: "Recruiter", text: "Wants a signed offer and carries your case. Friendly and helpful, and still the company's employee." },
+  { icon: "scale", title: "Compensation or finance", text: "Wants pay to stay fair across staff and within bands. You rarely speak to them." }
+]} />
+
+</Section>
+
+<Section id="flow" title="How your request travels" eyebrow="02 · Path">
+
+<SequencePlayer
+  actors={[{ id: "c", label: "You" }, { id: "r", label: "Recruiter" }, { id: "f", label: "Approver" }, { id: "m", label: "Hiring manager" }]}
+  steps={[
+    { from: "c", to: "r", text: "Ask: more equity, with reasons", note: "The recruiter needs something they can repeat accurately." },
+    { from: "r", to: "f", text: "Case: level, skills, what they leave", note: "You are not in this room. A clear, consistent story travels; a shifting one does not." },
+    { from: "f", to: "r", text: "Above the usual band", note: "The first answer may be partial or no.", tone: "compare" },
+    { from: "r", to: "m", text: "Worth an exception?", note: "A keen manager may support the case. This is why goodwill with them matters." },
+    { from: "m", to: "f", text: "Yes, the team needs them", tone: "active" },
+    { from: "r", to: "c", text: "Revised offer", note: "Outcomes vary; sometimes the answer is that nothing can move.", tone: "done" }
+  ]}
+/>
+
+</Section>
+
+<Section id="say" title="What to share with whom" eyebrow="03 · Words">
+
+<Approaches
+  title="Telling the recruiter what you need"
+  items={[
+    { name: "Stonewall", verdict: "works", how: "\"I'd rather not say anything about numbers.\" Reasonable very early, unhelpful once they are building your offer.", bad: ["Gives them nothing to argue with"] },
+    { name: "Bluff", verdict: "breaks", how: "\"I have a much bigger offer elsewhere\" when there is none.", bad: ["It is lying", "Can end in a withdrawn offer and lost trust"] },
+    { name: "Useful truth", verdict: "scales", how: "\"The unvested shares I'd give up matter to me, and I can't start before March because of my notice period. A higher grant or a sign-on would solve the first.\"", good: ["Gives a problem they can solve"] }
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "Start date and booked holiday", back: "Raise with the recruiter before signing." },
+  { front: "Visa or relocation needs", back: "Tell the recruiter early; they take time to arrange." },
+  { front: "Level and interview feedback", back: "Ask the recruiter. Level usually sets the pay range." }
+]} />
+
+</Section>

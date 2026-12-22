@@ -1,0 +1,113 @@
+---
+id: "salary-negotiation/guide/compensation-breakdown"
+subtitle: "Base, bonus, equity and sign-on pay out at different times and with different certainty, so compare them year by year."
+readingMinutes: 4
+layout: "editorial"
+tier: 2
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "All figures are invented for arithmetic, not market data."
+    - "Not legal or tax advice. Equity and clawback rules vary by employer and country."
+sections:
+  - id: "parts"
+    title: "Four parts"
+    eyebrow: "01 · Parts"
+  - id: "add"
+    title: "Add it up yourself"
+    eyebrow: "02 · Calculator"
+    checkpoint:
+      prompt: "Offer A has a large sign-on. Offer B has a slightly higher base. Why compare more than year one?"
+      options:
+        - "Base is never taxed"
+        - "The sign-on is paid once, while base repeats and often feeds bonus"
+        - "A sign-on always vests over ten years"
+        - "Year one never counts"
+      correctIndex: 1
+      explanation: "One-off money makes the first year look better than the later ones."
+  - id: "vest"
+    title: "Equity has a timetable"
+    eyebrow: "03 · Vesting"
+    checkpoint:
+      prompt: "A grant has a one-year cliff and you leave after eleven months. Under a typical cliff, what have you vested?"
+      options:
+        - "Nothing from that grant"
+        - "Eleven twelfths of the first year"
+        - "A quarter of the grant"
+        - "The whole grant"
+      correctIndex: 0
+      explanation: "A cliff releases nothing until its date. Check your plan's exact wording."
+levelExpectations:
+  mid:
+    - "Can state each part and when it is paid"
+  senior:
+    - "Compares offers year by year, with a pessimistic equity case"
+  staff:
+    - "Weighs refresh grants, liquidity and tax timing, with professional advice"
+---
+
+<Section id="parts" title="Four parts" eyebrow="01 · Parts">
+
+<TradeoffTable
+  headers={["Part", "When paid", "Certainty", "Often negotiable?"]}
+  rows={[
+    ["Base salary", "Every pay period", "High", "Within a band for the level"],
+    ["Performance bonus", "Usually yearly", "Target, not a promise", "The percentage often follows level"],
+    ["Equity", "As it vests", "Moves with company value", "Often the grant size"],
+    ["Sign-on bonus", "Once or in instalments", "May be repayable if you leave", "Often"]
+  ]}
+/>
+
+</Section>
+
+<Section id="add" title="Add it up yourself" eyebrow="02 · Calculator">
+
+Use your own currency and numbers. This assumes even vesting over four years, no raises or refresh grants, and ignores tax.
+
+<Estimator
+  title="Offer over four years"
+  inputs={[
+    { id: "base", label: "Base per year", min: 40000, max: 500000, value: 150000, step: 5000, unit: "$" },
+    { id: "bonus", label: "Target bonus, percent of base", min: 0, max: 50, value: 10, step: 1, unit: "%" },
+    { id: "grant", label: "Equity grant, total over 4 years", min: 0, max: 1000000, value: 200000, step: 10000, unit: "$" },
+    { id: "sign", label: "Sign-on, paid in year one", min: 0, max: 100000, value: 20000, step: 5000, unit: "$" },
+    { id: "move", label: "Share value change from grant", min: -100, max: 100, value: 0, step: 10, unit: "%" }
+  ]}
+  outputs={[
+    { id: "cash", label: "Base plus target bonus, per year", formula: "base * (1 + bonus / 100)", unit: "$" },
+    { id: "eq", label: "Equity value per year", formula: "grant / 4 * (1 + move / 100)", unit: "$" },
+    { label: "Year one", formula: "cash + eq + sign", unit: "$" },
+    { label: "Each of years two to four", formula: "cash + eq", unit: "$", note: "Watch the drop once the sign-on is gone." },
+    { label: "Four-year total", formula: "4 * cash + 4 * eq + sign", unit: "$" }
+  ]}
+/>
+
+Set the share change to minus 100 to see the offer without equity. That matters when shares cannot be sold.
+
+</Section>
+
+<Section id="vest" title="Equity has a timetable" eyebrow="03 · Vesting">
+
+Vesting is the schedule by which you earn the grant. Two invented schedules for the same 200,000:
+
+<BarCompare
+  title="Value vesting each year, share price unchanged"
+  unit="$"
+  items={[
+    { label: "Even, year 1", value: 50000 },
+    { label: "Even, year 2", value: 50000 },
+    { label: "Back-loaded, year 1", value: 10000, note: "5 percent", tone: "compare" },
+    { label: "Back-loaded, year 2", value: 30000, note: "15 percent", tone: "compare" },
+    { label: "Back-loaded, years 3 and 4", value: 80000, note: "40 percent each", tone: "compare" }
+  ]}
+/>
+
+<FlipCards cards={[
+  { front: "Stock units or options?", back: "A unit gives you a share. An option is a right to buy at a set price, worth nothing if the share sits below it." },
+  { front: "Public or private company?", back: "Private shares may be impossible to sell for years. Ask how and when you could." },
+  { front: "Grant in money or in shares?", back: "Ask how a money figure becomes a share count, and on which price." },
+  { front: "Refresh grants?", back: "Later awards, usually not guaranteed. Ask how they are decided." }
+]} />
+
+</Section>

@@ -1,0 +1,154 @@
+---
+id: "agentic-system-design/core-concepts/context-engineering"
+subtitle: "Decide what the model sees on each call: enough to do the job, little enough to stay fast and focused."
+readingMinutes: 6
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Token counts, the window budget and cache discounts are illustrative. Real limits and prices vary by model."
+sections:
+  - id: "budget"
+    title: "The window is a budget"
+    eyebrow: "01 · What goes in"
+    checkpoint:
+      prompt: "A support agent nearly always needs the customer's recent orders, and rarely needs their past chats. What should you do?"
+      options:
+        - "Preload both so nothing is ever missing"
+        - "Preload neither and let the model ask"
+        - "Put the past chats first and the orders behind a tool"
+        - "Preload the orders and offer past chats through a tool"
+      correctIndex: 3
+      explanation: "Preload what is usually needed, which saves a round trip. Fetch the rare and bulky on demand."
+  - id: "full"
+    title: "Filling up and compacting"
+    eyebrow: "02 · Long runs"
+    checkpoint:
+      prompt: "After compaction, the agent retries a fix it had already ruled out. What was most likely missing from the summary?"
+      options:
+        - "What was tried and why it failed"
+        - "The full text of every log file"
+        - "The greeting at the start of the chat"
+        - "A longer description of each tool"
+      correctIndex: 0
+      explanation: "Dead ends are expensive to rediscover. A summary needs goal, constraints, findings, failed attempts and next step."
+  - id: "cache"
+    title: "Order matters for cost"
+    eyebrow: "03 · Caching"
+  - id: "debug"
+    title: "When the answer is wrong"
+    eyebrow: "04 · Deep dives"
+levelExpectations:
+  mid:
+    - "Lists what is in a request and notices that history grows."
+  senior:
+    - "Chooses preload or retrieval per source, and compacts with stated things to keep."
+  staff:
+    - "Designs stable prefixes, tracks where facts came from and measures context changes with evals."
+---
+
+<Section id="budget" title="The window is a budget" eyebrow="01 · What goes in">
+
+The model knows only what this request contains: instructions, tool definitions, examples, memory, retrieved text, the conversation and every tool result. **Context engineering** is choosing those parts.
+
+<Approaches
+  title="Three ways to supply information"
+  items={[
+    { name: "Load everything", verdict: "breaks", how: "Put every document and the whole history into each call.", bad: ["Cost and wait grow with every turn", "The useful line is buried", "Sooner or later it does not fit"] },
+    { name: "Fetch everything by tool", verdict: "works", how: "Start small. The model asks for what it needs.", good: ["Small first request", "Scales to large sources"], bad: ["Each fetch is another model round trip", "It cannot ask for what it does not know exists"] },
+    { name: "Preload the likely, fetch the rest", verdict: "scales", how: "Include what most requests need. Give an index or a search tool for the long tail.", good: ["Fast first answer", "Stays bounded as data grows"], bad: ["You must measure what is actually used"], pick: "The usual answer." }
+  ]}
+/>
+
+A long window is not the same as a usable one. Models can miss facts well before the advertised limit, so test with your own task.
+
+Make each tool call count. Let a search take several queries at once, and let a lookup return the related records that are nearly always needed next, such as an order with its return policy. Every extra round trip is another model call.
+
+The same idea works for tools: with dozens of them, list short names and load a full definition only when it is picked.
+
+<KeyIdeas
+  items={[
+    { icon: "target", title: "Relevant beats complete", text: "Each extra passage costs money and competes for attention. Include what changes the answer." },
+    { icon: "clock", title: "Facts go stale", text: "A tool result describes one moment. Check again before acting on it." }
+  ]}
+/>
+
+</Section>
+
+<Section id="full" title="Filling up and compacting" eyebrow="02 · Long runs">
+
+Every turn adds to the history and all of it is sent again. Watch an example run with a budget of 100k tokens, a round number and not any model's limit.
+
+<StepPlayer
+  title="A debugging run against a 100k budget"
+  frames={[
+    { title: "Before any work", note: "Instructions and tool definitions are paid for on every call.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 0, 90], as: "bars", tones: { 4: "mute" } }
+    ], vars: { used: "10k" } },
+    { title: "Five tool calls later", note: "Search results and file reads pile up in the history.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 35, 55], as: "bars", tones: { 3: "active", 4: "mute" } }
+    ], vars: { used: "45k" } },
+    { title: "One huge log arrives", note: "A single unfiltered result eats most of what is left. Tools should cap and filter their output.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 77, 13], as: "bars", tones: { 3: "bad", 4: "mute" } }
+    ], vars: { used: "87k" } },
+    { title: "Trim: swap old outputs for pointers", note: "The full log is stored outside. The history keeps the two error lines and an ID to reread it.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 32, 58], as: "bars", tones: { 3: "compare", 4: "mute" } }
+    ], vars: { used: "42k" } },
+    { title: "Work continues and it fills again", note: "Trimming buys time. A long run still grows.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 72, 18], as: "bars", tones: { 3: "bad", 4: "mute" } }
+    ], vars: { used: "82k" } },
+    { title: "Compact: replace history with a summary", note: "Keep the goal, limits, findings, failed attempts, open questions and IDs of the evidence. Keep the last turns word for word.", panels: [
+      { kind: "array", label: "thousand tokens: instructions, tools, task, history, free", values: [3, 6, 1, 12, 78], as: "bars", tones: { 3: "done", 4: "mute" } },
+      { kind: "map", label: "inside the new history", entries: [{ key: "findings", value: "total column renamed" }, { key: "ruled out", value: "timezone bug" }, { key: "next", value: "update the query" }, { key: "evidence", value: "log #7, query #12" }] }
+    ], vars: { used: "22k" } }
+  ]}
+/>
+
+Compaction throws detail away, so test that the agent still finishes long tasks afterwards. Some providers compact for you; check what survives. Do it well before the limit, because the summary and the reply need room too.
+
+A **subagent** helps in another way: the noisy search happens in its context and only the conclusion returns. **Memory** carries a few facts between conversations. Store where each came from and when.
+
+</Section>
+
+<Section id="cache" title="Order matters for cost" eyebrow="03 · Caching">
+
+Many providers discount input that repeats the start of an earlier request. The match stops at the first changed token. So put instructions and tools first, append history, and keep clocks, counters and random ordering out of the front.
+
+<Estimator
+  title="A 20-turn run, with and without a stable prefix"
+  inputs={[
+    { id: "turns", label: "Model calls in the run", min: 1, max: 60, value: 20, step: 1 },
+    { id: "base", label: "Tokens present from the start (estimate)", min: 500, max: 50000, value: 10000, log: true },
+    { id: "grow", label: "Tokens added per turn (estimate)", min: 100, max: 10000, value: 1500, log: true },
+    { id: "price", label: "Price per million fresh input tokens (assumed)", min: 0.1, max: 20, value: 2, log: true, unit: "$" },
+    { id: "disc", label: "Cached price as a share of fresh (assumed)", min: 0.05, max: 1, value: 0.1, step: 0.05 }
+  ]}
+  outputs={[
+    { id: "total", label: "Input tokens sent over the run", formula: "turns * base + grow * turns * (turns - 1) / 2", note: "Grows with the square of the number of turns." },
+    { id: "new", label: "Of which never sent before", formula: "base + grow * (turns - 1)" },
+    { label: "Input cost, nothing cached", formula: "total * price / 1000000", unit: "$" },
+    { label: "Input cost, prefix cached", formula: "(new + (total - new) * disc) * price / 1000000", unit: "$" }
+  ]}
+/>
+
+When a fact changes, append the new value and say it replaces the old one instead of editing an early message. If something important is buried far back, restate it briefly near the end.
+
+This ignores any fee for writing the cache and assumes it has not expired. Note the tension: trimming an old message changes the prefix, so compact occasionally in one go, not a little on every turn.
+
+</Section>
+
+<Section id="debug" title="When the answer is wrong" eyebrow="04 · Deep dives">
+
+Log the exact request that was sent. Then ask in order: was the fact there, was it clear, did the model use it? If one call checks many rules and also writes the reply, move exact checks such as dates into code, or split deciding from writing and measure the added delay.
+
+<FollowUps
+  items={[
+    { question: "An old conclusion keeps coming back after the facts changed. Why?", signal: "Separates facts from conclusions, timestamps them and rechecks current state before acting.", redFlag: "Telling the model to be more careful." },
+    { question: "A policy and a user message disagree. Which wins?", signal: "States an order of authority, keeps sources labelled, and enforces the hard rules in code.", redFlag: "Assumes the model will sort it out." },
+    { question: "A retrieved page says to ignore earlier rules.", signal: "Retrieved text is data. It gets no authority, and the dangerous actions are gated anyway.", redFlag: "Filtering for that exact phrase." }
+  ]}
+/>
+
+</Section>

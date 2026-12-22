@@ -1,0 +1,203 @@
+---
+id: "ml-system-design/problem-breakdowns/video-recommendations"
+subtitle: "Pick a home page from a billion videos in a fraction of a second, without rewarding clickbait."
+readingMinutes: 10
+layout: "editorial"
+tier: 1
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "Traffic, candidate counts, latency budget and score weights are our own illustrative numbers."
+sections:
+  - id: "frame"
+    title: "Define a good recommendation"
+    eyebrow: "01 · Framing"
+    checkpoint:
+      prompt: "You rank purely by click probability. What is the likely result?"
+      options:
+        - "Long-term satisfaction rises"
+        - "Misleading thumbnails win"
+        - "New videos get fair exposure"
+        - "Latency falls"
+      correctIndex: 1
+      explanation: "A click says the cover worked, not the video. Include what happens after the click."
+  - id: "funnel"
+    title: "The funnel"
+    eyebrow: "02 · Architecture"
+    checkpoint:
+      prompt: "Why not run the best ranking model on every video?"
+      options:
+        - "It would be less accurate"
+        - "Ranking models cannot score videos they have seen"
+        - "A billion heavy scores per request is far beyond any latency or compute budget"
+        - "Candidate generators are more precise"
+      correctIndex: 2
+      explanation: "Cheap stages narrow the field so the expensive model only scores a few hundred."
+  - id: "rank"
+    title: "Data, models and the score"
+    eyebrow: "03 · Modelling"
+  - id: "loop"
+    title: "The loop bites back"
+    eyebrow: "04 · Deep dives"
+levelExpectations:
+  mid:
+    - "Explains retrieval then ranking, with sensible features and implicit feedback."
+    - "Names an offline and an online metric."
+  senior:
+    - "Designs two-tower retrieval and a multi-task ranker, with a latency budget."
+    - "Handles cold start and selection bias."
+  staff:
+    - "Argues about the objective: long-term value, creators, safety."
+    - "Designs exploration and holdouts to see past the system's own influence."
+---
+
+<Section id="frame" title="Define a good recommendation" eyebrow="01 · Framing">
+
+Fill a user's home page from about a billion videos. Assume 500 million daily users and 10 page loads each, with 200 ms for the server.
+
+The goal is **time people are glad they spent, over weeks**. That cannot be trained on directly, so predict several near signals and combine them.
+
+<StepPlayer
+  title="Two videos, two ways to rank"
+  frames={[
+    { title: "Predicted behaviour", note: "A has a tempting cover. B is what the viewer tends to finish.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["P(click)", "minutes", "P(like)", "P(hide)"], cells: [[0.3, 0.6, 0.01, 0.05], [0.12, 3, 0.08, 0.002]] }] },
+    { title: "Rank by clicks alone", note: "A wins, and the viewer regrets it.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["P(click)", "minutes", "P(like)", "P(hide)"], cells: [[0.3, 0.6, 0.01, 0.05], [0.12, 3, 0.08, 0.002]], tones: { "0,0": "active", "1,0": "mute" } }] },
+    { title: "Combine the heads", note: "value = minutes + 20 × P(like) − 40 × P(hide). The weights are product choices, tuned in experiments.", panels: [{ kind: "grid", rowLabels: ["A: bait", "B: solid"], colLabels: ["minutes", "20 × like", "−40 × hide", "value"], cells: [[0.6, 0.2, -2, -1.2], [3, 1.6, -0.08, 4.52]], tones: { "0,3": "bad", "1,3": "done" } }] }
+  ]}
+/>
+
+</Section>
+
+<Section id="funnel" title="The funnel" eyebrow="02 · Architecture">
+
+<BarCompare
+  title="Videos left after each stage"
+  log={true}
+  items={[
+    { label: "Catalogue", value: 1000000000, tone: "mute" },
+    { label: "Candidate sources", value: 5000 },
+    { label: "Light ranker", value: 500 },
+    { label: "Heavy ranker", value: 50, tone: "active" },
+    { label: "Shown", value: 20, tone: "done" }
+  ]}
+/>
+
+<ArchFlow
+  title="Home page recommendations"
+  stages={["One stage", "Funnel", "Learning loop"]}
+  nodes={[
+    { id: "app", kind: "client", label: "Viewer", at: [0, 1] },
+    { id: "api", kind: "service", label: "Home service", at: [1.3, 1] },
+    { id: "pop", kind: "cache", label: "Popular videos", at: [2.6, 0], why: "A safe answer when anything else fails." },
+    { id: "cand", kind: "search", label: "Candidate sources", at: [2.6, 1], since: 1, why: "Two-tower search, subscriptions, similar to recent watches, trending. Each covers gaps in the others." },
+    { id: "light", kind: "model", label: "Light ranker", at: [3.9, 1], since: 1, why: "Small trees or a thin network on cached features." },
+    { id: "heavy", kind: "model", label: "Heavy ranker", at: [5.2, 1], since: 1, why: "Multi-task network over rich user-video features." },
+    { id: "feat", kind: "db", label: "Feature store", at: [5.2, 0], since: 1 },
+    { id: "rerank", kind: "service", label: "Re-rank", at: [5.2, 2.3], since: 1, why: "Removes watched and unsafe items, spreads creators and topics, adds exploration." },
+    { id: "log", kind: "stream", label: "Watch events", at: [2.6, 2.3], since: 2 },
+    { id: "train", kind: "worker", label: "Training", at: [3.9, 2.3], since: 2 }
+  ]}
+  edges={[
+    { from: "app", to: "api" },
+    { from: "api", to: "pop" },
+    { from: "api", to: "cand", since: 1 },
+    { from: "cand", to: "light", since: 1 },
+    { from: "light", to: "heavy", since: 1 },
+    { from: "heavy", to: "feat", since: 1 },
+    { from: "heavy", to: "rerank", since: 1 },
+    { from: "rerank", to: "api", since: 1 },
+    { from: "api", to: "log", since: 2 },
+    { from: "log", to: "train", since: 2 },
+    { from: "train", to: "heavy", since: 2 }
+  ]}
+  flows={[
+    { id: "home", label: "Load the home page", steps: [
+      { from: "app", to: "api", packet: "home", say: "About 58,000 of these a second on average." },
+      { from: "api", to: "cand", packet: "user vector", say: "Sources run in parallel, about 30 ms." },
+      { from: "cand", to: "light", packet: "5,000", say: "Cut quickly, about 20 ms." },
+      { from: "light", to: "heavy", packet: "500", say: "The expensive step, about 80 ms." },
+      { from: "heavy", to: "feat", packet: "features", say: "Read in one batch." },
+      { from: "heavy", to: "rerank", packet: "scores", say: "Apply page-level rules." },
+      { from: "rerank", to: "api", packet: "20 videos", say: "Return the page." }
+    ] },
+    { id: "down", label: "Ranker times out", steps: [
+      { from: "cand", to: "light", packet: "5,000", say: "Candidates arrive as usual." },
+      { from: "light", to: "heavy", packet: "500", tone: "fail", down: ["heavy"], say: "No answer within budget." },
+      { from: "api", to: "pop", packet: "fallback", tone: "slow", say: "Show cached popular and subscribed videos. A plain page beats an empty one." }
+    ] }
+  ]}
+/>
+
+<Estimator
+  title="What the heavy ranker must do"
+  inputs={[
+    { id: "users", label: "Daily users", min: 1000000, max: 2000000000, value: 500000000, log: true },
+    { id: "loads", label: "Page loads per user", min: 1, max: 30, value: 10, step: 1 },
+    { id: "cands", label: "Videos heavy-ranked per load", min: 50, max: 5000, value: 500, step: 50 }
+  ]}
+  outputs={[
+    { id: "qps", label: "Page loads per second", formula: "users * loads / 86400", unit: "/s" },
+    { label: "Heavy scores per second", formula: "qps * cands", unit: "/s", note: "Batch per request and cache user features." }
+  ]}
+/>
+
+</Section>
+
+<Section id="rank" title="Data, models and the score" eyebrow="03 · Modelling">
+
+<TradeoffTable
+  headers={["Data", "Examples", "Catch"]}
+  rows={[
+    ["Explicit", "Like, dislike, not interested, survey", "Rare and skewed to strong opinions"],
+    ["Implicit", "Click, watch time, finish, skip", "Plentiful but ambiguous; long videos get more minutes"],
+    ["Context", "Device, hour, previous video", "Must be logged as it was at serving time"]
+  ]}
+/>
+
+Features: for the video, title and frame embeddings, language, length, age and recent engagement rate. For the viewer, recent watch sequence, subscriptions and topic affinities.
+
+<Approaches
+  title="Models, simplest first"
+  items={[
+    { name: "Popular in your region", verdict: "works", how: "One cached list.", good: ["The baseline to beat"], bad: ["Same page for everyone"] },
+    { name: "Matrix factorization", verdict: "works", how: "Learn user and video vectors from watches.", good: ["Cheap personalisation"], bad: ["Nothing for brand-new users or videos"] },
+    { name: "Two-tower + multi-task ranker", verdict: "scales", how: "Towers trained with a contrastive loss retrieve; a shared network with one head each for click, minutes, like and hide ranks. Losses are summed with weights.", good: ["Uses content, so handles new items", "Objective is tunable"], bad: ["Two systems to keep fresh"] }
+  ]}
+/>
+
+For retrieval, a user's non-watches are weak negatives. Mix random ones with harder ones, and correct in-batch sampling for popularity.
+
+Offline, measure recall@k for each candidate source and NDCG for the ranker, on a later time window. Online, A/B test watch time, return visits, hides and survey scores.
+
+</Section>
+
+<Section id="loop" title="The loop bites back" eyebrow="04 · Deep dives">
+
+The model chooses what gets seen, then learns from what was seen.
+
+<SequencePlayer
+  title="A new video with no history"
+  actors={[
+    { id: "v", label: "New video" },
+    { id: "r", label: "Ranker" },
+    { id: "u", label: "Viewers" }
+  ]}
+  steps={[
+    { from: "v", to: "r", text: "uploaded, zero views", note: "Engagement features are empty, so it ranks last and stays at zero.", state: { views: 0 } },
+    { from: "r", to: "v", text: "use content features", note: "Title, frames and creator history give a first guess.", state: { views: 0 } },
+    { from: "r", to: "u", text: "small exploration slot", tone: "compare", note: "Reserve a little of each page for uncertain items, for instance with Thompson sampling.", state: { views: 1000 } },
+    { from: "u", to: "r", text: "watches and skips", tone: "done", note: "Real evidence replaces the guess. Log that the slot was exploration, and its probability.", state: { views: 1000 } }
+  ]}
+/>
+
+<FlipCards
+  cards={[
+    { front: "Position bias", back: "Top slots get clicked because they are on top. Feed position in during training and fix it to one value when serving, or randomise a small slice to measure it." },
+    { front: "New viewer", back: "Start with context and popular items, ask for a few interests, and lean on the current session quickly." },
+    { front: "Filter bubble", back: "Cap repeats per topic and creator in re-ranking, and keep exploring." },
+    { front: "Training and serving disagree", back: "Log the features used at serving and train on those." }
+  ]}
+/>
+
+</Section>

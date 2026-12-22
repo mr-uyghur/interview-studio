@@ -1,0 +1,158 @@
+---
+id: "low-level-design/problem-breakdowns/inventory-management"
+subtitle: "Never sell the same unit twice: hold stock first, take it off the shelf when it ships."
+readingMinutes: 7
+layout: "coding"
+tier: 2
+codingSpecId: "low-level-design/problem-breakdowns/inventory-management"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so later parts could not be compared."
+    - "Expiring holds are part of our own version of the requirements."
+sections:
+  - id: "scope"
+    title: "What we are building"
+    eyebrow: "01 · Scope"
+  - id: "shape"
+    title: "Four small classes"
+    eyebrow: "02 · Classes"
+  - id: "holds"
+    title: "Count what is promised"
+    eyebrow: "03 · Decision"
+    checkpoint:
+      prompt: "A shelf has 5 units and one live hold for 3. That order ships. What is available afterwards?"
+      options:
+        - "5"
+        - "2, the same as before shipping"
+        - "-1"
+        - "3"
+      correctIndex: 1
+      explanation: "On hand drops from 5 to 2 and held drops from 3 to 0. Available was 2 and stays 2."
+  - id: "move"
+    title: "Moving stock between sites"
+    eyebrow: "04 · Method"
+    checkpoint:
+      prompt: "Thread 1 moves stock east to west while thread 2 moves west to east. Each locks its source first. What can happen?"
+      options:
+        - "Stock is counted twice"
+        - "Each holds one lock and waits for the other forever"
+        - "Nothing, since the products differ in direction"
+        - "One transfer is silently dropped"
+      correctIndex: 1
+      explanation: "That is a deadlock. Lock warehouses in one fixed order, such as by id, whichever direction the goods travel."
+  - id: "more"
+    title: "When they add a feature"
+    eyebrow: "05 · Extensions"
+levelExpectations:
+  mid:
+    - "Keeps on-hand stock from going negative and checks before changing anything."
+    - "Puts per-product state in its own class instead of parallel maps."
+  senior:
+    - "Separates held from on-hand and expires abandoned holds."
+    - "Makes transfers atomic and names a lock order."
+  staff:
+    - "Talks about what persistence changes: conditional updates, idempotent order ids, an audit trail."
+---
+
+<Section id="scope" title="What we are building" eyebrow="01 · Scope">
+
+A shop sells mugs out of two warehouses. A customer starts checkout, pays a few minutes later, and the parcel leaves after that. The dangerous gap is between "I want it" and "it left the building".
+
+Requirements we pick, out loud:
+
+- Fixed set of warehouses. Receive stock, move it between them.
+- **Reserve** units for an order, then **ship** or **release** them. A hold expires on its own.
+- Never promise or move more than is free. Refuse, and change nothing.
+- Raise a low-stock alert per product per warehouse.
+- One process, in memory. No catalogue, no payments.
+
+Time is an argument (`now`, in minutes), so tests can jump forward without waiting.
+
+</Section>
+
+<Section id="shape" title="Four small classes" eyebrow="02 · Classes">
+
+<ClassMap
+  title="Who owns what"
+  classes={[
+    { id: "inv", name: "Inventory", job: "The front door. Finds the right Stock and checks every request.", fields: ["shelves", "orders"], methods: ["receive()", "reserve()", "ship()", "release()", "transfer()"] },
+    { id: "stock", name: "Stock", job: "One product in one warehouse.", fields: ["onHand", "holds"], methods: ["available(now)"] },
+    { id: "alerts", name: "LowStockAlerts", job: "Holds thresholds and records crossings. Swap in email or a webhook here.", fields: ["minimums", "sent"], methods: ["changed(before, after)"] }
+  ]}
+  links={[
+    { from: "inv", to: "stock", kind: "owns", note: "per warehouse and SKU" },
+    { from: "inv", to: "alerts", kind: "uses" }
+  ]}
+/>
+
+A warehouse needs no class here: it is just a map from product code (SKU) to `Stock`. Add one when it gets behaviour of its own.
+
+</Section>
+
+<Section id="holds" title="Count what is promised" eyebrow="03 · Decision">
+
+<TryFirst question="One counter per shelf, reduced at checkout. What goes wrong when the customer never pays?">
+
+The units are gone from the count but still on the shelf. Nobody knows which orders took them, so nothing can give them back.
+
+</TryFirst>
+
+So keep two facts and derive the third:
+
+`available = on hand − live holds`
+
+Each hold remembers its order, quantity and expiry. Expired ones are dropped lazily, whenever someone next asks about that shelf, so no timer thread is needed.
+
+<StateFlow
+  title="Life of one hold"
+  start="held"
+  states={[
+    { id: "held", label: "Held", at: [0, 1], tone: "active", note: "Units are on the shelf but promised." },
+    { id: "shipped", label: "Shipped", at: [2, 0], tone: "done", note: "On hand and held both drop." },
+    { id: "released", label: "Released", at: [2, 1], tone: "alt", note: "Cancelled. Units are free again." },
+    { id: "expired", label: "Expired", at: [2, 2], tone: "mute", note: "Too slow. Shipping it now is refused." }
+  ]}
+  moves={[
+    { from: "held", to: "shipped", label: "ship()" },
+    { from: "held", to: "released", label: "release()" },
+    { from: "held", to: "expired", label: "now ≥ expiry" }
+  ]}
+/>
+
+The order id also makes retries safe: a second `reserve` for a live order is refused instead of taking more units.
+
+</Section>
+
+<Section id="move" title="Moving stock between sites" eyebrow="04 · Method">
+
+`transfer` is where half-finished work hurts. Run it in this order:
+
+<Steps
+  items={[
+    { title: "Reject nonsense", text: "Same source and target, unknown warehouse, or quantity of zero or less." },
+    { title: "Check what is free", text: "Compare against `available`, not on hand. Held units belong to someone." },
+    { title: "Change both sides", text: "Subtract from the source, add to the target. Nothing between these two can fail." },
+    { title: "Report the drop", text: "Tell the alerts the value before and after. They fire only on the step that crosses the threshold." }
+  ]}
+/>
+
+The sandbox code runs on one thread. With several, steps 2 and 3 must happen under the locks of both warehouses, taken in a fixed order. `reserve` needs the lock of its one warehouse for the same reason: two buyers can both read "1 left".
+
+Press play on the animation to watch a hold block a sale, ship, and expire.
+
+</Section>
+
+<Section id="more" title="When they add a feature" eyebrow="05 · Extensions">
+
+<FollowUps
+  items={[
+    { question: "An order has three products. Hold all or none.", signal: "Check every line first, then create the holds, with locks taken in a fixed order.", redFlag: "Holds line by line and leaves two behind when the third fails." },
+    { question: "Transfers take two days by truck.", signal: "Add a transfer record with an in-transit state. Source drops at dispatch, target rises at arrival.", redFlag: "Lets the destination sell goods still on the road." },
+    { question: "Now there are many app servers.", signal: "Move the check into the database: one conditional update that succeeds only if enough is free.", redFlag: "Keeps in-process locks and expects them to work across machines." },
+    { question: "Someone asks why the count is wrong.", signal: "Append every change to a log with order id and reason, and rebuild counts from it." }
+  ]}
+/>
+
+</Section>

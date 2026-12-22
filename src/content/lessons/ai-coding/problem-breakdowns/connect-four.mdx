@@ -1,0 +1,145 @@
+---
+id: "ai-coding/problem-breakdowns/connect-four"
+subtitle: "Pick the best column by searching both players' replies, and skip every branch that can no longer matter."
+readingMinutes: 7
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/connect-four"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way, so details of its later solutions could not be compared."
+    - "The signature with a depth argument, the tests and the position counts are our own."
+sections:
+  - id: "task"
+    title: "One function, one column"
+    eyebrow: "01 · Pin down"
+  - id: "search"
+    title: "Think for both sides"
+    eyebrow: "02 · Algorithm"
+    checkpoint:
+      prompt: "While checking your second move, the first opposing reply already makes it worse than your first move. Why stop checking the other replies?"
+      options:
+        - "The other replies are always weaker"
+        - "The opponent can pick that reply, so this move can only get worse from here"
+        - "The search has reached its depth limit"
+        - "Both moves will be searched again later"
+      correctIndex: 1
+      explanation: "The opponent chooses the reply. More replies can only give them something even better, never rescue your move."
+  - id: "review"
+    title: "Where the code goes wrong"
+    eyebrow: "03 · Verify"
+    checkpoint:
+      prompt: "A bot finds wins but sometimes delays an immediate one. What is the likely cause?"
+      options:
+        - "Columns are tried centre first"
+        - "The board is copied on every move"
+        - "Every win gets the same score, however many moves away it is"
+        - "Alpha-beta changes the answer"
+      correctIndex: 2
+      explanation: "If a win now and a win later score the same, the first one searched is kept. Add the remaining depth to the score."
+  - id: "deeper"
+    title: "When 2 seconds is the limit"
+    eyebrow: "04 · Next stage"
+levelExpectations:
+  mid:
+    - "Writes move, undo and win detection correctly, then plain minimax."
+    - "Tests immediate win and forced block first."
+  senior:
+    - "Adds alpha-beta and centre-first ordering, and explains why the answer is unchanged."
+    - "Prefers faster wins through the score."
+  staff:
+    - "Plans iterative deepening and a transposition table against a time budget."
+    - "States what a cached score means when it came from a cut-off search."
+---
+
+<Section id="task" title="One function, one column" eyebrow="01 · Pin down">
+
+The board is 7 columns by 6 rows. A disc falls to the lowest empty cell. Four in a line, in any of four directions, wins.
+
+`bestMove(board, player, depth)` gets 6 strings, top row first, and returns a column from 0 to 6.
+
+Agree on these before prompting:
+
+- What is **best**? Win as soon as possible, else avoid losing, else prefer the centre.
+- How far ahead? We pass `depth`, counted in discs dropped by either side.
+- Is there a **time limit**? It decides whether the last section is needed.
+
+</Section>
+
+<Section id="search" title="Think for both sides" eyebrow="02 · Algorithm">
+
+Try a move, let the opponent answer with their best, then undo. A score for me is the negative of the score for you, so one function serves both (**negamax**).
+
+Alpha-beta adds two bounds: what I can already guarantee and what you will allow. When they cross, the rest of that node cannot change the result.
+
+<BarCompare
+  title="Positions visited: empty board, depth 7"
+  log
+  items={[
+    { label: "Plain minimax", value: 947761, tone: "bad" },
+    { label: "Alpha-beta, left to right", value: 6520 },
+    { label: "Alpha-beta, centre first", value: 4492, tone: "done" }
+  ]}
+/>
+
+Send a prompt that fixes the order of work:
+
+<CodeTabs
+  title="Prompt"
+  python={`In board.py: drop(grid, col, player) -> row or -1, and
+is_win(grid, row, col) checking only lines through that cell.
+In solution.py: best_move with negamax and alpha-beta,
+column order 3,2,4,1,5,0,6. A win scores the remaining
+depth, unknown scores 0. Undo every move. No copies.`}
+  typescript={`In board.ts: drop(grid, col, player) returns row or -1, and
+isWin(grid, row, col) checks only lines through that cell.
+In solution.ts: bestMove with negamax and alpha-beta,
+column order 3,2,4,1,5,0,6. A win scores the remaining
+depth, unknown scores 0. Undo every move. No copies.`}
+/>
+
+</Section>
+
+<Section id="review" title="Where the code goes wrong" eyebrow="03 · Verify">
+
+<TradeoffTable
+  headers={["Slip", "Test that exposes it"]}
+  rows={[
+    ["Wrong sign or swapped bounds in the recursive call", "Forced block at depth 2"],
+    ["Win check misses the up-right diagonal, or counts one side only", "A disc completing the middle of a line"],
+    ["Move not undone on the early `break` path", "Compare the board before and after the call"],
+    ["All wins score the same", "Win available now and again later"],
+    ["Full column not skipped", "Centre column filled to the top"]
+  ]}
+/>
+
+Then check pruning itself: on random positions, the pruned search and a plain minimax must give the same root score at depth 4.
+
+<Callout tone="note" title="Ask it to prove, not promise">
+Ask the assistant for a counter of positions visited. If ordering is working, the number drops; the chosen column should only change between equally scored moves.
+</Callout>
+
+</Section>
+
+<Section id="deeper" title="When 2 seconds is the limit" eyebrow="04 · Next stage">
+
+A fixed depth is either too shallow or too slow. Add these in order, measuring each.
+
+<Steps
+  items={[
+    { title: "Iterative deepening", text: "Search depth 1, 2, 3 and so on until time runs out, and keep the last finished answer. Try the previous best move first." },
+    { title: "Transposition table", text: "Different move orders reach the same board. Cache by board and side, with the depth and whether the value is exact, a lower bound or an upper bound." },
+    { title: "Faster board", text: "Two bit masks, one per player, test a win with a few shifts. Do this last: it changes speed, not the tree." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "What should an unfinished position score?", signal: "A heuristic: open lines of two and three, weighted, kept well below any real win score.", redFlag: "Lets a heuristic outrank a proven win." },
+    { question: "Why does move ordering matter so much?", signal: "With the best move first, alpha-beta visits about the square root of the full tree, which roughly doubles the reachable depth." }
+  ]}
+/>
+
+</Section>

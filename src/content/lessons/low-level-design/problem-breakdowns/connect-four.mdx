@@ -1,0 +1,135 @@
+---
+id: "low-level-design/problem-breakdowns/connect-four"
+subtitle: "A tiny game engine where the whole interview turns on two calls: who owns what, and how to spot a win."
+readingMinutes: 5
+layout: "coding"
+tier: 2
+codingSpecId: "low-level-design/problem-breakdowns/connect-four"
+provenance:
+  status: "confirmed"
+  checkedOn: "2026-12-22"
+  unconfirmed: []
+sections:
+  - id: "rules"
+    title: "Pin down the rules"
+    eyebrow: "01 · Requirements"
+  - id: "shape"
+    title: "Board versus Game"
+    eyebrow: "02 · Classes"
+    checkpoint:
+      prompt: "Where should \"it is not your turn\" be checked?"
+      options:
+        - "In `Board.drop`, so no disc can ever be misplaced"
+        - "In `Player`, before it calls the game"
+        - "In `Game.play`, before the board is touched"
+        - "In the UI, since the engine trusts its caller"
+      correctIndex: 2
+      explanation: "Turn order is a game rule. The board only knows cells and gravity, and the engine must not rely on the screen to behave."
+  - id: "win"
+    title: "Spotting a win"
+    eyebrow: "03 · The key method"
+    checkpoint:
+      prompt: "The new disc fills a gap: two of yours on the left, one on the right. A check that only counts leftwards reports what?"
+      options:
+        - "3, so it misses the win"
+        - "4, so it finds the win"
+        - "2, because the gap still splits the line"
+        - "An out-of-range error"
+      correctIndex: 0
+      explanation: "Leftwards gives the new disc plus two. The line is only four when both directions are added together."
+  - id: "extend"
+    title: "What if they add more"
+    eyebrow: "04 · Extensions"
+levelExpectations:
+  mid:
+    - "Separates grid state from game flow and rejects bad moves without changing anything."
+    - "Gets all four directions right, including a disc in the middle of a line."
+  senior:
+    - "Checks only lines through the last move and states the cost."
+    - "Handles a win on the final empty cell before declaring a draw."
+  staff:
+    - "Shows where history, a computer player or bigger boards plug in without rewriting the core."
+---
+
+<Section id="rules" title="Pin down the rules" eyebrow="01 · Requirements">
+
+Two players, red and yellow, take turns dropping a disc into one of seven columns. It falls to the lowest empty cell of six. Four in a line wins.
+
+<FlipCards
+  cards={[
+    { front: "Which lines count?", back: "Rows, columns and both diagonals. Five in a line also wins." },
+    { front: "Board full, no line?", back: "A draw. But check for a win first: the last disc can win." },
+    { front: "A bad move?", back: "Full column, unknown column, wrong turn or finished game: reject it and change nothing." },
+    { front: "What is left out?", back: "Screen, networking, undo and a computer player. Each is a follow-up." }
+  ]}
+/>
+
+</Section>
+
+<Section id="shape" title="Board versus Game" eyebrow="02 · Classes">
+
+Ask what would still make sense in a different game. A grid where pieces fall would. Turn order and winning would not.
+
+<ClassMap
+  classes={[
+    { id: "game", name: "Game", job: "Turn order, rejecting moves, deciding win or draw.", fields: ["turn", "empty cells left", "over"], methods: ["play(player, col)"] },
+    { id: "board", name: "Board", job: "Holds cells, applies gravity, counts matching neighbours.", fields: ["grid[row][col]"], methods: ["drop(col, disc)", "count(row, col, dr, dc)"] },
+    { id: "disc", name: "Disc", kind: "enum", job: "R or Y. A player needs nothing more here.", fields: ["R", "Y"] }
+  ]}
+  links={[
+    { from: "game", to: "board", kind: "owns" },
+    { from: "game", to: "disc", kind: "uses", note: "whose turn" },
+    { from: "board", to: "disc", kind: "uses", note: "cell contents" }
+  ]}
+/>
+
+<Callout tone="insight" title="No Player class yet">
+A class that holds one colour and does nothing is noise. Add `Player` when players get names, ratings or their own way of choosing a move.
+</Callout>
+
+</Section>
+
+<Section id="win" title="Spotting a win" eyebrow="03 · The key method">
+
+Before the last move there was no line of four, or the game would have ended. So any new line must pass through the disc just dropped.
+
+That leaves four directions. In each, walk one way, then the opposite way, and add 1 for the disc itself.
+
+<BarCompare
+  title="Cells looked at to decide one move, 6 by 7 board"
+  items={[
+    { label: "Test all 69 four-cell lines", value: 276, note: "69 × 4", tone: "bad" },
+    { label: "Walk out from the new disc", value: 32, note: "at most 4 reads each way, 8 ways", tone: "done" }
+  ]}
+/>
+
+One side never holds more than three matching discs, because four would have ended the game earlier, so the fourth read always stops the walk. Play the diagonal preset and watch the four counts.
+
+</Section>
+
+<Section id="extend" title="What if they add more" eyebrow="04 · Extensions">
+
+<FollowUps
+  items={[
+    {
+      question: "Make the board 9 by 10 with five in a row.",
+      signal: "Rows, columns and the target are already constructor arguments. No loop mentions 6, 7 or 4.",
+      redFlag: "Hard-coded offsets such as `col + 3`."
+    },
+    {
+      question: "Add undo.",
+      signal: "Keep a stack of columns played. Undo pops the top disc of that column, restores the turn, the empty count and the `over` flag."
+    },
+    {
+      question: "Add a computer player.",
+      signal: "Define a move chooser with one method that returns a column. The bot reads the board and calls `play` like anyone else; `Game` does not know it is a bot.",
+      redFlag: "Puts bot logic inside `Game.play`."
+    },
+    {
+      question: "Two clients send a move at the same moment.",
+      signal: "The turn check and the drop must be one atomic step per game. A lock or a single-threaded queue per game is enough."
+    }
+  ]}
+/>
+
+</Section>

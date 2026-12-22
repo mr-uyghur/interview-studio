@@ -1,0 +1,128 @@
+---
+id: "ai-coding/problem-breakdowns/route-planner"
+subtitle: "Fastest transit route when changing lines costs time, which changes what a search state is."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/route-planner"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so its later solutions and timings could not be compared."
+    - "Our class interface, example city and tie rule are our own."
+sections:
+  - id: "task"
+    title: "A city with a transfer fee"
+    eyebrow: "01 · Scope"
+  - id: "state"
+    title: "The same station twice"
+    eyebrow: "02 · Trap"
+    checkpoint:
+      prompt: "In the example city, what goes wrong with Dijkstra that keeps one best time per station?"
+      options:
+        - "It loops forever on two-way tracks"
+        - "It settles Museum on Red and drops the Blue arrival that leads to the faster trip"
+        - "It cannot handle two tracks between two stations"
+        - "It counts the transfer fee twice"
+      correctIndex: 1
+      explanation: "Red reaches Museum 2 minutes earlier but pays 5 to change there. The later Blue arrival wins overall."
+  - id: "prompting"
+    title: "Brief the assistant"
+    eyebrow: "03 · Direct"
+  - id: "check"
+    title: "Check and extend"
+    eyebrow: "04 · Verify"
+    checkpoint:
+      prompt: "You add a cap on transfers. What must the search state be?"
+      options:
+        - "Station only, with the cap checked at the end"
+        - "Station and line"
+        - "Station, line and transfers used"
+        - "The whole path so far"
+      correctIndex: 2
+      explanation: "A slower arrival that used fewer changes may be the only one that can still finish within the cap."
+levelExpectations:
+  mid:
+    - "Knows BFS counts hops and that weighted edges need Dijkstra."
+  senior:
+    - "Puts the line into the state before any code is written, with a counterexample."
+    - "Adds the cap by extending the state."
+  staff:
+    - "Explains when one state beats another and when A* or precomputation is worth it."
+---
+
+<Section id="task" title="A city with a transfer fee" eyebrow="01 · Scope">
+
+Tracks join stations. Each has minutes, a line name and maybe a single direction. Changing line costs 5 extra minutes. Build `RoutePlanner` with two queries: the fastest route, and the fastest route with at most `k` changes. Return `[minutes, stations]` or nothing.
+
+<TryFirst question="Which answers would you need before prompting?">
+
+Is the first boarding free? (Yes.) Can two lines join the same pair of stations? (Yes.) Can times be negative? (No, which is what makes Dijkstra safe.) Which route wins a tie? (Fewer changes.)
+
+</TryFirst>
+
+</Section>
+
+<Section id="state" title="The same station twice" eyebrow="02 · Trap">
+
+The price of your next hop depends on the line you arrived on. So "at Museum" is not enough information. "At Museum, on Blue" is.
+
+<BarCompare
+  title="Depot to Zoo"
+  unit="min"
+  items={[
+    { label: "Red to Museum, change, Blue", value: 14, tone: "bad", note: "4 + 5 + 5: what a station-keyed search returns" },
+    { label: "Red to Quay, change, Green", value: 16, note: "2 + 5 + 9" },
+    { label: "Blue all the way", value: 11, tone: "done", note: "6 + 5: slower first hop, best trip" }
+  ]}
+/>
+
+Run Dijkstra over pairs of (station, line). A priority queue always expands the cheapest entry next, so the first time the destination comes out, the answer is final. In the workspace, watch Museum get settled twice.
+
+</Section>
+
+<Section id="prompting" title="Brief the assistant" eyebrow="03 · Direct">
+
+Put the insight in the prompt. Left alone, "shortest route" can easily come back keyed on station only.
+
+```text
+network.py builds station -> [(next, minutes, line)].
+In solution.py write RoutePlanner(edges, penalty=5):
+  fastest(start, end)
+  fastest_within(start, end, max_transfers)
+Use Dijkstra with a heap. The state is (station, line), plus
+transfers when capped. No penalty on the first boarding.
+Both methods share one private search. Return [minutes, path].
+Then list three tests that would fail if the state were
+only the station.
+```
+
+Read the line that skips seen states first. Whatever it uses as the key is the real algorithm.
+
+</Section>
+
+<Section id="check" title="Check and extend" eyebrow="04 · Verify">
+
+<DecisionPath
+  start="a"
+  nodes={{
+    a: { ask: "What did the assistant search with?", options: [ { label: "BFS", to: "bfs" }, { label: "Dijkstra, key is station", to: "st" }, { label: "Dijkstra, key has the line", to: "line" } ] },
+    bfs: { answer: "Reject it", why: "BFS minimises the number of hops, not minutes. Three short hops can beat two long ones." },
+    st: { answer: "Reject it", why: "Test with a slower arrival on the right line, like the example city." },
+    line: { ask: "Does the capped query add transfers to the key?", options: [ { label: "No", to: "nocap" }, { label: "Yes", to: "ok" } ] },
+    nocap: { answer: "Bug hiding in the cap", why: "A cheap arrival that used up its changes can block a dearer one that had changes left." },
+    ok: { answer: "Now test behaviour", why: "Penalty 0, cap 0, a one-way track backwards, start equals end, unknown station." }
+  }}
+/>
+
+Also check by hand: add the minutes along the returned path, plus 5 per change, and compare with the reported total. On a sparse map with S states, the heap work is about `O(S log S)`.
+
+<FollowUps
+  items={[
+    { question: "Millions of queries on one city map?", signal: "Measure first. Then A* with a lower bound such as distance over top speed, or precompute between interchange stations.", redFlag: "Caches every pair with no thought for memory or updates." },
+    { question: "A line is delayed right now.", signal: "Change that track's cost at query time, and drop anything precomputed from it." }
+  ]}
+/>
+
+</Section>

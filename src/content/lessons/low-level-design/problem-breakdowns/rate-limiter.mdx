@@ -1,0 +1,131 @@
+---
+id: "low-level-design/problem-breakdowns/rate-limiter"
+subtitle: "Per-client limits in memory, with two algorithms behind one method and no background timer."
+readingMinutes: 7
+layout: "coding"
+tier: 1
+codingSpecId: "low-level-design/problem-breakdowns/rate-limiter"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source page is paywalled part way, so later parts could not be compared."
+sections:
+  - id: "ask"
+    title: "The question to answer"
+    eyebrow: "01 · Scope"
+  - id: "shape"
+    title: "One method, two algorithms"
+    eyebrow: "02 · Classes"
+  - id: "pick"
+    title: "Which algorithm"
+    eyebrow: "03 · Decision"
+    checkpoint:
+      prompt: "A limit of 100 per minute uses fixed windows that reset on the minute. What is the worst burst in about one second?"
+      options:
+        - "100"
+        - "200"
+        - "101"
+        - "No limit at all"
+      correctIndex: 1
+      explanation: "100 just before the boundary and 100 just after it. Both windows are within their limit."
+  - id: "refill"
+    title: "Refill without a timer"
+    eyebrow: "04 · Method"
+    checkpoint:
+      prompt: "A bucket holds 5 tokens, refills 2 per second and is empty. Nobody calls for a minute. How many requests can then pass at the same instant?"
+      options:
+        - "120"
+        - "2"
+        - "5"
+        - "125"
+      correctIndex: 2
+      explanation: "A minute earns 120 tokens, but the bucket is capped at 5."
+  - id: "more"
+    title: "Past the first version"
+    eyebrow: "05 · Extensions"
+levelExpectations:
+  mid:
+    - "Implements one algorithm correctly, including the cap and the retry hint."
+    - "Keeps state per client."
+  senior:
+    - "Puts algorithms behind one interface and compares their burst and memory costs."
+    - "Handles concurrency and idle-client cleanup."
+  staff:
+    - "Explains what changes with many servers and which errors in the limit are acceptable."
+---
+
+<Section id="ask" title="The question to answer" eyebrow="01 · Scope">
+
+For each request: may this client call this endpoint **now**? The answer has three parts: allowed, requests left, and if refused, how long to wait.
+
+- Rules arrive at startup, one per endpoint, each naming an algorithm and two numbers.
+- Unlisted endpoints get a default rule, so missing config never means no limit.
+- One process, in memory. Many servers is a different problem.
+- `now` in milliseconds is passed in. Production code would use a monotonic clock, one that never jumps backwards.
+
+</Section>
+
+<Section id="shape" title="One method, two algorithms" eyebrow="02 · Classes">
+
+<ClassMap
+  classes={[
+    { id: "rl", name: "RateLimiter", job: "Finds or creates the limiter for one client on one endpoint.", fields: ["rules", "limiters"], methods: ["allow(client, endpoint, now)"] },
+    { id: "lim", name: "Limiter", kind: "interface", job: "State for a single key.", methods: ["check(now)"] },
+    { id: "tb", name: "TokenBucket", job: "Two numbers: tokens and last time.", fields: ["units", "last"] },
+    { id: "sl", name: "SlidingLog", job: "Remembers the time of every recent allowed request.", fields: ["times"] }
+  ]}
+  links={[
+    { from: "rl", to: "lim", kind: "owns", note: "one per key" },
+    { from: "tb", to: "lim", kind: "implements" },
+    { from: "sl", to: "lim", kind: "implements" }
+  ]}
+/>
+
+Each limiter owns the state of one key, so the algorithms never touch a map. The "factory" is just a lookup table from name to class.
+
+</Section>
+
+<Section id="pick" title="Which algorithm" eyebrow="03 · Decision">
+
+<TradeoffTable
+  headers={["Algorithm", "Memory per key", "Bursts", "Catch"]}
+  rows={[
+    ["Fixed window", "One counter", "Up to 2× at a boundary", "Unfair at edges"],
+    ["Sliding log", "One time per allowed request", "Never over the limit in any window", "Costly for large limits"],
+    ["Token bucket", "Two numbers", "Up to capacity, then the refill rate", "Allows bursts by design"]
+  ]}
+/>
+
+<Concept3D scene="limiter" set={{ algo: "fixed" }} title="Watch the boundary" caption="Fire a burst near a window edge, then switch to the sliding window and the token bucket." />
+
+Token bucket is the usual default. Use the log when "never more than N in any minute" is a real promise, such as login attempts.
+
+</Section>
+
+<Section id="refill" title="Refill without a timer" eyebrow="04 · Method">
+
+A timer per client would wake a million times to add tokens nobody asked for. Instead, do the sum when a request arrives:
+
+`tokens = min(capacity, tokens + elapsed × rate)`
+
+Then spend one if at least one is there. If not, the wait is the missing fraction divided by the rate.
+
+The code counts thousandths of a token. Times are whole milliseconds, so every value stays an integer and nothing drifts from rounding.
+
+In the animation, watch a long pause earn more than the bucket can hold.
+
+</Section>
+
+<Section id="more" title="Past the first version" eyebrow="05 · Extensions">
+
+<FollowUps
+  items={[
+    { question: "Requests come from many threads.", signal: "Refill and spend must be one step: a lock per key, plus a safe way to create a missing limiter.", redFlag: "A thread-safe map alone. Two threads can still both spend the last token." },
+    { question: "Millions of clients, most seen once.", signal: "Evict idle keys. A bucket idle long enough to be full is identical to a new one, so dropping it changes nothing." },
+    { question: "Add a sliding window counter.", signal: "A new class with `check`, one entry in the table. `allow` does not change." },
+    { question: "Now run on twenty servers.", signal: "Shared store with an atomic script, or a local share per server if roughly right is fine." }
+  ]}
+/>
+
+</Section>

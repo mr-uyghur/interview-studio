@@ -33,7 +33,7 @@ const trace: AlgoTrace<Input> = {
         note,
         code,
         panels: [
-          treePanel(tree, { label: 'Badge = sum returned upward, and this tilt', tones: { ...tones }, badges: { ...badges } }),
+          treePanel(tree, { label: 'Badge: sum returned | tilt here', tones: { ...tones }, badges: { ...badges } }),
           {
             kind: 'stack',
             label: 'Call stack',
@@ -63,7 +63,7 @@ const trace: AlgoTrace<Input> = {
       total += tilt;
       const whole = left + right + value;
       tones[id] = 'active';
-      badges[id] = `Σ${whole} tilt ${tilt}`;
+      badges[id] = `${whole} | ${tilt}`;
       show(`At ${value}: tilt = |${left} − ${right}| = ${tilt}`, 'The tilt is added to total and goes no further.', { ts: 'total += Math.abs(left - right);', py: 'total += abs(left - right)' });
       tones[id] = 'done';
       stack.pop();

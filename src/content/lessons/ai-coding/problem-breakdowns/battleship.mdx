@@ -1,0 +1,145 @@
+---
+id: "ai-coding/problem-breakdowns/battleship"
+subtitle: "Sink a hidden fleet in few shots: skip cells that cannot matter, then chase every hit until it is explained."
+readingMinutes: 6
+layout: "coding"
+tier: 2
+codingSpecId: "ai-coding/problem-breakdowns/battleship"
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The public page is paywalled part way. The target phase, the board sizes we quote and the follow-ups are our own."
+    - "The interfaces, tests and shot counts here are our own exercise."
+sections:
+  - id: "task"
+    title: "The task"
+    eyebrow: "01 · Pin down"
+  - id: "plan"
+    title: "Plan, then prompt"
+    eyebrow: "02 · Drive"
+    checkpoint:
+      prompt: "Every ship still afloat is at least 3 cells long. Why is it safe to hunt only cells where (row + column) % 3 is 0?"
+      options:
+        - "Ships are more likely to sit on those cells"
+        - "Any 3 cells in a straight line include one such cell"
+        - "Those cells are never next to each other, so no shot is wasted"
+        - "The board has exactly three ships"
+      correctIndex: 1
+      explanation: "Along a row or a column, row plus column goes up by 1 per cell, so 3 cells in a row cover all three remainders."
+  - id: "review"
+    title: "Review what it wrote"
+    eyebrow: "03 · Check"
+    checkpoint:
+      prompt: "A ship just sank. When may the solver throw away its list of cells to probe?"
+      options:
+        - "Always, the ship is finished"
+        - "Never, or ships will be missed"
+        - "When hits so far equal the total length of the sunk ships"
+        - "When the list has more than four entries"
+      correctIndex: 2
+      explanation: "A leftover hit belongs to a ship that is only partly found. Its neighbours are on that list."
+  - id: "next"
+    title: "Next stage"
+    eyebrow: "04 · Push further"
+levelExpectations:
+  mid:
+    - "Gets a correct solver working first, then improves the shot count."
+    - "Tests with a hand-placed fleet and reads the shot log."
+  senior:
+    - "Explains the spacing rule before asking the assistant for code."
+    - "Catches the lost-hit bug when ships touch."
+  staff:
+    - "Measures shots over many random layouts and states what each change bought."
+    - "Says when a probability map is worth its complexity."
+---
+
+<Section id="task" title="The task" eyebrow="01 · Pin down">
+
+A square board hides straight ships. You call `fire(row, col)` and learn `miss`, `hit`, or `sunk` with the ship's length. Sink them all in as few shots as you can.
+
+Our testable core is `huntFleet(size, ships)`: play one whole game and return the number of shots.
+
+Ask these before you prompt:
+
+- May ships **touch**? Assume yes. It decides the hardest bug.
+- Do I know the ship lengths? Here, yes.
+- Does a repeated shot count? Assume yes, so never repeat one.
+- What is scored: finishing, or the average shot count over random boards?
+
+</Section>
+
+<Section id="plan" title="Plan, then prompt" eyebrow="02 · Drive">
+
+Two modes. **Hunt** while nothing is half found. **Target** as soon as something is hit.
+
+<Steps
+  items={[
+    { title: "Hunt on a pattern", text: "Fire only where `(r + c) % shortest == 0`, in reading order. Every ship must cross that pattern." },
+    { title: "Target around a hit", text: "Push the four neighbours on a stack. Probe from the top until the stack is empty or every hit is explained." },
+    { title: "Keep an honest count", text: "`open hits` goes up by 1 per hit and down by the ship length on each sunk. Zero means nothing is half found." }
+  ]}
+/>
+
+The prompt you send should carry the decisions, not only the goal:
+
+<CodeTabs
+  title="Prompt"
+  python={`Implement hunt_fleet(size, ships) in solution.py using Board.fire only.
+Hunt cells with (r+c) % shortest_afloat == 0 in row order.
+On a hit, push its 4 neighbours on a LIFO stack.
+Ships may touch: clear the stack only when hits minus
+sunk lengths is 0. Never fire a cell twice.`}
+  typescript={`Implement huntFleet(size, ships) in solution.ts using Board.fire only.
+Hunt cells with (r+c) % shortestAfloat == 0 in row order.
+On a hit, push its 4 neighbours on a LIFO stack.
+Ships may touch: clear the stack only when hits minus
+sunk lengths is 0. Never fire a cell twice.`}
+/>
+
+Play the trace. The first fleet is two ships lying side by side, which is where the counter earns its place.
+
+</Section>
+
+<Section id="review" title="Review what it wrote" eyebrow="03 · Check">
+
+The code an assistant produces usually looks right and passes a board with ships far apart.
+
+<TradeoffTable
+  headers={["Likely slip", "What you see", "Fix"]}
+  rows={[
+    ["Clears the stack on every sunk", "Touching ships are abandoned; the hunt can run out of cells", "Clear only when open hits is 0"],
+    ["Reads the hidden ship list", "Suspiciously perfect shot counts", "Solver may call `fire` and `fleet` only"],
+    ["No check for edges or repeats", "Crashes, or wasted shots", "Test a cell before firing"],
+    ["Spacing fixed at 2", "Works, but hunts more than needed", "Use the shortest ship afloat"]
+  ]}
+/>
+
+Verify in this order: one ship in a corner, two ships touching, then 1,000 random fleets asserting that every ship sinks and no cell is fired twice. Only then compare average shots.
+
+<Callout tone="insight" title="A measurement worth quoting">
+In our own simulation of 20,000 random boards (10 × 10, two ships of length 3), scanning averaged about 72 shots, hunting every cell plus targeting about 65, and the spaced pattern plus targeting about 31.
+</Callout>
+
+</Section>
+
+<Section id="next" title="Next stage" eyebrow="04 · Push further">
+
+If the interviewer wants fewer shots, stop treating all cells alike.
+
+<Approaches
+  title="Choosing the next shot"
+  items={[
+    { name: "Follow the line", verdict: "works", how: "After two hits in a row or column, probe the two ends first.", good: ["A few lines of code"], bad: ["Side by side ships look like one line"] },
+    { name: "Placement heatmap", verdict: "scales", how: "Count, for every unfired cell, how many legal placements of the remaining ships cover it. Fire at the highest, and weight placements that pass through open hits.", good: ["One rule covers hunting and targeting"], bad: ["About ships × cells × 2 × length work per shot"], pick: "Offer it once the simple version is tested." }
+  ]}
+/>
+
+<FollowUps
+  items={[
+    { question: "What changes if `sunk` does not say the length?", signal: "You cannot settle the count from one answer. Keep probing until the stack is empty, which costs shots but never loses a ship.", redFlag: "Guesses the length from the last few hits." },
+    { question: "What if ships can never touch?", signal: "After a sunk, mark every surrounding cell as water. That saves shots and makes the counter trivial." }
+  ]}
+/>
+
+</Section>

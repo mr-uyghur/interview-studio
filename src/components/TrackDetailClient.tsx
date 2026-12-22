@@ -169,13 +169,10 @@ export function TrackDetailClient({
 
             <div className="rounded-xl bg-subtle px-4 py-3 text-right">
               <div className="font-mono text-sm font-medium tabular-nums text-ink">
-                {studiedCount} / {allAuthoredInTrack.length}{' '}
-                <span className="font-sans text-xs font-normal text-ink-secondary">
-                  authored
-                </span>
+                {studiedCount} / {allAuthoredInTrack.length} studied
               </div>
               <div className="text-xs text-ink-muted">
-                {readyCount} ready · {modules.length - allAuthoredInTrack.length} planned
+                {readyCount} solid or better
               </div>
             </div>
           </header>
@@ -217,7 +214,7 @@ export function TrackDetailClient({
           {groupedAuthored.length === 0 ? (
             <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
               <p className="text-sm text-ink-secondary">
-                No authored lessons in this view yet.
+                No lessons match this filter.
               </p>
               {plannedModules.length > 0 && (
                 <button

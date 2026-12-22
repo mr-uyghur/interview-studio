@@ -1,0 +1,100 @@
+---
+id: "behavioral/course/common-pitfalls"
+subtitle: "Most weak answers fail in a few repeatable ways, and each has a quick repair."
+readingMinutes: 4
+layout: "editorial"
+tier: 1
+provenance:
+  status: "partial"
+  checkedOn: "2026-12-22"
+  unconfirmed:
+    - "The source is paywalled part way; per-signal and senior-level traps beyond the preview are our own."
+sections:
+  - id: "spot"
+    title: "Spot it in one answer"
+    eyebrow: "01 · Diagnose"
+    checkpoint:
+      prompt: "\"We redesigned the service and we cut latency.\" What can the interviewer not score?"
+      options:
+        - "What you personally did"
+        - "Whether latency matters"
+        - "Whether the service exists"
+        - "How long you have worked there"
+      correctIndex: 0
+      explanation: "\"We\" hides your part. Credit the team once, then say \"I\" for your actions."
+  - id: "signals"
+    title: "Traps by signal"
+    eyebrow: "02 · By topic"
+  - id: "senior"
+    title: "Traps that grow with seniority"
+    eyebrow: "03 · Experienced"
+    checkpoint:
+      prompt: "A failure story ends: \"and in the end it all worked out perfectly.\" What is the risk?"
+      options:
+        - "It is too short"
+        - "It uses no metrics"
+        - "It sounds like no real failure, so there is no growth to score"
+        - "It blames the team"
+      correctIndex: 2
+      explanation: "Keep the real cost. The credible part is what you changed afterwards."
+levelExpectations:
+  mid:
+    - "Avoids the basics: \"we\", long context, no result"
+  senior:
+    - "Stops on time and explains judgment, not only events"
+  staff:
+    - "Guards against being misread and steers toward their strongest evidence"
+---
+
+<Section id="spot" title="Spot it in one answer" eyebrow="01 · Diagnose">
+
+The question: "Tell me about a time you took ownership." Count the problems in the first version.
+
+<KeyIdeas items={[
+  { icon: "eye", title: "Make your part visible", text: "If a stranger cannot say what you did, the answer has not worked." },
+  { icon: "clock", title: "Keep it short", text: "Leave room for follow-ups. They are where you get to show depth." }
+]} />
+
+<Approaches
+  items={[
+    { name: "Five traps at once", verdict: "breaks", how: "\"So our company sells ticketing, and the billing stack has a long history, several rewrites, three teams... We noticed an issue, we fixed it, and it was flawless afterwards. So yeah.\"", bad: ["Context overload", "\"We\" throughout", "Almost no actions", "Fairy tale ending with no lesson"] },
+    { name: "Repaired", verdict: "scales", how: "Invented, Kit speaking: \"Some refunds were silently failing. It wasn't my service. I traced ten cases, found a timeout treated as success, and took the evidence to the owning team. Their sprint was full, so I wrote the fix and they reviewed it. I also had to email support about 40 affected orders. I should have added the alert that week; I added it a month later.\"", good: ["Clear actions and a real imperfection"] }
+  ]}
+/>
+
+</Section>
+
+<Section id="signals" title="Traps by signal" eyebrow="02 · By topic">
+
+<FlipCards cards={[
+  { front: "Communication: what goes wrong?", back: "\"I kept everyone informed.\" Name who, when and what they did with it." },
+  { front: "Growth", back: "A lesson with no later use. Give the next time you applied it." },
+  { front: "Scope", back: "A small task dressed up as a large one. Pick bigger work, or be exact about which slice was yours." },
+  { front: "Ambiguity", back: "Someone else clarified everything. Show the question you asked or the experiment you ran." },
+  { front: "Leadership", back: "Telling people what to do. Show how they came to agree or got better." },
+  { front: "Ownership", back: "Stopping at \"I reported it\". Say what you did until the problem was closed." },
+  { front: "Conflict", back: "The other person is a villain. State their best argument." },
+  { front: "Perseverance", back: "Only hours and effort. Show how your approach changed." }
+]} />
+
+</Section>
+
+<Section id="senior" title="Traps that grow with seniority" eyebrow="03 · Experienced">
+
+More experience brings more detail, and more ways to lose the listener.
+
+<DecisionPath
+  title="Fix my answer"
+  start="p"
+  nodes={{
+    p: { ask: "What happened in practice?", options: [{ label: "I talked for six minutes", to: "long" }, { label: "I never said why I chose that", to: "why" }, { label: "They looked alarmed", to: "alarm" }, { label: "My best work never came up", to: "steer" }] },
+    long: { answer: "Headline, then pause", why: "Give a two-minute version and ask which part to open. Let follow-ups pull the detail." },
+    why: { answer: "Add the principle", why: "After an action, say the rule behind it: \"I did the risky part first so we could still change course.\"" },
+    alarm: { answer: "Add the reason and the safeguard", why: "Cutting a corner, going around someone or overruling a peer needs context, or it reads as a habit." },
+    steer: { answer: "Offer the thread", why: "End with an opening: \"The harder part was getting two teams to agree, if that is useful.\"" }
+  }}
+/>
+
+The last trap is not practising aloud. A story that reads well often comes out tangled. The [behavioral mock](/practice/behavioral) is a quick way to find out.
+
+</Section>
