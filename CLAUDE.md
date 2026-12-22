@@ -26,7 +26,7 @@ Read this first, then open only the files your task touches. If you change somet
   the user's real study data in `data/study.db`.
 - Known-working Node: 22.24. The generator needs `registerHooks` from `node:module`, so older versions may fail.
 - `next/font/google` fetches fonts, so a clean build needs network access. Without `setup:pyodide`, the Python worker
-  falls back to the jsDelivr CDN.
+  falls back to the jsDelivr CDN. The Monaco editor always loads from jsDelivr.
 
 ## Map
 
@@ -92,6 +92,8 @@ worker. Runs time out after 2.5 s (20 s for Python's first boot) and the worker 
 Enforced by tests:
 - `content/`, `simulations/` and `sandbox/` must not import `study-state` or `better-sqlite3`, nor `fs`/`path`
   (except `content/mdx.ts`).
+- Trace `tsLine`/`pyLine` are hard-coded line numbers in the spec's `solution` starter files. After editing either side,
+  `traceLines.test.ts` shows which steps now point at the wrong code. New coding specs need an entry there.
 - Counts are hard-coded: 269 modules, 23 guides, 6 practice surfaces. The stage registry test lists the exact keys.
   Intentional changes need those tests updated; the guide count is also checked in the generator.
 
@@ -121,7 +123,7 @@ Conventions:
 `layout: coding` and `codingSpecId`. Use a camelCase `entryFnName`; the Python worker also tries snake_case. Set
 `inPlaceArgIndex` for mutating functions and `unorderedArray` when order is irrelevant. Add a trace in
 `sandbox/traces/` and register it, with presets, in `traces/index.ts`: an unknown trace id silently falls back to
-two-sum.
+two-sum. Add the expected source line for each step type to `sandbox/__tests__/traceLines.test.ts`.
 
 **Add a module**: add the slug to the section lists in `generate-curriculum.mjs`, update that track's `expectedCount`,
 regenerate, and update the count tests. An MDX file whose id is not in those lists is unreachable, though the
@@ -138,8 +140,6 @@ repository changes: the instance is cached on `globalThis`.
 
 ## Known gaps and traps
 
-- **Trace line highlights are wrong in all 8 coding lessons.** `tsLine`/`pyLine` in the traces no longer match the spec
-  starter files, so Monaco highlights unrelated lines (often docstrings in Python). Editing starter code shifts them too.
 - Starter files contain complete working solutions, not stubs.
 - Submissions are saved but never loaded back into the editor; it always opens with the starter code.
 - `/practice` is a roadmap page; none of its six modes exist. The behavioral Story Builder has a table and a repository

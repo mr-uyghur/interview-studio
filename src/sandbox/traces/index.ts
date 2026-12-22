@@ -1,26 +1,19 @@
 import type { TraceGenerator } from '../types';
 import { containerWaterTrace, type ContainerWaterInput } from './containerWaterTrace';
 import { moveZeroesTrace, type MoveZeroesInput } from './moveZeroesTrace';
-import { RAIN_WATER_CODE, rainWaterTrace, type RainWaterInput } from './rainWaterTrace';
+import { rainWaterTrace, type RainWaterInput } from './rainWaterTrace';
 import { sortColorsTrace, type SortColorsInput } from './sortColorsTrace';
-import { THREE_SUM_CODE, threeSumTrace, type ThreeSumInput } from './threeSumTrace';
-import {
-  TWO_SUM_SORTED_CODE,
-  twoSumSortedTrace,
-  type TwoSumSortedInput,
-} from './twoSumSortedTrace';
+import { threeSumTrace, type ThreeSumInput } from './threeSumTrace';
+import { twoSumSortedTrace, type TwoSumSortedInput } from './twoSumSortedTrace';
 import { twoSumTrace } from './twoSumTrace';
 import { validTriangleTrace, type ValidTriangleInput } from './validTriangleTrace';
 
 export {
   containerWaterTrace,
   moveZeroesTrace,
-  RAIN_WATER_CODE,
   rainWaterTrace,
   sortColorsTrace,
-  THREE_SUM_CODE,
   threeSumTrace,
-  TWO_SUM_SORTED_CODE,
   twoSumSortedTrace,
   twoSumTrace,
   validTriangleTrace,

@@ -54,7 +54,7 @@ export const moveZeroesTrace: TraceGenerator<MoveZeroesInput> = {
       title: 'Initialize write boundary slow = 0',
       invariant: 'Invariant: [0 .. slow - 1] contains only non-zero elements in original relative order.',
       tsLine: 2,
-      pyLine: 2,
+      pyLine: 6,
       array: [...arr],
       pointers: arr.length > 0 ? [{ name: 'slow', index: 0, color: 'emerald' }] : [],
       highlights: arr.map((_, idx) => ({ index: idx, tone: 'neutral' })),
@@ -78,8 +78,8 @@ export const moveZeroesTrace: TraceGenerator<MoveZeroesInput> = {
               ? `Keep non-zero ${arr[swappedWith]} at ${swappedWith}; slow → ${slow}`
               : `Swap non-zero ${arr[swappedWith]} into slow=${swappedWith}; slow → ${slow}`,
           invariant: `Prefix [0..${slow - 1}] holds all non-zeroes seen so far; [slow..fast] holds zeroes.`,
-          tsLine: 5,
-          pyLine: 5,
+          tsLine: swappedWith === fast ? 9 : 7,
+          pyLine: swappedWith === fast ? 11 : 10,
           array: [...arr],
           pointers: [
             { name: 'slow', index: Math.min(slow, arr.length - 1), color: 'emerald' },
@@ -99,8 +99,8 @@ export const moveZeroesTrace: TraceGenerator<MoveZeroesInput> = {
           stepIndex: steps.length,
           title: `Zero at fast=${fast}: skip (slow stays ${slow})`,
           invariant: `arr[${fast}] === 0 stays in the trailing zero zone [slow..fast].`,
-          tsLine: 3,
-          pyLine: 3,
+          tsLine: 5,
+          pyLine: 8,
           array: [...arr],
           pointers: [
             { name: 'slow', index: slow, color: 'emerald' },
@@ -121,8 +121,8 @@ export const moveZeroesTrace: TraceGenerator<MoveZeroesInput> = {
       stepIndex: steps.length,
       title: 'In-place compaction complete',
       invariant: `All ${arr.length - slow} zeroes shifted right in O(N) time and O(1) extra space.`,
-      tsLine: 8,
-      pyLine: 6,
+      tsLine: 4,
+      pyLine: 7,
       array: [...arr],
       pointers: [],
       highlights: arr.map((v) => ({

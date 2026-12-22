@@ -56,7 +56,7 @@ export const sortColorsTrace: TraceGenerator<SortColorsInput> = {
       title: 'Initialize Dutch National Flag partitions',
       invariant: '[0..low-1]=0s, [low..mid-1]=1s, [mid..high]=unclassified, [high+1..n-1]=2s.',
       tsLine: 2,
-      pyLine: 2,
+      pyLine: 5,
       array: [...arr],
       pointers:
         arr.length > 0
@@ -82,8 +82,8 @@ export const sortColorsTrace: TraceGenerator<SortColorsInput> = {
           stepIndex: steps.length,
           title: `Saw 0: swap into low=${low - 1}, advance low → ${low}, mid → ${mid}`,
           invariant: 'Swapped value from low is guaranteed to be 1 (or mid===low), so both low and mid advance.',
-          tsLine: 6,
-          pyLine: 6,
+          tsLine: 8,
+          pyLine: 9,
           array: [...arr],
           pointers: [
             { name: 'low', index: Math.min(low, arr.length - 1), color: 'rose' },
@@ -103,8 +103,8 @@ export const sortColorsTrace: TraceGenerator<SortColorsInput> = {
           stepIndex: steps.length,
           title: `Saw 1: already in middle zone, advance mid → ${mid}`,
           invariant: '1 belongs in [low..mid-1], so simply advance mid.',
-          tsLine: 9,
-          pyLine: 9,
+          tsLine: 12,
+          pyLine: 13,
           array: [...arr],
           pointers: [
             { name: 'low', index: Math.min(low, arr.length - 1), color: 'rose' },
@@ -125,8 +125,8 @@ export const sortColorsTrace: TraceGenerator<SortColorsInput> = {
           stepIndex: steps.length,
           title: `Saw 2: swap into high=${high + 1}, retreat high → ${high} (keep mid=${mid})`,
           invariant: 'Element swapped from high is unclassified — do NOT increment mid until inspected!',
-          tsLine: 12,
-          pyLine: 12,
+          tsLine: 14,
+          pyLine: 15,
           array: [...arr],
           pointers: [
             { name: 'low', index: Math.min(low, arr.length - 1), color: 'rose' },
@@ -147,8 +147,8 @@ export const sortColorsTrace: TraceGenerator<SortColorsInput> = {
       stepIndex: steps.length,
       title: 'Single-pass 3-way partition complete',
       invariant: `Sorted in ${opCount} steps with O(1) extra space.`,
-      tsLine: 14,
-      pyLine: 13,
+      tsLine: 6,
+      pyLine: 7,
       array: [...arr],
       pointers: [],
       highlights: arr.map((_, idx) => ({ index: idx, tone: 'match' })),

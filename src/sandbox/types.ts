@@ -55,6 +55,7 @@ export interface TraceStep {
   stepIndex: number;
   title: string;
   invariant: string;
+  /** 1-based lines to highlight in the coding spec's `solution` starter files. */
   tsLine: number;
   pyLine: number;
   array: number[];

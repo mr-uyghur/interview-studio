@@ -96,6 +96,7 @@ export function CodeWorkspace({
   const [stdoutOpen, setStdoutOpen] = useState(false);
 
   const initialModuleRef = useRef(moduleId);
+  const [editorReady, setEditorReady] = useState(false);
   const editorRef = useRef<MonacoEditorInstance | null>(null);
   const decorationsRef = useRef<MonacoDecorationsCollection | null>(null);
   const runTestsRef = useRef<() => void>(() => {});
@@ -249,11 +250,13 @@ export function CodeWorkspace({
         },
       },
     ]);
-  }, [activeTraceLine, activeFile]);
+  }, [activeTraceLine, activeFile, editorReady]);
 
   const handleEditorMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     decorationsRef.current = editor.createDecorationsCollection([]);
+    // Monaco loads async: re-run the highlight effect for the step already showing.
+    setEditorReady(true);
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
       runTestsRef.current();
     });

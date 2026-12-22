@@ -4,44 +4,6 @@ export interface RainWaterInput {
   height: number[];
 }
 
-export const RAIN_WATER_CODE = {
-  typescript: [
-    'function trap(height: number[]): number {',
-    '  if (height.length < 3) return 0;',
-    '  let l = 0, r = height.length - 1;',
-    '  let leftMax = height[l], rightMax = height[r], water = 0;',
-    '  while (l < r) {',
-    '    if (leftMax <= rightMax) {',
-    '      l++;',
-    '      leftMax = Math.max(leftMax, height[l]);',
-    '      water += leftMax - height[l];',
-    '    } else {',
-    '      r--;',
-    '      rightMax = Math.max(rightMax, height[r]);',
-    '      water += rightMax - height[r];',
-    '    }',
-    '  }',
-    '  return water;',
-    '}',
-  ],
-  python: [
-    'def trap(height: list[int]) -> int:',
-    '    if len(height) < 3: return 0',
-    '    l, r = 0, len(height) - 1',
-    '    left_max, right_max, water = height[l], height[r], 0',
-    '    while l < r:',
-    '        if left_max <= right_max:',
-    '            l += 1',
-    '            left_max = max(left_max, height[l])',
-    '            water += left_max - height[l]',
-    '        else:',
-    '            r -= 1',
-    '            right_max = max(right_max, height[r])',
-    '            water += right_max - height[r]',
-    '    return water',
-  ],
-};
-
 function parseHeightArray(raw: string): number[] {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -97,7 +59,7 @@ export const rainWaterTrace: TraceGenerator<RainWaterInput> = {
         title: `Array length ${n} < 3: 0 water trapped`,
         invariant: 'At least 3 columns are required to form a basin.',
         tsLine: 2,
-        pyLine: 2,
+        pyLine: 6,
         array: [...height],
         pointers: n > 0 ? [{ name: 'L', index: 0, color: 'cyan' }] : [],
         waterHeights: [...waterHeights],
@@ -123,7 +85,7 @@ export const rainWaterTrace: TraceGenerator<RainWaterInput> = {
       title: 'Initialize outer boundary walls',
       invariant: `leftMax = height[0] (${leftMax}), rightMax = height[${r}] (${rightMax}). Outer edges trap 0 water.`,
       tsLine: 4,
-      pyLine: 4,
+      pyLine: 8,
       array: [...height],
       pointers: [
         { name: 'L', index: l, color: 'cyan' },
@@ -161,8 +123,8 @@ export const rainWaterTrace: TraceGenerator<RainWaterInput> = {
           stepIndex: steps.length,
           title: `leftMax <= rightMax: advance L → ${l} (+${trapped} water)`,
           invariant: `Since leftMax (${leftMax}) <= rightMax (${rightMax}) <= true suffixMax(${l}), the water ceiling at col ${l} is strictly bounded by leftMax: ${leftMax} - ${height[l]} = ${trapped}.`,
-          tsLine: trapped > 0 ? 9 : 8,
-          pyLine: trapped > 0 ? 9 : 8,
+          tsLine: trapped > 0 ? 14 : 12,
+          pyLine: trapped > 0 ? 16 : 14,
           array: [...height],
           pointers: [
             { name: 'L', index: l, color: 'cyan' },
@@ -194,8 +156,8 @@ export const rainWaterTrace: TraceGenerator<RainWaterInput> = {
           stepIndex: steps.length,
           title: `rightMax < leftMax: retreat R → ${r} (+${trapped} water)`,
           invariant: `Since rightMax (${rightMax}) < leftMax (${leftMax}) <= true prefixMax(${r}), the water ceiling at col ${r} is strictly bounded by rightMax: ${rightMax} - ${height[r]} = ${trapped}.`,
-          tsLine: trapped > 0 ? 13 : 12,
-          pyLine: trapped > 0 ? 13 : 12,
+          tsLine: trapped > 0 ? 18 : 16,
+          pyLine: trapped > 0 ? 20 : 18,
           array: [...height],
           pointers: [
             { name: 'L', index: l, color: 'cyan' },
@@ -215,8 +177,8 @@ export const rainWaterTrace: TraceGenerator<RainWaterInput> = {
       stepIndex: steps.length,
       title: `Finished: ${totalWater} total units trapped`,
       invariant: `Single-pass O(N) time and O(1) auxiliary space across ${n} bars.`,
-      tsLine: 16,
-      pyLine: 14,
+      tsLine: 22,
+      pyLine: 22,
       array: [...height],
       pointers: [
         { name: 'L', index: l, color: 'emerald' },

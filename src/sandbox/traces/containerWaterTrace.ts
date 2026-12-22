@@ -60,7 +60,7 @@ export const containerWaterTrace: TraceGenerator<ContainerWaterInput> = {
       title: 'Initialize widest container [0, n - 1]',
       invariant: `Start at maximum width (${r}). Only moving the shorter wall inward can ever increase area.`,
       tsLine: 2,
-      pyLine: 2,
+      pyLine: 5,
       array: [...height],
       pointers: [
         { name: 'L', index: l, color: 'cyan' },
@@ -91,15 +91,15 @@ export const containerWaterTrace: TraceGenerator<ContainerWaterInput> = {
         return { index: idx, tone: 'eliminated' };
       });
 
-      const moveLeft = height[l] < height[r];
+      const moveLeft = height[l] <= height[r];
       steps.push({
         stepIndex: steps.length,
         title: `Area(${l}, ${r}) = ${width} × min(${height[l]}, ${height[r]}) = ${area}`,
         invariant: moveLeft
-          ? `height[${l}]=${height[l]} < height[${r}]=${height[r]}; left wall caps area, so advance L → ${l + 1}.`
-          : `height[${r}]=${height[r]} <= height[${l}]=${height[l]}; right wall caps area, so retreat R → ${r - 1}.`,
-        tsLine: moveLeft ? 7 : 9,
-        pyLine: moveLeft ? 7 : 9,
+          ? `height[${l}]=${height[l]} <= height[${r}]=${height[r]}; left wall caps area, so advance L → ${l + 1}.`
+          : `height[${r}]=${height[r]} < height[${l}]=${height[l]}; right wall caps area, so retreat R → ${r - 1}.`,
+        tsLine: moveLeft ? 9 : 12,
+        pyLine: moveLeft ? 11 : 14,
         array: [...height],
         pointers: [
           { name: 'L', index: l, color: 'cyan' },
@@ -127,8 +127,8 @@ export const containerWaterTrace: TraceGenerator<ContainerWaterInput> = {
       stepIndex: steps.length,
       title: `Finished: max water area = ${bestArea}`,
       invariant: `Best container [${bestPair[0]}, ${bestPair[1]}] found in ${opCount} steps (O(N) time, O(1) space).`,
-      tsLine: 12,
-      pyLine: 10,
+      tsLine: 17,
+      pyLine: 17,
       array: [...height],
       pointers: [
         { name: 'L', index: bestPair[0], color: 'emerald' },
